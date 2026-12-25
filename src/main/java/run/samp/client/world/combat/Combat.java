@@ -121,6 +121,7 @@ public final class Combat {
 	private static final double HOMING_REACH = 150;
 	private static final double HOMING_CONE = 0.95;
 	private static final float VEHICLE_BLAST = 1100;
+	private static final int CAR_BLAST = 4;
 	/** Raw damage in the middle of an explosion and its radius by kind. */
 	private static final float BLAST = 250;
 	private static final int[] BLAST_RADII = {9, 6, 10, 10, 9, 9, 25, 25, 10, 3, 10, 3, 3};
@@ -460,6 +461,7 @@ public final class Combat {
 				host.report(inventory);
 			}
 		}
+		traffic.blasts().forEach(at -> explode(at, CAR_BLAST, Arsenal.NOBODY));
 		projectiles.tick();
 		hazards.tick(targets());
 		people.byId().forEach((id, person) -> {

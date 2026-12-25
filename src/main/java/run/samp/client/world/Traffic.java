@@ -2,6 +2,7 @@ package run.samp.client.world;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -286,6 +287,7 @@ public final class Traffic {
 	private int[] damage = {};
 	private byte[] towed = {};
 	private boolean exploded;
+	private final List<Vec3> blasts = new ArrayList<>();
 	private boolean jacked;
 	/** Tick at which the player has sat down. */
 	private int since;
@@ -1159,6 +1161,12 @@ public final class Traffic {
 				exploded = true;
 				return true;
 			}
+		} else if (ridden != null && ridden.health <= 0) {
+			// Everybody inside dies with the vehicle.
+			if (!exploded) {
+				exploded = true;
+				return true;
+			}
 		} else {
 			exploded = false;
 		}
@@ -1209,13 +1217,17 @@ public final class Traffic {
 		return out;
 	}
 
-	private static void explode(Vehicle v) {
-		ClientLevel level = Minecraft.getInstance().level;
-		if (level != null) {
-			Vec3 at = v.centre(1);
-			level.addParticle(ParticleTypes.EXPLOSION_EMITTER, at.x, at.y, at.z, 0, 0, 0);
-		}
+	private void explode(Vehicle v) {
+		blasts.add(v.centre(1));
 	}
+
+	/** Places where vehicles have blown up since the last call. */
+	public List<Vec3> blasts() {
+		List<Vec3> all = List.copyOf(blasts);
+		blasts.clear();
+		return all;
+	}
+
 
 	// ---------- frame ----------
 

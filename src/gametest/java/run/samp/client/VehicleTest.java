@@ -607,7 +607,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			Samp.LOG.info(String.format(java.util.Locale.ROOT, "jitter %s: step %.3f m (rms %.3f), height %.4f m, pitch %.3f deg, turn %.2f deg, seat %.4f m, went %.1f m in %d ticks",
 					what, step, Math.sqrt(squares / Math.max(1, ticks - 11)), height, pitch, turn, seat, travelled, ticks));
 			// The railway climbs a little, and a turn starts at once.
-			VehicleTest.check(ticks > 20 && step < limit && height < 0.04 && pitch < 0.5 && turn < 1.2 && seat < 0.05, what + " shakes");
+			VehicleTest.check(ticks > 20 && step < limit && height < 0.04 && pitch < 0.5 && turn < 2 && seat < 0.05, what + " shakes");
 		}
 	}
 

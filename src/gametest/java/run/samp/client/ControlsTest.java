@@ -8,6 +8,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
@@ -39,6 +40,7 @@ public final class ControlsTest implements FabricClientGameTest {
 			context.waitTicks(60);
 			buttons(context, server);
 			map(context, server);
+			chat(context, server);
 		} catch (IOException error) {
 			throw new IllegalStateException(error);
 		}
@@ -75,6 +77,18 @@ public final class ControlsTest implements FabricClientGameTest {
 		context.takeScreenshot("hud-car");
 		context.getInput().pressKey(options -> options.keySwapOffhand);
 		context.waitFor(client -> !Samp.session().riding(), 200);
+	}
+
+	/** A command of the server is plain text for Minecraft and goes out as it was typed. */
+	private static void chat(ClientGameTestContext context, FakeServer server) {
+		context.getInput().pressKey(options -> options.keyChat);
+		context.waitForScreen(ChatScreen.class);
+		context.getInput().typeChars("/gps 1 2");
+		context.waitTicks(5);
+		context.takeScreenshot("chat-command");
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(10);
+		check(server.log.contains("command /gps 1 2"), "the command was not sent: " + server.log);
 	}
 
 	private static void map(ClientGameTestContext context, FakeServer server) {

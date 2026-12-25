@@ -24,8 +24,8 @@ import run.samp.net.raknet.Bits;
 public final class OwnPlayer {
 	private static final int TICKS = SampPlayer.TICKS;
 	/** Metres per second, from the root movement and the length of the clips. */
-	/** The stick of the original grows into the full run in this share of a tick, 0x688520; 1 is a walk, 2 a run and 3 a sprint. */
-	private static final double QUICKEN = 0.07 * SampPlayer.WIRE_SPEED / TICKS;
+	/** The stick of the original grows by 0.07 in a fiftieth of a second, 0x688520; 1 is a walk, 2 a run and 3 a sprint. */
+	private static final double QUICKEN = 0.07 * SampPlayer.WIRE_SPEED;
 	private static final double SNEAK = 3.75;
 	private static final double BREAST = 2.32;
 	private static final double CRAWL = 2.78;

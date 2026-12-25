@@ -50,7 +50,11 @@ public final class Weather {
 	private static final int FOG_END = 14;
 	private static final int GREY = 15;
 	private static final int WET = 16;
-	private static final int SIZE = 17;
+	private static final int SAND = 17;
+	private static final int MIST = 18;
+	private static final int SIZE = 19;
+	private static final int SANDSTORM = 19;
+	private static final int FOGGY = 9;
 
 	private final List<float[]> rows = new ArrayList<>();
 	private int serverKind;
@@ -172,6 +176,8 @@ public final class Weather {
 			result[i] += (next[i] - result[i]) * part;
 		}
 		result[WET] = RAIN.contains(kind) ? 1 : 0;
+		result[SAND] = kind == SANDSTORM ? 1 : 0;
+		result[MIST] = kind == FOGGY ? 1 : 0;
 		result[GREY] = result[WET] > 0 || OVERCAST.contains(kind) ? 1 : 0;
 		for (int c = 0; c < 3; c++) {
 			result[LIGHT + c] *= 1 - 0.14f * result[GREY] - 0.08f * result[WET];
@@ -291,6 +297,16 @@ public final class Weather {
 		}
 		// Two flickers, the second one fades.
 		return power * (since < 0.07f ? 1 : since < 0.13f ? 0.25f : (float) Math.exp(-(since - 0.13f) * 7));
+	}
+
+	/** 1 in a sandstorm. */
+	public float sand() {
+		return now == null || indoors ? 0 : now[SAND];
+	}
+
+	/** 1 in the foggy weather. */
+	public float mist() {
+		return now == null ? 0 : now[MIST];
 	}
 
 	/** What the sky of Minecraft has to use instead of its own value; null keeps that. */

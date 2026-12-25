@@ -385,9 +385,9 @@ public final class Atmosphere implements AutoCloseable {
 			out.putVec4(new Vector4f(weather.skyTop(), weather.wet()));
 			out.putVec4(new Vector4f(weather.skyBottom(), weather.grey()));
 			out.putVec4(new Vector4f(light.div(grey), 0.7f));
-			out.putVec4((float) (eye.x % 1000), 0, (float) (eye.z % 1000), (float) eye.y);
+			out.putVec4((float) (eye.x % 1000), System.nanoTime() / 1_000_000 % 600_000 / 1000f, (float) (eye.z % 1000), (float) eye.y);
 			// Low sun lights more dust.
-			out.putVec4((1 + 0.9f * weather.grey()) * (1 + 0.8f * (1 - high) * day), indoors ? 0 : weather.flash(), shine, 0);
+			out.putVec4((1 + 0.9f * weather.grey()) * (1 + 0.8f * (1 - high) * day) * (1 + 5 * weather.mist()), indoors ? 0 : weather.flash(), shine, weather.sand());
 			out.putVec4(near.size(), fine ? 1 : 0, 1f / resolution(), indoors ? 1 : 0);
 			for (Lamp lamp : near) {
 				// Lamps far away come in slowly.

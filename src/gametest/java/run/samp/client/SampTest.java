@@ -140,6 +140,15 @@ public final class SampTest implements FabricClientGameTest {
 		context.runOnClient(client -> client.player.setYRot(client.player.getYRot() + 140));
 		context.waitTicks(10);
 		context.takeScreenshot("headlights-front");
+		say(context, "/st 12");
+		say(context, "/sw 8");
+		context.waitTicks(40);
+		context.getInput().holdKey(options -> options.keyDown);
+		context.waitTicks(30);
+		context.takeScreenshot("wheel-spray");
+		context.getInput().releaseKey(options -> options.keyDown);
+		say(context, "/sw");
+		context.waitTicks(20);
 		say(context, "/st");
 		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 		float[] driven = server.vehiclePosition;
@@ -280,6 +289,12 @@ public final class SampTest implements FabricClientGameTest {
 		}
 		context.waitFor(client -> Samp.session().sky().flash() > 0.3f, 600);
 		context.takeScreenshot("light-thunder");
+		say(context, "/st 12");
+		for (int kind : new int[] {9, 19}) {
+			say(context, "/sw " + kind);
+			context.waitTicks(100);
+			context.takeScreenshot(kind == 9 ? "light-fog" : "light-sandstorm");
+		}
 		say(context, "/sw 1");
 		List<Long> frames = new java.util.ArrayList<>();
 		net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_RENDER_PASS.register(c -> frames.add(System.nanoTime()));

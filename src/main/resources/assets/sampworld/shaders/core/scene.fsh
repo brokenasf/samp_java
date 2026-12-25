@@ -38,6 +38,22 @@ float noise(vec2 p) {
     return mix(mix(hash(cell), hash(cell + vec2(1.0, 0.0)), f.x), mix(hash(cell + vec2(0.0, 1.0)), hash(cell + vec2(1.0, 1.0)), f.x), f.y);
 }
 
+// Sheets of sand that the wind drives past the eye, thicker with the distance.
+vec3 sandstorm(vec3 color, vec3 look, float away) {
+    float sheets = 0.0;
+    float far = 3.0;
+    for (int i = 0; i < 4; i++) {
+        vec3 at = look * far + vec3(Eye.x, Eye.w, Eye.z);
+        vec2 drift = vec2((at.x * 0.8 + at.z * 0.6) - Eye.y * 17.0, at.y * 2.6 + (at.z * 0.8 - at.x * 0.6) * 0.5);
+        float thick = noise(drift * 0.16 + float(i) * 7.3) * 0.65 + noise(drift * vec2(0.5, 1.3)) * 0.35;
+        sheets += smoothstep(0.42, 0.85, thick) * step(far, away);
+        far *= 2.3;
+    }
+    float amount = 1.0 - exp(-min(away, 400.0) * 0.014) * (1.0 - min(sheets * 0.16, 0.5));
+    vec3 dust = SkyBottom.rgb * 0.35 + vec3(0.8, 0.6, 0.37) * (0.08 + 0.52 * SunColour.a);
+    return mix(color, dust, clamp(amount, 0.0, 0.93) * Air.w);
+}
+
 // 1 where the light arrives. half: 0 for the near half of the map, 1 for the far one.
 float lit(vec3 at, float part, float soft, float turn) {
     float texel = Options.z;
@@ -87,6 +103,9 @@ void main() {
             float turned = acos(min(toSun, 1.0));
             float body = smoothstep(0.034, 0.028, turned) + 0.45 * exp(-max(turned - 0.03, 0.0) * 26.0);
             color = mix(color, mix(SunColour.rgb, vec3(1.0), 0.6), clamp(body * day * Disc.w * (1.0 - Options.w), 0.0, 1.0));
+        }
+        if (Air.w > 0.01) {
+            color = sandstorm(color, look, 400.0 * (1.0 - 0.6 * max(look.y, 0.0)));
         }
         fragColor = vec4(color + vec3(0.45, 0.5, 0.6) * Air.y, 1.0);
         return;
@@ -172,6 +191,9 @@ void main() {
         vec3 air = SkyBottom.rgb + SunColour.rgb * glow;
         color = mix(color, air, haze);
         color += SunColour.rgb * glow * haze * 0.5;
+    }
+    if (Air.w > 0.01) {
+        color = sandstorm(color, look, away);
     }
     color += base * Air.y * vec3(1.5, 1.65, 1.9) * (0.4 + 0.6 * max(normal.y, 0.0));
     fragColor = vec4(color, 1.0);

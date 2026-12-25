@@ -23,6 +23,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.Samp;
 import run.samp.client.world.vehicle.Motion.Controls;
 import run.samp.client.world.vehicle.Motion.Impact;
 import run.samp.client.world.vehicle.Motion;
@@ -60,6 +61,11 @@ public final class Traffic {
 	/** Below this health a vehicle burns and explodes in five seconds. */
 	private static final float FIRE = 250;
 	private static final float SMOKE = 390;
+	/** Metres per second from which wheels throw up water, and those sideways at which tyres smoke. */
+	private static final float SPRAY = 5;
+	private static final float SLIDE = 3.5f;
+	/** A wheel higher than this over the ground touches nothing. */
+	private static final double GROUNDED = 1.6;
 	private static final int BURN_TICKS = 100;
 	private static final int SUNK_TICKS = 60;
 	private static final double WATERLINE = 1;
@@ -1043,6 +1049,7 @@ public final class Traffic {
 	}
 
 	private void smoke(Vehicle v) {
+		wheels(v);
 		if (!v.driven && v.health < FIRE && v.health > 0 && ++v.burning >= BURN_TICKS) {
 			health(v, 0);
 			explode(v);
@@ -1056,6 +1063,37 @@ public final class Traffic {
 		level.addParticle(ParticleTypes.LARGE_SMOKE, at.x, at.y, at.z, 0, 0.08, 0);
 		if (v.health < FIRE) {
 			level.addParticle(ParticleTypes.FLAME, at.x, at.y, at.z, 0, 0.04, 0);
+		}
+	}
+
+	/** Smoke of tyres that slide sideways and water thrown up from a wet road. */
+	private void wheels(Vehicle v) {
+		ClientLevel level = Minecraft.getInstance().level;
+		Vector3f speed = v.motion.velocity;
+		if (level == null || v.interior != area || speed.lengthSquared() < SPRAY * SPRAY || v.type.kind == Kind.BOAT || aloft(v)) {
+			return;
+		}
+		Vector3f ahead = v.motion.turn.transform(new Vector3f(0, 1, 0));
+		boolean slides = new Vector3f(ahead).mul(-ahead.dot(speed)).add(speed).lengthSquared() > SLIDE * SLIDE;
+		boolean wet = area == 0 && Samp.session() != null && Samp.session().sky().rain();
+		if (!slides && !wet) {
+			return;
+		}
+		float half = v.type.kind.twoWheeled() ? 0 : v.type.high[0] * 0.8f;
+		for (int side = half == 0 ? 1 : -1; side <= 1; side += 2) {
+			Vec3 at = v.point(new float[] {side * half, v.type.low[1] * 0.6f, 0});
+			double floor = physics.floor(at.x, at.z, at.y);
+			if (!(at.y - floor < GROUNDED)) {
+				continue;
+			}
+			if (slides) {
+				level.addParticle(ParticleTypes.POOF, at.x, floor + 0.15, at.z, speed.x * 0.004, 0.03, -speed.y * 0.004);
+			}
+			if (wet) {
+				for (int i = 0; i < 3; i++) {
+					level.addParticle(ParticleTypes.SPLASH, at.x, floor + 0.1, at.z, -speed.x * 0.01, 0.15, speed.y * 0.01);
+				}
+			}
 		}
 	}
 

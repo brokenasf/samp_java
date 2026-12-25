@@ -18,9 +18,9 @@ layout(std140) uniform Scene {
     vec4 SkyBottom;
     // Colour filter of the hour; its share.
     vec4 Grade;
-    // Eye in the world, wrapped for the noise; height over the sea.
+    // Eye in the world, wrapped for the noise; y holds seconds, w the height over the sea.
     vec4 Eye;
-    // Haze, lightning, lamps, seconds.
+    // Haze, lightning, lamps, sandstorm.
     vec4 Air;
     // Number of lamps, 1 for high quality, size of a shadow texel, 1 indoors.
     vec4 Options;

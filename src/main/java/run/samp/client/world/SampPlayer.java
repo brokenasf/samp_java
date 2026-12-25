@@ -9,6 +9,7 @@ import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -176,6 +177,12 @@ public final class SampPlayer extends RemotePlayer {
 	@Override
 	public boolean isPassenger() {
 		return seated || super.isPassenger();
+	}
+
+	/** Vehicles of the game are no entities, so a seated body has nothing above it; vanilla would look for that under the crosshair. */
+	@Override
+	public Entity getRootVehicle() {
+		return seated ? this : super.getRootVehicle();
 	}
 
 	private void jump() {

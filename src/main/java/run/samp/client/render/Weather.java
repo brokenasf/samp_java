@@ -281,6 +281,11 @@ public final class Weather {
 		return Math.max(Math.clamp(dark, 0f, 1f), 0.35f * wet());
 	}
 
+	/** Share of the night colours of the models: gta_sa.exe mixes them in from eight to nine in the evening and out from six to seven. */
+	public float night() {
+		return indoors ? 0 : clock > 12 ? Math.clamp(clock - 20, 0f, 1f) : Math.clamp(7 - clock, 0f, 1f);
+	}
+
 	/** Lightning of this moment, 0 to 1. */
 	public float flash() {
 		long time = System.nanoTime();

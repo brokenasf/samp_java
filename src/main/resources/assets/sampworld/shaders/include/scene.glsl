@@ -6,6 +6,8 @@ layout(std140) uniform Scene {
     // To the near and the far half of the shadow map: 0..1 inside.
     mat4 ShadowNear;
     mat4 ShadowFar;
+    // The same for the map of roofs, seen from above.
+    mat4 Roof;
     // Direction to the sun or the moon; strength of its shadows.
     vec4 Sun;
     // Where the sun stands in the sky; how clear the sky is.
@@ -24,6 +26,8 @@ layout(std140) uniform Scene {
     vec4 Air;
     // Number of lamps, 1 for high quality, size of a shadow texel, 1 indoors.
     vec4 Options;
+    // 1 when the hands of the player are in sight; where they are.
+    vec4 More;
     // Three for a lamp: position and reach; colour and 1 for a beam; direction of the beam.
     vec4 Lamps[96];
 };

@@ -6,6 +6,12 @@
 
 uniform sampler2D Sampler0;
 
+#ifdef ATMOSPHERE
+#include <sampworld:scene.glsl>
+uniform sampler2D ShadowSampler;
+#include <sampworld:air.glsl>
+#endif
+
 // Metres of the game: x to the east, y to the north.
 layout(location = 0) in vec2 place;
 // From the eye to the water, in axes of Minecraft.
@@ -88,5 +94,10 @@ void main() {
 
     float fog = clamp((away - ColorModulator.r) / (ColorModulator.g - ColorModulator.r), 0.0, 1.0);
     float alpha = TextureMat[3].a * mix(0.86, 1.0, clamp(mirror * 2.0, 0.0, 1.0));
-    fragColor = vec4(mix(color, FogColor.rgb, fog), mix(alpha, 1.0, fog));
+    color = mix(color, FogColor.rgb, fog);
+    alpha = mix(alpha, 1.0, fog);
+#ifdef ATMOSPHERE
+    color = aired(sunlit(color, ray, vec3(0.0, 1.0, 0.0), away, hash(gl_FragCoord.xy) * 6.2832), ray, look, away);
+#endif
+    fragColor = vec4(color, alpha);
 }

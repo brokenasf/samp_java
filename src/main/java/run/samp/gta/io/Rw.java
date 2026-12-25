@@ -24,6 +24,8 @@ public final class Rw {
 	public static final int COLLISION = 0x253F2FA;
 	/** Lamps, particles and other extras of a model. */
 	public static final int EFFECTS = 0x253F2F8;
+	/** Colours of the vertices at night. */
+	public static final int NIGHT = 0x253F2F9;
 	public static final int BIN_MESH = 0x50E;
 
 	public record Section(int kind, int stamp, ByteBuffer data) {

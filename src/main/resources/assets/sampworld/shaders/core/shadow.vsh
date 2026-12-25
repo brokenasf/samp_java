@@ -6,9 +6,9 @@
 layout(location = 0) in vec3 Position;
 layout(location = 1) in vec2 UV0;
 layout(location = 2) in vec4 Color;
-layout(location = 4) in vec4 Row0;
-layout(location = 5) in vec4 Row1;
-layout(location = 6) in vec4 Row2;
+layout(location = 5) in vec4 Row0;
+layout(location = 6) in vec4 Row1;
+layout(location = 7) in vec4 Row2;
 
 layout(location = 0) out vec2 texCoord0;
 layout(location = 1) out float alpha;

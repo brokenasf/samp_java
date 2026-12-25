@@ -2,6 +2,7 @@ package run.samp.client.render;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -14,6 +15,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -28,13 +30,16 @@ import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.player.AvatarRenderer;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix3f;
@@ -45,6 +50,7 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 import run.samp.client.Samp;
+import run.samp.client.mixin.LivingEntityRendererInvoker;
 import run.samp.client.world.SampObject;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
@@ -60,8 +66,8 @@ public final class Atmosphere implements AutoCloseable {
 	private static final String KEY = "effects";
 	private static Quality quality = Quality.HIGH;
 
-	/** Half the side of both squares around the eye that have shadows, metres; the shader repeats them. */
-	static final float[] REACH = {22, 110};
+	/** Half the side of both squares around the eye that have shadows and of the one with the roofs, metres. */
+	static final float[] REACH = {22, 110, 60};
 	/** Casters this far towards the light still count. */
 	private static final float DEPTH = 260;
 	/** Smaller things cast no shadow in the far square. */
@@ -70,14 +76,23 @@ public final class Atmosphere implements AutoCloseable {
 	private static final int FEW_LAMPS = 12;
 	private static final float LAMP_DISTANCE = 130;
 	private static final float GLOW_DISTANCE = 450;
-	private static final int SCENE_BYTES = 2 * 64 + 9 * 16 + LAMPS * 3 * 16;
-	/** Bodies of people as boxes: centre and half sizes; x to the side, y ahead, z up from the feet. */
-	private static final float[][] BODY = {
-			{-0.12f, 0, 0.38f, 0.1f, 0.11f, 0.38f}, {0.12f, 0, 0.38f, 0.1f, 0.11f, 0.38f}, {0, 0, 1.08f, 0.23f, 0.13f, 0.34f},
-			{-0.31f, 0, 1.06f, 0.08f, 0.1f, 0.34f}, {0.31f, 0, 1.06f, 0.08f, 0.1f, 0.34f}, {0, 0, 1.6f, 0.13f, 0.14f, 0.17f}};
-	private static final int BODY_VERTICES = BODY.length * 36;
+	private static final int SCENE_BYTES = 3 * 64 + 10 * 16 + LAMPS * 3 * 16;
 	private static final float BODY_DISTANCE = 70;
+	private static final int[] QUAD = {0, 1, 2, 0, 2, 3};
+	private static final int GREEN = 0;
+	private static final int YELLOW = 1;
+	private static final int RED = 2;
+	private static final float SIGNAL_DISTANCE = 200;
+	/** Number of the square with the roofs. */
+	static final int ROOFS = 2;
+	private static final int ROOF_SIDE = 1024;
+	/** The roofs are drawn again after so many metres or nanoseconds. */
+	private static final double ROOF_STEP = 12;
+	private static final long ROOF_AGE = 3_000_000_000L;
 
+	/** What water and glass need for the same light. */
+	static final BindGroupLayout SURFACE = BindGroupLayout.builder().withUniform("Scene", UniformType.UNIFORM_BUFFER)
+			.withUniform("ShadowSampler", UniformType.COMBINED_IMAGE_SAMPLER).build();
 	private static final BindGroupLayout SCENE = BindGroupLayout.builder().withUniform("Scene", UniformType.UNIFORM_BUFFER).build();
 	private static final RenderPipeline SHADOW = RenderPipeline.builder().withLocation(Samp.id("pipeline/shadow"))
 			.withVertexShader(Samp.id("core/shadow")).withFragmentShader(Samp.id("core/shadow"))
@@ -87,7 +102,7 @@ public final class Atmosphere implements AutoCloseable {
 			.withDepthStencilState(new DepthStencilState(CompareOp.LESS_THAN_OR_EQUAL, true)).build();
 	private static final RenderPipeline LIGHT = screen("scene", "scene").withVertexShader(Samp.id("core/scene"))
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION).withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
-			.withBindGroupLayout(SCENE).withBindGroupLayout(samplers("ColorSampler", "DepthSampler", "ShadowSampler")).build();
+			.withBindGroupLayout(SCENE).withBindGroupLayout(samplers("ColorSampler", "DepthSampler", "ShadowSampler", "RoofSampler")).build();
 	private static final RenderPipeline GLOW = RenderPipeline.builder().withLocation(Samp.id("pipeline/glow"))
 			.withVertexShader(Samp.id("core/glow")).withFragmentShader(Samp.id("core/glow"))
 			.withBindGroupLayout(BindGroupLayouts.PROJECTION).withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
@@ -101,7 +116,7 @@ public final class Atmosphere implements AutoCloseable {
 			.withBindGroupLayout(samplers("ColorSampler")).build();
 	private static final RenderPipeline UPWARDS = screen("bloom_y", "bloom").withBindGroupLayout(samplers("ColorSampler")).build();
 	private static final RenderPipeline GRADE = screen("grade", "grade").withBindGroupLayout(SCENE)
-			.withBindGroupLayout(samplers("ColorSampler", "BloomSampler")).build();
+			.withBindGroupLayout(samplers("ColorSampler", "BloomSampler", "DepthSampler", "ShadowSampler")).build();
 
 	private static RenderPipeline.Builder screen(String name, String shader) {
 		return RenderPipeline.builder().withLocation(Samp.id("pipeline/" + name))
@@ -126,15 +141,27 @@ public final class Atmosphere implements AutoCloseable {
 	private final Weather weather;
 	private final GpuBuffer body;
 	private final List<Lamp> lamps = new ArrayList<>();
-	private final Matrix4f[] squares = {new Matrix4f(), new Matrix4f()};
-	private final Vector3f[] centres = {new Vector3f(), new Vector3f()};
+	private final Matrix4f[] squares = {new Matrix4f(), new Matrix4f(), new Matrix4f()};
+	private final Vector3f[] centres = {new Vector3f(), new Vector3f(), new Vector3f()};
 	private final Matrix3f turn = new Matrix3f();
+	private final Matrix3f down = new Matrix3f().setLookAlong(0, -1, 0, 0, 0, 1);
+	/** Where and when the roofs were drawn last. */
+	private @Nullable Vec3 roofed;
+	private long roofTime;
+	private boolean roofDue;
+	private @Nullable RenderTarget roofs;
+	/** The arms of the player are in sight; where they are. */
+	private boolean hands;
+	private final Vector3f grip = new Vector3f();
 	private final Vector3f sun = new Vector3f(0, 1, 0);
 	private float strength;
 	private boolean indoors;
 	private Vec3 eye = Vec3.ZERO;
 	private @Nullable MappableRingBuffer uniforms;
 	private @Nullable MappableRingBuffer instances;
+	private @Nullable MappableRingBuffer bodies;
+	/** Places of the vertices of the people of this frame, and their number. */
+	private float[] corners = new float[3 * 4096];
 	private int people;
 	private int flares;
 	private @Nullable RenderTarget shadows;
@@ -146,18 +173,7 @@ public final class Atmosphere implements AutoCloseable {
 		this.renderer = renderer;
 		this.map = map;
 		this.weather = weather;
-		ByteBuffer data = MemoryUtil.memAlloc((BODY_VERTICES + 6) * MapRenderer.VERTEX_BYTES);
-		for (float[] box : BODY) {
-			for (int side = 0; side < 6; side++) {
-				for (int corner : new int[] {0, 1, 3, 0, 3, 2}) {
-					float[] at = new float[3];
-					at[side / 2] = (side & 1) * 2 - 1;
-					at[(side / 2 + 1) % 3] = (corner & 1) * 2 - 1;
-					at[(side / 2 + 2) % 3] = (corner & 2) - 1;
-					vertex(data, box[0] + at[0] * box[3], box[1] + at[1] * box[4], box[2] + at[2] * box[5]);
-				}
-			}
-		}
+		ByteBuffer data = MemoryUtil.memAlloc(6 * MapRenderer.VERTEX_BYTES);
 		for (int corner : new int[] {0, 1, 3, 0, 3, 2}) {
 			vertex(data, (corner & 1) * 2 - 1, (corner & 2) - 1, 0);
 		}
@@ -166,7 +182,7 @@ public final class Atmosphere implements AutoCloseable {
 	}
 
 	private static void vertex(ByteBuffer out, float x, float y, float z) {
-		out.putFloat(x).putFloat(y).putFloat(z).putFloat(0).putFloat(0).putInt(-1).putInt(0);
+		out.putFloat(x).putFloat(y).putFloat(z).putFloat(0).putFloat(0).putInt(-1).putInt(0).putInt(0);
 	}
 
 	// ---------- choice ----------
@@ -230,6 +246,18 @@ public final class Atmosphere implements AutoCloseable {
 		sun.normalize();
 		turn.setLookAlong(new Vector3f(sun).negate(), new Vector3f(0, 0, 1));
 		Vector3f ahead = new Vector3f(0, 0, -1).rotate(camera.orientation);
+		hands = camera.isFirstPerson && Minecraft.getInstance().gameRenderer.getAppliedPostEffects().isEmpty();
+		grip.set(ahead).mul(0.35f).add(0, -0.3f, 0);
+		roofDue = weather.wet() > 0.01f && !indoors
+				&& (roofed == null || roofed.distanceToSqr(eye) > ROOF_STEP * ROOF_STEP || System.nanoTime() - roofTime > ROOF_AGE);
+		if (roofDue) {
+			roofed = eye;
+			roofTime = System.nanoTime();
+		}
+		if (roofed != null) {
+			squares[ROOFS].identity().scale(1 / REACH[ROOFS], 1 / REACH[ROOFS], -1 / DEPTH).mul(new Matrix4f(down))
+					.translate(eye.subtract(roofed).toVector3f());
+		}
 		for (int i = 0; i < 2; i++) {
 			// The centre moves by whole texels, otherwise the edges crawl.
 			float texel = REACH[i] * 2 / resolution();
@@ -257,26 +285,61 @@ public final class Atmosphere implements AutoCloseable {
 		return on() && !indoors && strength > 0.004f;
 	}
 
+	/** Whether a square is drawn in this frame. */
+	boolean wants(int square) {
+		return square == ROOFS ? roofDue : casts();
+	}
+
 	/** Whether an object throws a shadow into one of the squares. */
 	boolean casts(int square, Transform t, float radius) {
-		if (square == 1 && radius < SMALL) {
+		if (square != 0 && radius < SMALL) {
 			return false;
 		}
-		Vector3f at = turn.transform(new Vector3f((float) (t.x - eye.x), (float) (t.z - eye.y), (float) (-t.y - eye.z))).sub(centres[square]);
+		Vector3f at = (square == ROOFS ? down : turn).transform(new Vector3f((float) (t.x - eye.x), (float) (t.z - eye.y), (float) (-t.y - eye.z))).sub(centres[square]);
 		float side = REACH[square] + radius;
 		return Math.abs(at.x) < side && Math.abs(at.y) < side && Math.abs(at.z) < DEPTH + radius;
 	}
 
 	/** Lamps of an object of the map; each has a place, a colour, the size of its glow and its reach. */
 	void shine(List<float[]> lights, Transform t) {
-		if (weather.lamps() < 0.01f && !indoors) {
-			return;
-		}
+		boolean dark = weather.lamps() >= 0.01f || indoors;
 		for (float[] light : lights) {
+			if (light[8] > 0) {
+				signal(light, t);
+				continue;
+			}
+			if (!dark) {
+				continue;
+			}
 			Vector3f place = place(t, light[0], light[1], light[2]);
 			if (place.lengthSquared() < GLOW_DISTANCE * GLOW_DISTANCE) {
 				lamps.add(new Lamp(place, Math.clamp(light[7] * 1.6f, 14, 34), new Vector3f(light[3], light[4], light[5]), light[6], 1, null));
 			}
+		}
+	}
+
+	/**
+	 * One of the three lamps of a traffic light, if it is its turn. Both cycles are those of 0x49D350 and 0x49D3A0: 32.8 seconds,
+	 * one for the lights along each of the two directions.
+	 */
+	private void signal(float[] light, Transform t) {
+		int time = (int) (System.currentTimeMillis() / 2 & 0x3FFF);
+		double angle = (Math.toDegrees(Math.atan2(t.m[4], t.m[3])) + 360) % 360;
+		int lit;
+		if (angle > 60 && angle < 150 || angle > 240 && angle < 330) {
+			lit = time < 5000 ? GREEN : time < 6000 ? YELLOW : RED;
+		} else {
+			lit = time < 6000 || time >= 12000 ? RED : time < 11000 ? GREEN : YELLOW;
+		}
+		int own = light[4] < 0.1f ? RED : light[3] < 0.1f ? GREEN : YELLOW;
+		Vector3f place = place(t, light[0], light[1], light[2]);
+		if (own != lit || place.length() > SIGNAL_DISTANCE) {
+			return;
+		}
+		// Every lamp looks away from the pole; from behind its box hides it.
+		Vector3f front = place(t, light[0], light[1] + Math.signum(light[1]), light[2]).sub(place);
+		if (front.dot(place) < 0) {
+			lamps.add(new Lamp(place, 7, new Vector3f(light[3], light[4], light[5]), 0.45f, 0.5f, null));
 		}
 	}
 
@@ -310,28 +373,17 @@ public final class Atmosphere implements AutoCloseable {
 
 	/** Writes what the passes of this frame read; call after the renderer has chosen its objects. */
 	void finish(Collection<SampObject.Custom> objects, CameraRenderState camera) {
-		float shine = Math.max(weather.lamps(), indoors ? 0.35f : 0);
+		// Traffic lights burn by day as well.
+		float shine = Math.max(weather.lamps(), 0.4f);
 		if (weather.lamps() > 0.01f) {
 			vehicles(objects);
 		}
-		List<Transform> figures = new ArrayList<>();
-		Minecraft client = Minecraft.getInstance();
-		if (casts() && client.level != null) {
-			float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
-			for (Entity entity : client.level.entitiesForRendering()) {
-				if (entity instanceof LivingEntity living && !living.isPassenger() && !living.isSpectator()) {
-					Vec3 at = living.getPosition(partial);
-					if (at.distanceToSqr(eye) < BODY_DISTANCE * BODY_DISTANCE) {
-						float yaw = Mth.rotLerp(partial, living.yBodyRotO, living.yBodyRot);
-						figures.add(new Transform().angles(0, 0, 180 - yaw).position((float) at.x, (float) -at.z, (float) at.y));
-					}
-				}
-			}
+		if (casts()) {
+			figures();
 		}
-		people = figures.size();
 		lamps.sort(Comparator.comparingDouble(lamp -> lamp.place.lengthSquared()));
 		flares = shine > 0.01f && !indoors ? lamps.size() : 0;
-		int size = Math.max(1, people + flares) * MapRenderer.INSTANCE_BYTES;
+		int size = (1 + flares) * MapRenderer.INSTANCE_BYTES;
 		if (instances == null || instances.size() < size) {
 			if (instances != null) {
 				instances.close();
@@ -342,9 +394,8 @@ public final class Atmosphere implements AutoCloseable {
 		}
 		try (GpuBufferSlice.MappedView view = instances.currentBuffer().map(false, true)) {
 			ByteBuffer out = view.data();
-			for (Transform figure : figures) {
-				MapRenderer.put(out, figure, eye, 0);
-			}
+			// The bodies are written in place already.
+			MapRenderer.put(out, new Transform().position((float) eye.x, (float) -eye.z, (float) eye.y), eye, 0);
 			for (int i = 0; i < flares; i++) {
 				Lamp lamp = lamps.get(i);
 				float far = lamp.place.length();
@@ -353,11 +404,90 @@ public final class Atmosphere implements AutoCloseable {
 				// Far flares grow a little, or they would fall between the pixels.
 				out.putFloat(lamp.place.x).putFloat(lamp.place.y).putFloat(lamp.place.z).putFloat(lamp.glow * 1.3f + far * 0.006f);
 				out.putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0);
-				out.putFloat(lamp.colour.x).putFloat(lamp.colour.y).putFloat(lamp.colour.z).putFloat(facing * fade * shine);
+				out.putFloat(lamp.colour.x).putFloat(lamp.colour.y).putFloat(lamp.colour.z).putFloat(facing * fade * shine * clear(far));
 			}
 		}
 		write(shine);
 		ready = true;
+	}
+
+	/** Everybody near, also those behind the back, in the pose in which Minecraft draws them. */
+	private void figures() {
+		Minecraft client = Minecraft.getInstance();
+		if (client.level == null || Samp.session() == null) {
+			return;
+		}
+		float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		for (Entity entity : client.level.entitiesForRendering()) {
+			if (entity instanceof AbstractClientPlayer player && !player.isInvisible() && !player.isSpectator()
+					&& (player != client.player || Samp.session().bodyVisible())
+					&& player.getPosition(partial).distanceToSqr(eye) < BODY_DISTANCE * BODY_DISTANCE) {
+				figure(client.getEntityRenderDispatcher().getRenderer(player), player, partial);
+			}
+		}
+		if (people == 0) {
+			return;
+		}
+		int size = people * MapRenderer.VERTEX_BYTES;
+		if (bodies == null || bodies.size() < size) {
+			if (bodies != null) {
+				bodies.close();
+			}
+			bodies = new MappableRingBuffer(() -> "San Andreas bodies", GpuBuffer.USAGE_MAP_WRITE | GpuBuffer.USAGE_VERTEX, size * 2);
+		} else {
+			bodies.rotate();
+		}
+		try (GpuBufferSlice.MappedView view = bodies.currentBuffer().map(false, true)) {
+			ByteBuffer out = view.data();
+			for (int i = 0; i < people; i++) {
+				vertex(out, corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]);
+			}
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	private void figure(EntityRenderer<?, ?> found, AbstractClientPlayer player, float partial) {
+		if (!(found instanceof AvatarRenderer<?> any)) {
+			return;
+		}
+		AvatarRenderer<AbstractClientPlayer> body = (AvatarRenderer<AbstractClientPlayer>) any;
+		AvatarRenderState state = body.createRenderState(player, partial);
+		LivingEntityRendererInvoker renderer = (LivingEntityRendererInvoker) body;
+		Vec3 at = new Vec3(state.x, state.y, state.z).add(body.getRenderOffset(state)).subtract(eye);
+		PoseStack pose = new PoseStack();
+		pose.translate(at.x, at.y, at.z);
+		pose.scale(state.scale, state.scale, state.scale);
+		renderer.sampworld$turn(state, pose, state.bodyRot, state.scale);
+		pose.scale(-1, -1, 1);
+		renderer.sampworld$scale(state, pose);
+		pose.translate(0, -1.501f, 0);
+		body.getModel().setupAnim(state);
+		Vector3f corner = new Vector3f();
+		body.getModel().root().visit(pose, (place, path, index, cube) -> {
+			// The second layer of the skin hugs the first one.
+			if (path.endsWith("hat") || path.endsWith("jacket") || path.endsWith("sleeve") || path.endsWith("pants")) {
+				return;
+			}
+			if ((people + cube.polygons.length * 6) * 3 > corners.length) {
+				corners = Arrays.copyOf(corners, corners.length * 2);
+			}
+			for (ModelPart.Polygon side : cube.polygons) {
+				for (int k : QUAD) {
+					ModelPart.Vertex vertex = side.vertices()[k];
+					place.pose().transformPosition(vertex.worldX(), vertex.worldY(), vertex.worldZ(), corner);
+					corners[people * 3] = corner.x;
+					corners[people * 3 + 1] = corner.y;
+					corners[people * 3 + 2] = corner.z;
+					people++;
+				}
+			}
+		});
+	}
+
+	/** What the air leaves of a light so far away. */
+	private float clear(float far) {
+		float fog = Math.clamp((far - weather.fogStart()) / Math.max(1, weather.fogEnd() - weather.fogStart()), 0, 1);
+		return (1 - fog) * (float) Math.exp(-far * (0.018f * weather.sand() + 0.012f * weather.mist()));
 	}
 
 	private void write(float shine) {
@@ -389,6 +519,7 @@ public final class Atmosphere implements AutoCloseable {
 			// Low sun lights more dust.
 			out.putVec4((1 + 0.9f * weather.grey()) * (1 + 0.8f * (1 - high) * day) * (1 + 5 * weather.mist()), indoors ? 0 : weather.flash(), shine, weather.sand());
 			out.putVec4(near.size(), fine ? 1 : 0, 1f / resolution(), indoors ? 1 : 0);
+			out.putVec4(hands ? 1 : 0, grip.x, grip.y, grip.z);
 			for (Lamp lamp : near) {
 				// Lamps far away come in slowly.
 				float fade = lamp.power * (1 - Math.clamp((lamp.place.length() / LAMP_DISTANCE - 0.7f) / 0.3f, 0, 1));
@@ -416,24 +547,55 @@ public final class Atmosphere implements AutoCloseable {
 		if (!casts()) {
 			return;
 		}
-		boolean unit = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "San Andreas shadows",
 				RenderPassLayouts.DEPTH_ONLY, shadows.getDepthTextureView())) {
 			for (int i = 0; i < 2; i++) {
 				pass.setViewport(i * side, 0, side, side);
-				Matrix4f matrix = unit ? new Matrix4f().translation(0, 0, 0.5f).scale(1, 1, 0.5f).mul(squares[i]) : squares[i];
-				pass.setPipeline(RenderSystem.getCompiledPipeline(SHADOW, pass.activeSubpass()));
-				pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(matrix, new Vector4f(1), new Vector3f(),
-						new Matrix4f()));
-				renderer.drawShadows(pass, i);
+				cast(pass, i);
 				if (people > 0) {
 					renderer.blank(pass);
-					pass.setVertexBuffer(0, body.slice());
+					pass.setVertexBuffer(0, bodies.currentBuffer().slice());
 					pass.setVertexBuffer(1, instances.currentBuffer().slice());
-					pass.draw(BODY_VERTICES, people, 0, 0);
+					pass.draw(people, 1, 0, 0);
 				}
 			}
 		}
+	}
+
+	/** The highest surfaces around, seen from above; what lies lower stays dry. */
+	private void roofs() {
+		if (roofs != null && !roofDue) {
+			return;
+		}
+		roofs = sized(roofs, "San Andreas roofs", ROOF_SIDE, ROOF_SIDE, true);
+		RenderSystem.getDevice().createCommandEncoder().clearDepthTexture(roofs.getDepthTexture(), 1);
+		if (!roofDue) {
+			return;
+		}
+		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "San Andreas roofs",
+				RenderPassLayouts.DEPTH_ONLY, roofs.getDepthTextureView())) {
+			cast(pass, ROOFS);
+		}
+	}
+
+	private void cast(RenderPass pass, int square) {
+		boolean unit = RenderSystem.getDevice().getDeviceInfo().isZZeroToOne();
+		Matrix4f matrix = unit ? new Matrix4f().translation(0, 0, 0.5f).scale(1, 1, 0.5f).mul(squares[square]) : squares[square];
+		pass.setPipeline(RenderSystem.getCompiledPipeline(SHADOW, pass.activeSubpass()));
+		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(matrix, new Vector4f(1), new Vector3f(),
+				new Matrix4f()));
+		renderer.drawShadows(pass, square);
+	}
+
+	/** Whether this frame has effects. */
+	boolean active() {
+		return on() && ready;
+	}
+
+	/** The light for a pipeline with {@link #SURFACE}. */
+	void bind(RenderPass pass) {
+		pass.setUniform("Scene", uniforms.currentBuffer());
+		pass.setUniform("ShadowSampler", shadows.getDepthTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
 	}
 
 	private RenderTarget copied(RenderTarget target) {
@@ -444,10 +606,11 @@ public final class Atmosphere implements AutoCloseable {
 
 	/** Light and air over the opaque world, before water and glass. */
 	void world(RenderTarget target) {
-		if (!on() || !ready) {
+		if (!active()) {
 			return;
 		}
 		shadows();
+		roofs();
 		RenderTarget before = copied(target);
 		var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "San Andreas light",
@@ -459,6 +622,7 @@ public final class Atmosphere implements AutoCloseable {
 			pass.setUniform("ColorSampler", before.getColorTextureView(), nearest);
 			pass.setUniform("DepthSampler", target.getDepthTextureView(), nearest);
 			pass.setUniform("ShadowSampler", shadows.getDepthTextureView(), nearest);
+			pass.setUniform("RoofSampler", roofs.getDepthTextureView(), nearest);
 			pass.draw(3, 1, 0, 0);
 		}
 	}
@@ -479,9 +643,9 @@ public final class Atmosphere implements AutoCloseable {
 			pass.setPipeline(RenderSystem.getCompiledPipeline(GLOW, pass.activeSubpass()));
 			transforms(pass);
 			pass.setVertexBuffer(0, body.slice());
-			pass.setVertexBuffer(1, instances.currentBuffer().slice((long) people * MapRenderer.INSTANCE_BYTES,
+			pass.setVertexBuffer(1, instances.currentBuffer().slice(MapRenderer.INSTANCE_BYTES,
 					(long) flares * MapRenderer.INSTANCE_BYTES));
-			pass.draw(6, flares, BODY_VERTICES, 0);
+			pass.draw(6, flares, 0, 0);
 		}
 	}
 
@@ -506,6 +670,9 @@ public final class Atmosphere implements AutoCloseable {
 			pass.setPipeline(RenderSystem.getCompiledPipeline(GRADE, pass.activeSubpass()));
 			pass.setUniform("Scene", uniforms.currentBuffer());
 			pass.setUniform("ColorSampler", before.getColorTextureView(), linear);
+			var nearest = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+			pass.setUniform("DepthSampler", target.getDepthTextureView(), nearest);
+			pass.setUniform("ShadowSampler", shadows.getDepthTextureView(), nearest);
 			pass.setUniform("BloomSampler", (fine ? bloom[0] : before).getColorTextureView(), linear);
 			pass.draw(3, 1, 0, 0);
 		}
@@ -523,12 +690,12 @@ public final class Atmosphere implements AutoCloseable {
 	@Override
 	public void close() {
 		body.close();
-		for (MappableRingBuffer buffer : new MappableRingBuffer[] {uniforms, instances}) {
+		for (MappableRingBuffer buffer : new MappableRingBuffer[] {uniforms, instances, bodies}) {
 			if (buffer != null) {
 				buffer.close();
 			}
 		}
-		for (RenderTarget target : new RenderTarget[] {shadows, copy, bloom[0], bloom[1]}) {
+		for (RenderTarget target : new RenderTarget[] {shadows, roofs, copy, bloom[0], bloom[1]}) {
 			if (target != null) {
 				target.destroyBuffers();
 			}

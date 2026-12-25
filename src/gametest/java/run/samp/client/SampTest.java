@@ -76,6 +76,13 @@ public final class SampTest implements FabricClientGameTest {
 				context.computeOnClient(c -> Samp.session().visibleObjects()));
 		check(start.y > 11 && start.y < 14, "fell through the street: " + start);
 		context.takeScreenshot("grove-street");
+		if (System.getenv("SAMP_EFFECTS") != null) {
+			corners(context, server);
+			context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.network.chat.Component.literal("done")));
+			context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null && Samp.session() == null, 400);
+			context.setScreen(TitleScreen::new);
+			return;
+		}
 
 		context.getInput().holdKeyFor(options -> options.keyUp, 30);
 		Vec3 walked = context.computeOnClient(client -> client.player.position());
@@ -178,6 +185,7 @@ public final class SampTest implements FabricClientGameTest {
 		say(context, "/street");
 
 		light(context);
+		corners(context, server);
 		sky(context, server);
 		if (System.getenv("SAMP_QUICK") == null) {
 			tour(context);
@@ -332,6 +340,91 @@ public final class SampTest implements FabricClientGameTest {
 			client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
 		});
 		context.waitTicks(20);
+	}
+
+	/** Places where the light is hard: poses, hands, water in the fog, dry ground under a bridge, traffic lights, other cameras. */
+	private static void corners(ClientGameTestContext context, FakeServer server) {
+		context.runOnClient(client -> client.getWindow().setWindowed(1920, 1080));
+		say(context, "/sw 1");
+		say(context, "/st 8");
+		server.push(156, new Bits().u8(0));
+		stand(context, 2490, -1668, 13.5, -120, 15, net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+		// An animation of the server that lies on the ground, then the hands up.
+		pose(context, server, "crack", "crckidle1");
+		context.waitTicks(30);
+		context.takeScreenshot("pose-lying");
+		pose(context, server, "ped", "handsup");
+		context.waitTicks(30);
+		context.takeScreenshot("pose-hands-up");
+		pose(context, server, "ped", "seat_idle");
+		context.waitTicks(30);
+		context.takeScreenshot("pose-sitting");
+		say(context, "/street");
+		say(context, "/st 10");
+		stand(context, 2488, -1665, 13.5, 60, 5, net.minecraft.client.CameraType.FIRST_PERSON);
+		context.takeScreenshot("hands-sun");
+		say(context, "/st 0");
+		stand(context, 2519, -1727, 13.5, 60, 0, net.minecraft.client.CameraType.FIRST_PERSON);
+		context.waitTicks(60);
+		context.takeScreenshot("hands-lamp");
+		// A traffic light through its cycle.
+		stand(context, 2528, -1733, 13.5, 60, -6, net.minecraft.client.CameraType.FIRST_PERSON);
+		for (int i = 0; i < 4; i++) {
+			context.takeScreenshot("traffic-light-" + i);
+			context.waitTicks(150);
+		}
+		stand(context, 1480, -1720, 14, 180, -10, net.minecraft.client.CameraType.FIRST_PERSON);
+		context.takeScreenshot("windows-night");
+		say(context, "/st 12");
+		for (int kind : new int[] {9, 19}) {
+			say(context, "/sw " + kind);
+			stand(context, 330, -1885, 3, 0, 5, net.minecraft.client.CameraType.FIRST_PERSON);
+			context.waitTicks(80);
+			context.takeScreenshot("water-" + (kind == 9 ? "fog" : "sand"));
+		}
+		say(context, "/sw 8");
+		// Under the road bridge at the end of Grove Street.
+		stand(context, 2540, -1668, 14, 90, 8, net.minecraft.client.CameraType.FIRST_PERSON);
+		context.waitTicks(80);
+		context.takeScreenshot("dry-from-outside");
+		stand(context, 2550, -1668, 14, -90, 8, net.minecraft.client.CameraType.FIRST_PERSON);
+		context.takeScreenshot("dry-under-bridge");
+		say(context, "/sw 1");
+		say(context, "/st 18");
+		server.push(157, FakeServer.vector(new Bits(), 2520, -1720, 40));
+		server.push(158, FakeServer.vector(new Bits(), 2490, -1670, 13).u8(2));
+		context.waitTicks(60);
+		context.takeScreenshot("server-camera");
+		server.push(162, new Bits());
+		server.push(124, new Bits().u32(1));
+		context.waitTicks(40);
+		context.takeScreenshot("spectating");
+		server.push(124, new Bits().u32(0));
+		say(context, "/sw");
+		say(context, "/st");
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+		context.waitTicks(20);
+	}
+
+	private static void pose(ClientGameTestContext context, FakeServer server, String library, String name) {
+		int own = context.computeOnClient(client -> Samp.session().people().own.id);
+		server.push(86, new Bits().u16(own).string8(library).string8(name).f32(4).bit(true).bit(false).bit(false).bit(true).u32(0));
+	}
+
+	/** Puts the player at a place of the game and waits for the world around. */
+	private static void stand(ClientGameTestContext context, double x, double y, double z, float yaw, float pitch,
+			net.minecraft.client.CameraType camera) {
+		context.runOnClient(client -> {
+			client.options.setCameraType(camera);
+			double floor = Samp.session().floor(x, -y, z);
+			client.player.setPos(x, Double.isNaN(floor) ? z : floor + 0.1, -y);
+			client.player.setDeltaMovement(Vec3.ZERO);
+			client.player.setYRot(yaw);
+			client.player.setXRot(pitch);
+		});
+		context.waitTicks(20);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		context.waitTicks(10);
 	}
 
 	private static void tour(ClientGameTestContext context) {

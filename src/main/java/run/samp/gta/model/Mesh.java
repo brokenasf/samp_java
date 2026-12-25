@@ -25,9 +25,11 @@ public final class Mesh {
 	public float[] normals = {};
 	/** RGBA bytes of the baked daylight; white when the model has none. */
 	public byte[] colours = {};
+	/** The same for the night; shorter than the others when the last vertices have none. */
+	public byte[] night = {};
 	public int[] indices = {};
 	public final List<Part> parts = new ArrayList<>();
-	/** Lamps: place, colour from 0 to 1, size of the glow, reach of the light. */
+	/** Lamps: place, colour from 0 to 1, size of the glow, reach of the light, 1 for those of a traffic light. */
 	public final List<float[]> lamps = new ArrayList<>();
 	/** Distance from the origin to the farthest vertex. */
 	public float radius;
@@ -36,6 +38,8 @@ public final class Mesh {
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
 
+	/** How a lamp of a traffic light shines. */
+	private static final int TRAFFIC = 7;
 	/** Flag of the lamps that burn at night. */
 	private static final int NIGHT_LAMP = 64;
 
@@ -196,6 +200,11 @@ public final class Mesh {
 		if (effects != null && matrix == null) {
 			lamps(effects.data());
 		}
+		Rw.Section dark = extension == null ? null : Rw.find(extension.children(), Rw.NIGHT);
+		if (dark != null && dark.data().remaining() >= 4 + vertices * 4 && dark.data().getInt(0) != 0 && (flags & 8) != 0) {
+			night = Arrays.copyOf(night, (base + vertices) * 4);
+			dark.data().get(4, night, base * 4, vertices * 4);
+		}
 		Rw.Section split = extension == null ? null : Rw.find(extension.children(), Rw.BIN_MESH);
 		if (split != null) {
 			split(split.data(), base, materials);
@@ -226,9 +235,10 @@ public final class Mesh {
 			if (in.getInt(at + 12) == 0 && size >= 76 && at + 20 + size <= in.limit()) {
 				int light = at + 20;
 				float glow = in.getFloat(light + 12);
+				boolean traffic = in.get(light + 20) == TRAFFIC;
 				if ((in.get(light + 24) & NIGHT_LAMP) != 0 && glow > 0) {
 					lamps.add(new float[] {in.getFloat(at), in.getFloat(at + 4), in.getFloat(at + 8), (in.get(light) & 255) / 255f,
-							(in.get(light + 1) & 255) / 255f, (in.get(light + 2) & 255) / 255f, glow, in.getFloat(light + 8)});
+							(in.get(light + 1) & 255) / 255f, (in.get(light + 2) & 255) / 255f, glow, in.getFloat(light + 8), traffic ? 1 : 0});
 				}
 			}
 			at += 20 + size;

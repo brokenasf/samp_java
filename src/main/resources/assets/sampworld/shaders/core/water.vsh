@@ -5,9 +5,9 @@
 #include <minecraft:projection.glsl>
 
 layout(location = 0) in vec3 Position;
-layout(location = 4) in vec4 Row0;
-layout(location = 5) in vec4 Row1;
-layout(location = 6) in vec4 Row2;
+layout(location = 5) in vec4 Row0;
+layout(location = 6) in vec4 Row1;
+layout(location = 7) in vec4 Row2;
 
 layout(location = 0) out vec2 place;
 layout(location = 1) out vec3 ray;

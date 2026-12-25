@@ -6,8 +6,8 @@
 
 layout(location = 0) in vec3 Position;
 // Place of the lamp and the size of its glow.
-layout(location = 4) in vec4 Row0;
-layout(location = 7) in vec4 Tint;
+layout(location = 5) in vec4 Row0;
+layout(location = 8) in vec4 Tint;
 
 layout(location = 0) out vec2 offset;
 layout(location = 1) out vec4 colour;

@@ -70,6 +70,7 @@ public final class MapRenderer implements AutoCloseable {
 			.addAttribute("UV0", GpuFormat.RG32_FLOAT)
 			.addAttribute("Color", GpuFormat.RGBA8_UNORM)
 			.addAttribute("Normal", GpuFormat.RGBA8_SNORM)
+			.addAttribute("Night", GpuFormat.RGBA8_UNORM)
 			.build();
 	static final VertexFormat INSTANCE = VertexFormat.builder(1)
 			.addAttribute("Row0", GpuFormat.RGBA32_FLOAT)
@@ -82,13 +83,15 @@ public final class MapRenderer implements AutoCloseable {
 	private static final int AMBIENT = 56;
 	/** Servers address this many materials of an object. */
 	private static final int SLOTS = 16;
-	static final int VERTEX_BYTES = 28;
+	static final int VERTEX_BYTES = 32;
 	/** Sides of a checkpoint cylinder. */
 	private static final int RING = 32;
 	private static final float MARKER_HEIGHT = 2.5f;
 	private static final RenderPipeline SOLID = pipeline("solid", "map", ColorTargetState.DEFAULT, true);
 	private static final RenderPipeline BLENDED = pipeline("blended", "map", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
 	private static final RenderPipeline SEA = pipeline("sea", "water", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
+	private static final RenderPipeline BLENDED_LIT = lit("blended_lit", "map");
+	private static final RenderPipeline SEA_LIT = lit("sea_lit", "water");
 
 	/** Detailed models replace the distant ones earlier than in the original game. */
 	private static final float DISTANCE_SCALE = 2;
@@ -104,7 +107,17 @@ public final class MapRenderer implements AutoCloseable {
 	private static final int MATTE = 64;
 	private static final int GLOSSY = 127;
 
+	/** With the light and the air of {@link Atmosphere}. */
+	private static RenderPipeline lit(String name, String shader) {
+		return builder(name, shader, new ColorTargetState(BlendFunction.TRANSLUCENT), false).withShaderDefine("ATMOSPHERE")
+				.withBindGroupLayout(Atmosphere.SURFACE).build();
+	}
+
 	private static RenderPipeline pipeline(String name, String shader, ColorTargetState target, boolean depth) {
+		return builder(name, shader, target, depth).build();
+	}
+
+	private static RenderPipeline.Builder builder(String name, String shader, ColorTargetState target, boolean depth) {
 		return RenderPipeline.builder()
 				.withLocation(Samp.id("pipeline/map_" + name))
 				.withVertexShader(Samp.id("core/" + shader))
@@ -118,8 +131,7 @@ public final class MapRenderer implements AutoCloseable {
 				.withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
 				.withCull(false)
 				.withColorTargetState(target)
-				.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, depth))
-				.build();
+				.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, depth));
 	}
 
 	/**
@@ -178,9 +190,9 @@ public final class MapRenderer implements AutoCloseable {
 		final List<Placement> visible = new ArrayList<>();
 		int offset;
 		List<float[]> lamps = List.of();
-		/** Placements that throw a shadow into the near and the far square, and the numbers of their instances. */
-		final List<List<Placement>> casting = List.of(new ArrayList<>(), new ArrayList<>());
-		final int[] shadow = new int[2];
+		/** Placements that throw a shadow into the near and the far square or are roofs, and the numbers of their instances. */
+		final List<List<Placement>> casting = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+		final int[] shadow = new int[3];
 
 		Entry(Model model) {
 			this.model = model;
@@ -206,7 +218,7 @@ public final class MapRenderer implements AutoCloseable {
 	private final Map<Placement, Integer> tints = new IdentityHashMap<>();
 	private int tintStart;
 	private final List<Entry> drawn = new ArrayList<>();
-	private final List<List<Entry>> casters = List.of(new ArrayList<>(), new ArrayList<>());
+	private final List<List<Entry>> casters = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
 	private final Atmosphere atmosphere;
 	private final List<Blended> blended = new ArrayList<>();
 	private final Image white;
@@ -249,7 +261,7 @@ public final class MapRenderer implements AutoCloseable {
 		for (float[] polygon : sea) {
 			for (int corner : polygon.length == 12 ? new int[] {0, 1, 2, 0, 2, 3} : new int[] {0, 1, 2}) {
 				data.putFloat(polygon[corner * 3]).putFloat(polygon[corner * 3 + 1]).putFloat(polygon[corner * 3 + 2]).putFloat(0).putFloat(0);
-				data.putInt(-1).putInt(0);
+				data.putInt(-1).putInt(0).putInt(0);
 			}
 		}
 		ByteBuffer ring = MemoryUtil.memAlloc(RING * 6 * VERTEX_BYTES);
@@ -258,7 +270,7 @@ public final class MapRenderer implements AutoCloseable {
 				double angle = Math.PI * 2 * (i + (corner & 1)) / RING;
 				boolean top = corner > 1;
 				ring.putFloat((float) Math.cos(angle)).putFloat((float) Math.sin(angle)).putFloat(top ? 1 : 0).putFloat(0).putFloat(0);
-				ring.put((byte) 255).put((byte) 86).put((byte) 86).put((byte) (top ? 0 : 150)).putInt(0);
+				ring.put((byte) 255).put((byte) 86).put((byte) 86).put((byte) (top ? 0 : 150)).putInt(0).putInt(0);
 			}
 		}
 		ringVertices = device.createBuffer(() -> "San Andreas marker", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, ring.flip());
@@ -352,6 +364,12 @@ public final class MapRenderer implements AutoCloseable {
 					vertices.put((byte) Math.round(mesh.normals[i * 3 + c] * 127));
 				}
 				vertices.put(finish[k]);
+				for (int c = 0; c < 4; c++) {
+					// The day is drawn at half its strength at night; this is what the night has over it.
+					int light = i * 4 + c < mesh.night.length && c < 3
+							? Math.max(0, (mesh.night[i * 4 + c] & 255) - Math.min(255, (mesh.colours[i * 4 + c] & 255) + AMBIENT) / 2) : 0;
+					vertices.put((byte) (light * (tints[k] >>> c * 8 & 255) / 255));
+				}
 			}
 			ByteBuffer indices = MemoryUtil.memAlloc(mesh.indices.length * 4);
 			for (int index : indexes) {
@@ -390,8 +408,7 @@ public final class MapRenderer implements AutoCloseable {
 		MemoryUtil.memFree(data.vertices);
 		MemoryUtil.memFree(data.indices);
 		entry.radius = mesh.radius;
-		// The three lamps of a traffic light never shine together.
-		entry.lamps = entry.model.name().contains("traffic") ? List.of() : List.copyOf(mesh.lamps);
+		entry.lamps = List.copyOf(mesh.lamps);
 		entry.parts = new ArrayList<>();
 		for (Mesh.Part part : mesh.parts) {
 			Mesh.Material material = part.material();
@@ -468,7 +485,7 @@ public final class MapRenderer implements AutoCloseable {
 		}
 		drawn.clear();
 		blended.clear();
-		for (int square = 0; square < 2; square++) {
+		for (int square = 0; square < 3; square++) {
 			for (Entry entry : casters.get(square)) {
 				entry.casting.get(square).clear();
 			}
@@ -548,14 +565,13 @@ public final class MapRenderer implements AutoCloseable {
 		if (!entry.lamps.isEmpty()) {
 			atmosphere.shine(entry.lamps, placement.transform);
 		}
-		if (atmosphere.casts()) {
-			for (int square = 0; square < 2; square++) {
-				if (atmosphere.casts(square, placement.transform, entry.radius)) {
-					if (entry.casting.get(square).isEmpty()) {
-						casters.get(square).add(entry);
-					}
-					entry.casting.get(square).add(placement);
+		for (int square = 0; square < 3; square++) {
+			boolean moves = square == Atmosphere.ROOFS && entry.model.look() != null;
+			if (!moves && atmosphere.wants(square) && atmosphere.casts(square, placement.transform, entry.radius)) {
+				if (entry.casting.get(square).isEmpty()) {
+					casters.get(square).add(entry);
 				}
+				entry.casting.get(square).add(placement);
 			}
 		}
 	}
@@ -578,7 +594,7 @@ public final class MapRenderer implements AutoCloseable {
 			}
 		}
 		int shadows = tintStart + coloured;
-		for (int square = 0; square < 2; square++) {
+		for (int square = 0; square < 3; square++) {
 			for (Entry entry : casters.get(square)) {
 				entry.shadow[square] = shadows;
 				shadows += entry.casting.get(square).size();
@@ -625,7 +641,7 @@ public final class MapRenderer implements AutoCloseable {
 					}
 				}
 			}
-			for (int square = 0; square < 2; square++) {
+			for (int square = 0; square < 3; square++) {
 				for (Entry entry : casters.get(square)) {
 					for (Placement placement : entry.casting.get(square)) {
 						put(out, placement.transform, eye, 0);
@@ -660,7 +676,7 @@ public final class MapRenderer implements AutoCloseable {
 		RenderSystem.bindDefaultUniforms(pass);
 		pass.setPipeline(RenderSystem.getCompiledPipeline(SOLID, pass.activeSubpass()));
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-				new Vector4f(1, weather.fogStart(), weather.fogEnd(), 0.4f), weather.light(), surroundings()));
+				new Vector4f(1, weather.fogStart(), weather.fogEnd(), 0.4f), weather.light(), dark(surroundings())));
 		for (Entry entry : drawn) {
 			pass.setVertexBuffer(0, entry.vertices.slice());
 			pass.setIndexBuffer(entry.indices, IndexType.INT);
@@ -728,16 +744,23 @@ public final class MapRenderer implements AutoCloseable {
 	private void drawBlended(RenderPass pass, GpuBuffer matrices) {
 		RenderSystem.bindDefaultUniforms(pass);
 		Matrix4f surroundings = surroundings();
-		pass.setPipeline(RenderSystem.getCompiledPipeline(SEA, pass.activeSubpass()));
+		boolean lit = atmosphere.active();
+		pass.setPipeline(RenderSystem.getCompiledPipeline(lit ? SEA_LIT : SEA, pass.activeSubpass()));
+		if (lit) {
+			atmosphere.bind(pass);
+		}
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
 				new Vector4f(weather.fogStart(), weather.fogEnd(), 0, 0), weather.light(), surroundings));
 		pass.setVertexBuffer(0, waterVertices.slice());
 		pass.setVertexBuffer(1, matrices.slice((long) instanceCount * INSTANCE_BYTES, INSTANCE_BYTES));
 		pass.setUniform("Sampler0", (waves == null ? white : waves).view, sampler);
 		pass.draw(waterCount, 1, 0, 0);
-		pass.setPipeline(RenderSystem.getCompiledPipeline(BLENDED, pass.activeSubpass()));
+		pass.setPipeline(RenderSystem.getCompiledPipeline(lit ? BLENDED_LIT : BLENDED, pass.activeSubpass()));
+		if (lit) {
+			atmosphere.bind(pass);
+		}
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-				new Vector4f(0, weather.fogStart(), weather.fogEnd(), 0.02f), weather.light(), surroundings));
+				new Vector4f(0, weather.fogStart(), weather.fogEnd(), 0.02f), weather.light(), dark(surroundings)));
 		pass.setUniform("Sampler0", white.view, sampler);
 		pass.setVertexBuffer(0, ringVertices.slice());
 		for (int i = 0; i < markers.size(); i++) {
@@ -761,6 +784,11 @@ public final class MapRenderer implements AutoCloseable {
 		float seconds = (System.nanoTime() - born) / 1e9f % 3600;
 		return new Matrix4f(new Vector4f((float) -Math.sin(turn), (float) Math.cos(turn), 0, 1 - 0.95f * weather.grey()),
 				new Vector4f(weather.skyTop(), seconds), new Vector4f(weather.skyBottom(), weather.wet()), weather.water());
+	}
+
+	/** Models have no use for the colour of the water; they take the share of their night colours from there. */
+	private Matrix4f dark(Matrix4f surroundings) {
+		return new Matrix4f(surroundings).setColumn(3, new Vector4f(Atmosphere.on() ? weather.night() : 0, 0, 0, 0));
 	}
 
 	private static @Nullable Override override(Part part, Placement placement) {

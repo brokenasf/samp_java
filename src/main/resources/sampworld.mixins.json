@@ -16,6 +16,7 @@
     "HumanoidMobRendererMixin",
     "JoinMultiplayerScreenMixin",
     "LevelLoadingScreenMixin",
+    "LivingEntityRendererInvoker",
     "LoadingOverlayMixin",
     "PauseScreenMixin",
     "PlayerMixin",
@@ -23,7 +24,8 @@
     "ScreenMixin",
     "ServerAddressMixin",
     "ServerStatusPingerMixin",
-    "SkyRendererMixin"
+    "SkyRendererMixin",
+    "WeatherEffectRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

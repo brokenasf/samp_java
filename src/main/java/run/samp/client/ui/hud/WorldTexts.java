@@ -1,6 +1,8 @@
 package run.samp.client.ui.hud;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.Minecraft;
@@ -14,6 +16,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.ui.NameTags;
 import run.samp.client.ui.Text;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
@@ -26,6 +29,12 @@ final class WorldTexts {
 	private static final int NOBODY = 0xFFFF;
 	private static final int LINE = 9;
 	private static final double HEAD = 2.3;
+	/** Rows between a name and the text over it, and the height of a name with both bars. */
+	private static final int GAP = 3;
+	private static final int NAME = 20;
+	/** Letters in a line of a bubble, and the shortest line that ends at a space. */
+	private static final int BUBBLE_WIDTH = 36;
+	private static final int BUBBLE_SHORT = 24;
 	/** A label is checked for walls once in so many frames. */
 	private static final int SIGHT_FRAMES = 10;
 
@@ -51,7 +60,7 @@ final class WorldTexts {
 		}
 	}
 
-	private record Bubble(String text, int rgb, float distance, long until) {
+	private record Bubble(People.Person player, String[] lines, int rgb, float distance, long until) {
 	}
 
 	private final People people;
@@ -84,11 +93,13 @@ final class WorldTexts {
 			}
 			case 58 -> labels.remove(in.u16());
 			case 59 -> {
-				int player = in.u16();
+				People.Person player = people.player(in.u16());
 				int rgba = in.u32();
 				float distance = in.real();
 				int time = in.u32();
-				bubbles.put(player, new Bubble(in.string8(), rgba >>> 8, distance, System.nanoTime() + time * 1_000_000L));
+				if (player != null) {
+					bubbles.put(player.id, new Bubble(player, wrap(in.string8()), rgba >>> 8, distance, System.nanoTime() + time * 1_000_000L));
+				}
 			}
 			default -> {
 				return false;
@@ -102,9 +113,25 @@ final class WorldTexts {
 		eye = camera.pos;
 	}
 
+	/** Breaks a bubble into lines as the original does. */
+	private static String[] wrap(String text) {
+		List<String> lines = new ArrayList<>();
+		for (String line : text.split("\n", -1)) {
+			while (line.length() > BUBBLE_WIDTH) {
+				int space = line.lastIndexOf(' ', BUBBLE_WIDTH);
+				int end = space < BUBBLE_SHORT ? BUBBLE_WIDTH : space;
+				lines.add(line.substring(0, end));
+				line = line.substring(end).stripLeading();
+			}
+			lines.add(line);
+		}
+		return lines.toArray(String[]::new);
+	}
+
 	void draw(GuiGraphicsExtractor graphics) {
+		float partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		for (Label label : labels.values()) {
-			Vec3 at = anchor(label);
+			Vec3 at = anchor(label, partial);
 			if (at == null || at.distanceToSqr(eye) > label.distance * label.distance) {
 				continue;
 			}
@@ -113,27 +140,29 @@ final class WorldTexts {
 				label.visible = physics.sight(eye, at) > 0.97;
 			}
 			if (label.behindWalls || label.visible) {
-				write(graphics, at, label.lines, label.rgb);
+				write(graphics, at, label.lines, label.rgb, label.player == NOBODY ? null : people.player(label.player), false);
 			}
 		}
 		long now = System.nanoTime();
 		bubbles.values().removeIf(bubble -> bubble.until < now);
 		bubbles.forEach((id, bubble) -> {
-			People.Person person = people.player(id);
-			if (person != null && person.body != null) {
-				Vec3 at = person.body.position().add(0, HEAD + 0.2, 0);
-				if (at.distanceToSqr(eye) < bubble.distance * bubble.distance) {
-					write(graphics, at, new String[] {bubble.text}, bubble.rgb);
+			People.Person person = bubble.player;
+			// The number may already belong to someone else.
+			if (person.body != null && person == people.player(id)) {
+				Vec3 head = person.body.getEyePosition(partial);
+				double far = head.distanceTo(eye);
+				if (far < bubble.distance) {
+					write(graphics, NameTags.over(head, far), bubble.lines, bubble.rgb, person, true);
 				}
 			}
 		});
 	}
 
-	private @Nullable Vec3 anchor(Label label) {
+	private @Nullable Vec3 anchor(Label label, float partial) {
 		float[] o = label.offset;
 		if (label.player != NOBODY) {
 			People.Person person = people.player(label.player);
-			return person == null || person.body == null ? null : person.body.position().add(o[0], HEAD + o[2], -o[1]);
+			return person == null || person.body == null ? null : person.body.getPosition(partial).add(o[0], HEAD + o[2], -o[1]);
 		}
 		if (label.vehicle != NOBODY) {
 			Traffic.Vehicle vehicle = traffic.vehicle(label.vehicle);
@@ -142,13 +171,21 @@ final class WorldTexts {
 		return new Vec3(o[0], o[2], -o[1]);
 	}
 
-	private void write(GuiGraphicsExtractor graphics, Vec3 at, String[] lines, int rgb) {
+	/** Texts over a player make room for the name: a bubble always stands on it, a label moves only when it would cover it. */
+	private void write(GuiGraphicsExtractor graphics, Vec3 at, String[] lines, int rgb, People.@Nullable Person person, boolean bubble) {
 		Vector4f p = projection.transform(new Vector4f((float) (at.x - eye.x), (float) (at.y - eye.y), (float) (at.z - eye.z), 1));
 		if (p.w <= 0.1f) {
 			return;
 		}
 		int x = Math.round((p.x / p.w + 1) / 2 * graphics.guiWidth());
-		int y = Math.round((1 - p.y / p.w) / 2 * graphics.guiHeight()) - lines.length * LINE / 2;
+		int y = Math.round((1 - p.y / p.w) / 2 * graphics.guiHeight()) - lines.length * LINE / (bubble ? 1 : 2);
+		if (person != null && person.nameTop != People.NO_NAME) {
+			int over = person.nameTop - GAP - lines.length * LINE;
+			if (bubble || y > over && y < person.nameTop + NAME) {
+				y = over;
+				person.nameTop = over;
+			}
+		}
 		Font font = Minecraft.getInstance().font;
 		int colour = rgb;
 		for (String line : lines) {

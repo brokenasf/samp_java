@@ -230,5 +230,7 @@ public final class Costume {
 		items.clear();
 		weapon = 0;
 		twin = false;
+		stance = null;
+		parts = null;
 	}
 }

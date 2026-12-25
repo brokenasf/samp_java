@@ -36,6 +36,7 @@ public final class People {
 	public static final RenderStateDataKey<Costume> COSTUME = RenderStateDataKey.create(() -> "SA-MP accessories");
 	/** Crouching has no clip of its own among the special actions. */
 	private static final int DUCK = 1;
+	public static final int NO_NAME = Integer.MAX_VALUE;
 	/** Colours of the players that the server gives none, by their ids. */
 	private static final int[] COLOURS = colours();
 	private static final int NAME_LIMIT = 24;
@@ -68,6 +69,8 @@ public final class People {
 		public int vehicle = -1;
 		int seat;
 		public @Nullable SampPlayer body;
+		/** Row of the screen where the name over the head begins, or {@link #NO_NAME}; texts over the head go above it. */
+		public int nameTop = NO_NAME;
 
 		public final Acting acting;
 		public final Costume costume;
@@ -85,6 +88,19 @@ public final class People {
 				stuff = Acting.stuff(action);
 				costume.hold(stuff, Acting.grip(action));
 			}
+		}
+
+		/** The body goes with everything on it: nothing may pass to the next one. */
+		private void strip() {
+			hide(body);
+			body = null;
+			acting.stop();
+			costume.clear();
+			stuff = 0;
+			armour = 0;
+			keys = 0;
+			vehicle = -1;
+			nameTop = NO_NAME;
 		}
 
 		private void colour(int rgba) {
@@ -235,18 +251,15 @@ public final class People {
 				if (colour != 0) {
 					person.colour(colour);
 				}
-				person.vehicle = -1;
+				person.strip();
 				person.marker = null;
 				person.health = 100;
-				person.acting.stop();
-				hide(person.body);
 				show(person, position, angle);
 			}
 			case 163 -> {
 				Person person = players.get(in.u16());
 				if (person != null) {
-					hide(person.body);
-					person.body = null;
+					person.strip();
 				}
 			}
 			case 69 -> {

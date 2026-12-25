@@ -62,6 +62,7 @@ public final class NameTags {
 
 	void draw(GuiGraphicsExtractor graphics) {
 		frame++;
+		people.players().forEach(person -> person.nameTop = People.NO_NAME);
 		if (!enabled) {
 			return;
 		}
@@ -73,9 +74,14 @@ public final class NameTags {
 			Vec3 head = person.body.getEyePosition(partial);
 			double far = head.distanceTo(eye);
 			if (far <= distance && clear(person, head)) {
-				tag(graphics, person, head.add(0, LIFT + far * LIFT_BY_DISTANCE, 0));
+				tag(graphics, person, over(head, far));
 			}
 		}
+	}
+
+	/** The point over the eyes where the name stands. */
+	public static Vec3 over(Vec3 head, double far) {
+		return head.add(0, LIFT + far * LIFT_BY_DISTANCE, 0);
 	}
 
 	private boolean clear(People.Person person, Vec3 head) {
@@ -95,6 +101,7 @@ public final class NameTags {
 		int x = Math.round((p.x / p.w + 1) / 2 * graphics.guiWidth());
 		int y = Math.round((1 - p.y / p.w) / 2 * graphics.guiHeight());
 		Font font = Minecraft.getInstance().font;
+		person.nameTop = y - font.lineHeight;
 		String name = person.name + " (" + person.id + ")";
 		graphics.text(font, name, x - font.width(name) / 2, y - font.lineHeight, BLACK | person.colour);
 		if (person.armour > 0) {

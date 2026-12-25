@@ -1,6 +1,11 @@
 package run.samp.client;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Locale;
 
 import com.mojang.blaze3d.platform.InputConstants;
 
@@ -13,6 +18,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 import run.samp.client.ui.ClassScreen;
+import run.samp.client.world.People;
+import run.samp.client.world.people.Gait;
 import run.samp.net.FakeServer;
 import run.samp.net.raknet.Bits;
 
@@ -47,6 +54,8 @@ public final class PeopleTest implements FabricClientGameTest {
 			context.runOnClient(client -> Samp.session().requestSpawn());
 			context.waitFor(client -> server.log.contains("spawned"), 200);
 			context.waitTicks(40);
+			clips();
+			names();
 			objects();
 			others();
 			own();
@@ -57,6 +66,117 @@ public final class PeopleTest implements FabricClientGameTest {
 		context.runOnClient(client -> client.disconnectFromWorld(Component.literal("done")));
 		context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null && Samp.session() == null, 400);
 		context.setScreen(TitleScreen::new);
+	}
+
+	// ---------- clips of different bodies ----------
+
+	private static Bits clip(int id, String library, String name) {
+		return new Bits().u16(id).string8(library).string8(name).f32(4.1f).bit(true).bit(false).bit(false).bit(false).u32(0);
+	}
+
+	private static int packed(People.Person person) {
+		return person.acting.packed() & 0xFFFF;
+	}
+
+	/** Two players, an actor and the own player each do a thing of their own, and nothing passes to the others. */
+	private void clips() {
+		stand(2496, 15, 1677, 0, 5);
+		join(1, "Waver", 101, 2494, -1684, STREET);
+		join(2, "Dancer", 102, 2496, -1684, STREET);
+		join(3, "Idle", 103, 2498, -1684, STREET);
+		server.push(171, FakeServer.vector(new Bits().u16(1).u32(104), 2500, -1684, STREET).f32(0).f32(100).u8(1));
+		context.waitTicks(10);
+		server.push(86, clip(1, "ped", "handsup"));
+		server.push(86, clip(2, "dancing", "dance_loop"));
+		server.push(173, clip(1, "ped", "phone_talk"));
+		context.getInput().holdKey(options -> options.keyShift);
+		context.waitTicks(20);
+		int[] seen = context.computeOnClient(client -> {
+			People people = Samp.session().people();
+			return new int[] {packed(people.player(1)), packed(people.player(2)), packed(people.actorsById().get(1)), packed(people.player(3)), packed(people.own)};
+		});
+		int[] wanted = {number("ped", "handsup"), number("dancing", "dance_loop"), number("ped", "phone_talk"), number("ped", "idle_stance"),
+				number(Gait.CROUCH.library, Gait.CROUCH.clip)};
+		check(Arrays.equals(seen, wanted), "clips " + Arrays.toString(seen) + " instead of " + Arrays.toString(wanted));
+		check(context.computeOnClient(client -> Samp.session().people().player(3).acting.frame() == null), "the idle player is posed by a clip");
+		shot("people-clips", 1);
+		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_BACK));
+		shot("people-own-crouch", 5);
+		context.getInput().releaseKey(options -> options.keyShift);
+		// A clip for the own player stays with them.
+		int own = context.computeOnClient(client -> Samp.session().people().own.id);
+		server.push(86, clip(own, "ped", "handsup"));
+		shot("people-own-clip", 15);
+		check(context.computeOnClient(client -> packed(Samp.session().people().own)) == wanted[0], "the own player ignores a clip");
+		check(context.computeOnClient(client -> Samp.session().people().player(3).acting.quiet()), "the clip of the own player went to another");
+		server.push(87, new Bits().u16(own));
+		// The next owner of a number and the next body of a player begin clean.
+		foot(2, 0, 2, 2496, -1684, STREET, 180, 24, 0, 0, 0, 0, 0);
+		context.waitTicks(3);
+		server.push(163, new Bits().u16(2));
+		server.push(138, new Bits().u16(1).u8(0));
+		context.waitTicks(3);
+		join(1, "Newcomer", 105, 2494, -1684, STREET);
+		server.push(32, FakeServer.vector(new Bits().u16(2).u8(255).u32(102), 2496, -1684, STREET).f32(90).u32(0).u8(4).raw(new byte[22]));
+		context.waitTicks(5);
+		check(context.computeOnClient(client -> Samp.session().people().player(1).acting.frame() == null
+				&& Samp.session().people().player(2).acting.frame() == null), "an old clip is left on a new body");
+
+		// Sitting: the own player at the wheel with another one beside, and a third in the next car.
+		for (int id = 1; id <= 2; id++) {
+			server.push(164, FakeServer.vector(new Bits().u16(id).u32(439), 2490 + id * 5, -1668, STREET).f32(0).u8(1).u8(3).f32(1000).raw(new byte[27])
+					.u32(-1).u32(-1));
+		}
+		context.waitTicks(5);
+		server.push(70, new Bits().u16(1).u8(0));
+		context.waitTicks(20);
+		server.packet(new Bits().u8(211).u16(1).u16(1).u8(1).raw(new byte[20]));
+		server.packet(new Bits().u8(211).u16(2).u16(2).u8(1).raw(new byte[20]));
+		context.waitTicks(20);
+		check(context.computeOnClient(client -> {
+			People people = Samp.session().people();
+			return people.player(1).body.isPassenger() && people.player(2).body.isPassenger() && !people.player(3).body.isPassenger();
+		}), "the wrong player sits");
+		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
+		shot("people-seats", 20);
+		context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
+		server.push(71, new Bits());
+		context.waitTicks(40);
+		server.push(165, new Bits().u16(1));
+		server.push(165, new Bits().u16(2));
+		server.push(172, new Bits().u16(1));
+		for (int id = 1; id <= 3; id++) {
+			server.push(138, new Bits().u16(id).u8(0));
+		}
+		context.waitTicks(10);
+	}
+
+	private static int number(String library, String name) {
+		try (InputStream in = PeopleTest.class.getResourceAsStream("/samp/animations.txt")) {
+			return new String(in.readAllBytes(), StandardCharsets.US_ASCII).toLowerCase(Locale.ROOT).lines().toList().indexOf(library + ":" + name) + 1;
+		} catch (IOException error) {
+			throw new UncheckedIOException(error);
+		}
+	}
+
+	/** Bubbles and labels over names near and far. */
+	private void names() {
+		stand(2496, 15, 1677, 0, -5);
+		String talk = "Привет, это длинная фраза над головой, которая занимает несколько строк и не должна закрывать ник";
+		float[][] places = {{2494.6f, -1680}, {2496, -1681}, {2498, -1684}, {2493, -1690}, {2500, -1697}};
+		for (int i = 0; i < places.length; i++) {
+			join(61 + i, "Speaker_" + i, 101 + i, places[i][0], places[i][1], STREET);
+			foot(61 + i, 0, 0, places[i][0], places[i][1], STREET, 180, 0, 0, 0, 0, 0, 0);
+			server.push(59, new Bits().u16(61 + i).u32(0xFFFF00FF).f32(100).u32(60000).string8(i % 2 == 0 ? talk : "Привет!"));
+		}
+		server.push(36, FakeServer.compressed(FakeServer.vector(new Bits().u16(1).u32(0x00FF00FF), 0, 0, 0.1f).f32(50).u8(0).u16(62).u16(0xFFFF),
+				"Метка игрока"));
+		shot("people-bubbles", 20);
+		server.push(58, new Bits().u16(1));
+		for (int i = 0; i < places.length; i++) {
+			server.push(138, new Bits().u16(61 + i).u8(0));
+		}
+		context.waitTicks(5);
 	}
 
 	// ---------- objects ----------

@@ -282,6 +282,8 @@ public final class Acting {
 	/** Stops at once. */
 	public void stop() {
 		act.clip = null;
+		steps.clip = null;
+		told = 0;
 		scripted = false;
 		packed = 0;
 		sent = 0;

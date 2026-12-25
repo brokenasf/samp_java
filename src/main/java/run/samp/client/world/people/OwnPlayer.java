@@ -89,9 +89,7 @@ public final class OwnPlayer {
 	private final Traffic traffic;
 	private final Objects objects;
 	private final Physics physics;
-	private final Walks walks;
 	private Steps steps = new Steps();
-	private boolean cjWalk;
 	private double effort;
 	/** Largest and smallest x, then y, of the area the server lets the player walk in. */
 	private float[] bounds = {LIMIT, -LIMIT, LIMIT, -LIMIT};
@@ -113,8 +111,7 @@ public final class OwnPlayer {
 	private Vec3 carried = Vec3.ZERO;
 	private int age;
 
-	public OwnPlayer(People people, Traffic traffic, Objects objects, Physics physics, Walks walks) {
-		this.walks = walks;
+	public OwnPlayer(People people, Traffic traffic, Objects objects, Physics physics) {
 		this.people = people;
 		this.traffic = traffic;
 		this.objects = objects;
@@ -258,13 +255,8 @@ public final class OwnPlayer {
 		return new Vec3(left, 0, forward).normalize().yRot((float) -Math.toRadians(player.getYRot()));
 	}
 
-	/** The walk of the skin, or that of CJ when the server wants it for everybody. */
 	private Walks.Style style() {
-		return cjWalk ? walks.player : walks.of(people.own.skin);
-	}
-
-	public void rules(boolean cjWalk) {
-		this.cjWalk = cjWalk;
+		return people.style(people.own);
 	}
 
 	/** Prepares the speeds of this tick; free: the player walks and nothing holds them. */
@@ -414,7 +406,6 @@ public final class OwnPlayer {
 		stand(now, grounded);
 		boolean still = acting().busy();
 		steps.pace(style().speeds());
-		acting().style = style();
 		acting().move(special == JETPACK ? Gait.HOVER
 				: steps.next(still ? 0 : way.horizontalDistance() * TICKS, way.y * TICKS, grounded, player.isShiftKeyDown(), player.isSprinting(), depth));
 		return fall(grounded, depth, way.horizontalDistance() / SampPlayer.WIRE_SPEED, way.y / SampPlayer.WIRE_SPEED);

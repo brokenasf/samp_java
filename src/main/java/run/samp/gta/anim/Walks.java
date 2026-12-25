@@ -10,7 +10,7 @@ import java.util.Map;
 
 /** How the skins of the game walk: data/peds.ide names a group for each, data/animgrp.dat the clips of the groups. */
 public final class Walks {
-	/** Clips and speeds of the walk, the run and the sprint; metres per second, from the way the clips travel. */
+	/** Clips of the walk, the run, the sprint and of standing, and the speeds of the first three in metres per second, by the way they travel. */
 	public record Style(String[] clips, double[] speeds) {
 	}
 
@@ -24,10 +24,10 @@ public final class Walks {
 	private final Map<Integer, String> skins = new HashMap<>();
 
 	public Walks(Path root, Animations animations) throws IOException {
-		player = style(animations, "walk_player", "run_player", "sprint_civi");
+		player = style(animations, "walk_player", "run_player", "sprint_civi", "idle_stance");
 		groups.put("player", player);
 		String group = null;
-		String[] clips = new String[3];
+		String[] clips = new String[4];
 		int count = 0;
 		for (String line : lines(root.resolve("data/animgrp.dat"))) {
 			if (line.equals("end")) {
@@ -58,8 +58,8 @@ public final class Walks {
 	}
 
 	private static Style style(Animations animations, String... clips) {
-		double[] speeds = new double[clips.length];
-		for (int i = 0; i < clips.length; i++) {
+		double[] speeds = new double[3];
+		for (int i = 0; i < speeds.length; i++) {
 			Animation clip = animations.find("ped", clips[i]);
 			speeds[i] = clip == null ? 0 : clip.speed();
 		}

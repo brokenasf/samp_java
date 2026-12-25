@@ -15,6 +15,14 @@ import run.samp.net.raknet.Bits;
 public final class Acting {
 	/** Parts of the model as {@link Puppet} writes them; without legs the last two are left to Minecraft. */
 	public record Frame(float[] parts, float weight, boolean legs) {
+		/** This pose with the legs of another one. */
+		public Frame over(Frame steps) {
+			float[] mixed = parts.clone();
+			int arms = 4 * Puppet.STRIDE;
+			System.arraycopy(steps.parts, arms, mixed, arms, mixed.length - arms);
+			return new Frame(mixed, weight, steps.legs);
+		}
+
 	}
 
 	/** Seconds of the fade at the end of a clip. */
@@ -134,7 +142,7 @@ public final class Acting {
 	private int sent;
 	private int action;
 	private Gait gait = Gait.STAND;
-	/** Clips of the own steps, which differ between the skins. */
+	/** Clips of the steps, which differ between the skins. */
 	public Walks.@Nullable Style style;
 	/** Clip number told by the packet for a movement that cannot be guessed. */
 	private int told;
@@ -295,7 +303,7 @@ public final class Acting {
 
 	/** How the body moves at this tick. */
 	public void move(Gait next) {
-		Animation clip = told != 0 ? animations.find(told) : next.vanilla() ? null : animations.find(next.library, next.clip);
+		Animation clip = told != 0 ? animations.find(told) : animations.find(next.library, clip(next));
 		gait = next;
 		act.expire();
 		if (clip == null) {
@@ -341,13 +349,22 @@ public final class Acting {
 
 	/** What the own player reports in movement packets: the clip of a server, or the one of the movement with the highest bit. */
 	public int packed() {
-		String clip = style == null ? gait.clip : switch (gait) {
+		return act.running() && sent != 0 ? sent : animations.index(gait.library, clip(gait)) | STEP_RATE << 16 | MOVING;
+	}
+
+	private String clip(Gait gait) {
+		return style == null ? gait.clip : switch (gait) {
 			case WALK -> style.clips()[0];
 			case RUN -> style.clips()[1];
 			case SPRINT -> style.clips()[2];
+			case STAND -> style.clips()[3];
 			default -> gait.clip;
 		};
-		return act.running() && sent != 0 ? sent : animations.index(gait.library, clip) | STEP_RATE << 16 | MOVING;
+	}
+
+	/** Only the ordinary steps move the body, so a weapon may take the arms. */
+	public boolean plain() {
+		return gait.vanilla() && told == 0 && !act.running();
 	}
 
 	/** The pose at this moment, or null when Minecraft animates alone. */

@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.ui.Text;
 import run.samp.client.world.people.Gaze;
 import run.samp.gta.anim.Animations;
+import run.samp.gta.anim.Walks;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
 import run.samp.net.message.Messages;
@@ -122,18 +123,26 @@ public final class People {
 	private final Map<Integer, Person> actors = new HashMap<>();
 	private final GtaMap map;
 	private final Animations animations;
+	private final Walks walks;
+	public boolean cjWalk;
 	/** The player of this client, whose body belongs to Minecraft. */
 	public Person own;
 	/** The game mode shows players on the radar. */
 	public boolean markers = true;
 
-	public People(GtaMap map, Animations animations, Traffic traffic, Objects objects, Physics physics, String nick) {
+	public People(GtaMap map, Animations animations, Walks walks, Traffic traffic, Objects objects, Physics physics, String nick) {
 		this.map = map;
 		this.animations = animations;
+		this.walks = walks;
 		this.traffic = traffic;
 		this.objects = objects;
 		this.physics = physics;
 		own = person(-1, nick);
+	}
+
+	/** The walk of the skin, or that of CJ when the server wants it for everybody; see CPed::SetModelIndex. */
+	public Walks.Style style(Person person) {
+		return cjWalk ? walks.player : walks.of(person.skin);
 	}
 
 	private Person person(int id, String name) {
@@ -443,6 +452,9 @@ public final class People {
 
 	/** Keeps passengers and drivers on their seats; the vehicles have already moved. */
 	public void ride() {
+		players.values().forEach(person -> person.acting.style = style(person));
+		actors.values().forEach(person -> person.acting.style = style(person));
+		own.acting.style = style(own);
 		for (Person person : players.values()) {
 			Traffic.Vehicle vehicle = person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
 			if (vehicle != null && person.body != null) {

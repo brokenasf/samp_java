@@ -179,9 +179,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			sprites = new Sprites(map);
 			Animations animations = new Animations(map.root);
 			sounds = new Sounds(map.root, line -> show(Component.literal(line)));
-			people = new People(map, animations, traffic, objects, physics, nick);
+			people = new People(map, animations, new Walks(map.root, animations), traffic, objects, physics, nick);
 			combat = new Combat(map, animations, physics, objects, people, traffic, this);
-			body = new OwnPlayer(people, traffic, objects, physics, new Walks(map.root, animations));
+			body = new OwnPlayer(people, traffic, objects, physics);
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
 		} catch (IOException error) {
@@ -923,7 +923,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				people.markers = init.markers() != 0;
 				overlay.rules(init);
 				reports.rules(init);
-				body.rules(init.cjWalk());
+				people.cjWalk = init.cjWalk();
 				notice(Words.of("server", init.name()));
 				select();
 			}

@@ -58,6 +58,7 @@ public final class PeopleTest implements FabricClientGameTest {
 			clips();
 			names();
 			objects();
+			walks();
 			others();
 			own();
 			list();
@@ -99,7 +100,7 @@ public final class PeopleTest implements FabricClientGameTest {
 		int[] wanted = {number("ped", "handsup"), number("dancing", "dance_loop"), number("ped", "phone_talk"), number("ped", "idle_stance"),
 				number(Gait.CROUCH.library, Gait.CROUCH.clip)};
 		check(Arrays.equals(seen, wanted), "clips " + Arrays.toString(seen) + " instead of " + Arrays.toString(wanted));
-		check(context.computeOnClient(client -> Samp.session().people().player(3).acting.frame() == null), "the idle player is posed by a clip");
+		check(context.computeOnClient(client -> Samp.session().people().player(3).acting.quiet()), "the idle player is posed by a clip");
 		shot("people-clips", 1);
 		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_BACK));
 		shot("people-own-crouch", 5);
@@ -120,8 +121,8 @@ public final class PeopleTest implements FabricClientGameTest {
 		join(1, "Newcomer", 105, 2494, -1684, STREET);
 		server.push(32, FakeServer.vector(new Bits().u16(2).u8(255).u32(102), 2496, -1684, STREET).f32(90).u32(0).u8(4).raw(new byte[22]));
 		context.waitTicks(5);
-		check(context.computeOnClient(client -> Samp.session().people().player(1).acting.frame() == null
-				&& Samp.session().people().player(2).acting.frame() == null), "an old clip is left on a new body");
+		check(context.computeOnClient(client -> Samp.session().people().player(1).acting.quiet()
+				&& Samp.session().people().player(2).acting.quiet()), "an old clip is left on a new body");
 
 		// Sitting: the own player at the wheel with another one beside, and a third in the next car.
 		for (int id = 1; id <= 2; id++) {
@@ -261,6 +262,36 @@ public final class PeopleTest implements FabricClientGameTest {
 
 	private Vec3 place(int id) {
 		return context.computeOnClient(client -> Samp.session().people().player(id).body.position());
+	}
+
+	/** Skins of four groups walk, run and stand side by side: CJ, a man, a woman, a gangster and an old woman. */
+	private void walks() {
+		stand(2496, 14.2, 1674, 0, 4);
+		int[] skins = {0, 7, 12, 105, 10};
+		for (int i = 0; i < skins.length; i++) {
+			join(40 + i, "Walker_" + i, skins[i], 2490, -1680 - i * 1.6f, STREET);
+		}
+		for (float speed : new float[] {1.4f, 4.3f}) {
+			for (int tick = 0; tick < 50; tick++) {
+				float x = 2496 + (tick - 40) / 20f * speed;
+				for (int i = 0; i < skins.length; i++) {
+					foot(40 + i, -128, 0, x + i * 1.2f - 2.4f, -1680 - i * 1.6f, STREET, 270, 0, speed, 0, 0, 0, 0);
+				}
+				context.waitTick();
+				if (tick >= 36 && tick % 4 == 0) {
+					context.takeScreenshot("people-walk-" + (int) speed + "-" + (tick - 36) / 4);
+				}
+			}
+		}
+		String[] clips = context.computeOnClient(client -> {
+			People people = Samp.session().people();
+			return new String[] {people.style(people.player(40)).clips()[1], people.style(people.player(41)).clips()[1], people.style(people.player(42)).clips()[0]};
+		});
+		check(Arrays.equals(clips, new String[] {"run_player", "run_civi", "woman_walksexy"}), "groups " + Arrays.toString(clips));
+		for (int i = 0; i < skins.length; i++) {
+			server.push(138, new Bits().u16(40 + i).u8(0));
+		}
+		context.waitTicks(5);
 	}
 
 	private void others() {

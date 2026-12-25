@@ -237,8 +237,9 @@ public final class VehicleTest implements FabricClientGameTest {
 		check(context.computeOnClient(client -> client.player.getX()) - x > 0.5, "the player does not roll on");
 		context.waitTicks(40);
 		check(server.log.contains("exit 23") && server.received.containsKey(209), "the jump was not reported: " + server.log);
-		double height = context.computeOnClient(client -> client.player.getY());
-		check(Math.abs(height - RUNWAY) < 0.5, "not on the ground: " + height);
+		double height = context.computeOnClient(client -> client.player.getY()
+				- Samp.session().floor(client.player.getX(), client.player.getZ(), client.player.getY() + 1));
+		check(Math.abs(height) < 0.1, "metres over the ground: " + height);
 		server.push(165, new Bits().u16(22));
 		server.push(165, new Bits().u16(23));
 	}

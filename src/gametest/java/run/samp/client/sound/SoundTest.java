@@ -49,9 +49,11 @@ public final class SoundTest implements FabricClientGameTest {
 			}
 			context.waitTicks(20);
 			check(context.computeOnClient(client -> Samp.session().sounds().playing()) == 2, "the music or the speech of the game does not play");
+			// The words of the mission end by themselves, so only the stream may be heard after this.
+			server.push(16, FakeServer.vector(new Bits().u32(0), 0, 0, 0));
 			server.push(41, FakeServer.vector(new Bits().string8(address + "/tone.mp3"), 2495, -1687, 13).f32(50).u8(1));
 			context.waitTicks(40);
-			check(context.computeOnClient(client -> Samp.session().sounds().playing()) == 3, "the stream does not play");
+			check(context.computeOnClient(client -> Samp.session().sounds().playing()) == 1, "the stream does not play");
 			server.push(42, new Bits());
 			server.push(16, FakeServer.vector(new Bits().u32(0), 0, 0, 0));
 			context.waitTicks(20);

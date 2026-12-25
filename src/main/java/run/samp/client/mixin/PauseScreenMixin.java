@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import run.samp.client.Samp;
+import run.samp.client.ui.Words;
 
 @Mixin(PauseScreen.class)
 abstract class PauseScreenMixin extends Screen {
@@ -22,7 +23,7 @@ abstract class PauseScreenMixin extends Screen {
 	@Inject(method = "init", at = @At("TAIL"))
 	private void sampworld$map(CallbackInfo callback) {
 		if (Samp.session() != null) {
-			addRenderableWidget(Button.builder(Component.literal("Карта"), button -> Samp.session().openMap(this)).bounds(width / 2 - 102, 12, 204, 20).build());
+			addRenderableWidget(Button.builder(Component.literal(Words.of("map")), button -> Samp.session().openMap(this)).bounds(width / 2 - 102, 12, 204, 20).build());
 		}
 	}
 }

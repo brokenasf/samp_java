@@ -36,6 +36,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
+import run.samp.client.ui.Words;
 import run.samp.gta.audio.SoundBanks;
 import run.samp.net.raknet.Bits;
 
@@ -161,7 +162,7 @@ public final class Sounds {
 		chat.accept("Audio stream: " + url);
 		Playing playing = new Playing(at, radius, 1, SoundSource.RECORDS, () -> WebStream.open(url).whenComplete((music, error) -> {
 			if (error != null) {
-				Minecraft.getInstance().execute(() -> chat.accept("Музыка не открылась: " + url));
+				Minecraft.getInstance().execute(() -> chat.accept(Words.of("stream_failed", url)));
 			}
 		}));
 		playing.fades = at != null;

@@ -13,14 +13,14 @@ public final class ClassScreen extends SelectScreen {
 	private final Session session;
 
 	ClassScreen(Session session, Overlay overlay) {
-		super(overlay, "Выбор класса");
+		super(overlay, Words.of("class.title"));
 		this.session = session;
 	}
 
 	@Override
 	protected void init() {
 		button("<", -90, 30, () -> turn(-1));
-		button("Играть", -55, 110, session::requestSpawn);
+		button(Words.of("class.spawn"), -55, 110, session::requestSpawn);
 		button(">", 60, 30, () -> turn(1));
 	}
 

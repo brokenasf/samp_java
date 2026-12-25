@@ -24,7 +24,7 @@ final class ScoreScreen extends Screen {
 	private static final int ROW = 12;
 	/** Left edges of the number, name, score and ping. */
 	private static final int[] COLUMNS = {8, 44, 240, 310};
-	private static final String[] TITLES = {"id", "имя", "счёт", "пинг"};
+	private static final String[] TITLES = {"score.id", "score.name", "score.score", "score.ping"};
 	private static final int BACK = 0xC0101418;
 	private static final int LINE = 0x30FFFFFF;
 	private static final int TITLE = 0xFF95B0D0;
@@ -37,7 +37,7 @@ final class ScoreScreen extends Screen {
 	private int first;
 
 	ScoreScreen(Session session, People people, String server) {
-		super(Component.literal("Игроки"));
+		super(Component.literal(Words.of("score.title")));
 		this.session = session;
 		this.people = people;
 		this.server = server;
@@ -85,10 +85,10 @@ final class ScoreScreen extends Screen {
 		first = Math.clamp(first, 0, rows.size() - shown);
 		graphics.fill(left, top, left + WIDTH, top + HEAD + visible() * ROW + 4, BACK);
 		graphics.text(font, font.plainSubstrByWidth(server, WIDTH - 110), left + 8, top + 7, GREY);
-		String count = "Игроков: " + rows.size();
+		String count = Words.of("score.count", rows.size());
 		graphics.text(font, count, left + WIDTH - 8 - font.width(count), top + 7, GREY);
 		for (int i = 0; i < TITLES.length; i++) {
-			graphics.text(font, TITLES[i], left + COLUMNS[i], top + HEAD - 12, TITLE);
+			graphics.text(font, Words.of(TITLES[i]), left + COLUMNS[i], top + HEAD - 12, TITLE);
 		}
 		for (int i = 0; i < shown; i++) {
 			People.Person person = rows.get(first + i);

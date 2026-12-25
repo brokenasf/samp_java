@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.session.Session;
+import run.samp.client.ui.Words;
 
 /** The map of the pause menu: dragged by the mouse, zoomed by the wheel, with zones, icons and players. The right button puts a mark. */
 public final class MapScreen extends Screen {
@@ -24,7 +25,7 @@ public final class MapScreen extends Screen {
 	private float @Nullable [] mark;
 
 	public MapScreen(Hud hud, Session session, @Nullable Screen parent) {
-		super(Component.literal("Карта"));
+		super(Component.literal(Words.of("map")));
 		this.hud = hud;
 		this.session = session;
 		this.parent = parent;
@@ -53,7 +54,7 @@ public final class MapScreen extends Screen {
 		float w = minecraft.getWindow().getWidth() / 2f;
 		float h = minecraft.getWindow().getHeight() / 2f;
 		hud.map(graphics, new Radar.View(w, h, w, h, east, north, scale(), 0, false), minecraft.player);
-		graphics.centeredText(font, "Мышь — двигать, колесо — масштаб, правая кнопка — метка, Esc — назад", width / 2, height - 14, -1);
+		graphics.centeredText(font, Words.of("map.help"), width / 2, height - 14, -1);
 	}
 
 	@Override

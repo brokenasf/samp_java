@@ -22,7 +22,7 @@ public final class NickScreen extends Screen {
 	private @Nullable Button join;
 
 	public NickScreen(Screen parent, String address) {
-		super(Component.literal("Ник на сервере"));
+		super(Component.literal(Words.of("nick.title")));
 		this.parent = parent;
 		this.address = address;
 	}
@@ -31,11 +31,11 @@ public final class NickScreen extends Screen {
 	protected void init() {
 		String nick = input == null ? Samp.nick(address) : input.getValue();
 		int middle = height / 2;
-		join = addRenderableWidget(Button.builder(Component.literal("Войти"), b -> join()).bounds(width / 2 - 104, middle + 24, 100, 20).build());
-		addRenderableWidget(Button.builder(Component.literal("Отмена"), b -> onClose()).bounds(width / 2 + 4, middle + 24, 100, 20).build());
+		join = addRenderableWidget(Button.builder(Component.literal(Words.of("nick.join")), b -> join()).bounds(width / 2 - 104, middle + 24, 100, 20).build());
+		addRenderableWidget(Button.builder(Component.literal(Words.of("edit.cancel")), b -> onClose()).bounds(width / 2 + 4, middle + 24, 100, 20).build());
 		input = new EditBox(font, width / 2 - 104, middle - 10, 208, 20, title);
 		input.setMaxLength(LIMIT);
-		input.setHint(Component.literal("Имя_Фамилия латиницей"));
+		input.setHint(Component.literal(Words.of("nick.hint")));
 		input.setResponder(text -> join.active = valid(text));
 		input.setValue(nick);
 		join.active = valid(nick);

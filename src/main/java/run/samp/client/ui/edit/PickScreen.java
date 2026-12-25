@@ -5,6 +5,7 @@ import java.util.Locale;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
 
+import run.samp.client.ui.Words;
 import run.samp.client.world.SampObject;
 import run.samp.gta.map.Transform;
 
@@ -14,7 +15,7 @@ final class PickScreen extends WorldScreen {
 	private static final int LABEL = 0xFFD47B75;
 
 	PickScreen(Editor editor) {
-		super(editor, "Выбор объекта");
+		super(editor, Words.of("pick.title"));
 	}
 
 	private int under(double x, double y) {
@@ -24,7 +25,7 @@ final class PickScreen extends WorldScreen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
-		graphics.centeredText(font, "Щёлкните по объекту. Правая кнопка — камера, Esc — отмена", width / 2, height - 14, -1);
+		graphics.centeredText(font, Words.of("pick.help"), width / 2, height - 14, -1);
 		int id = under(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()), minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
 		SampObject object = editor.object(id);
 		if (object == null) {

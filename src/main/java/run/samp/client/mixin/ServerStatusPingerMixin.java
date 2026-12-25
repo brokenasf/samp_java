@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import run.samp.client.ui.Words;
 import run.samp.net.query.Query;
 
 @Mixin(ServerStatusPinger.class)
@@ -33,7 +34,7 @@ abstract class ServerStatusPingerMixin {
 		InetSocketAddress server = Query.resolve(address);
 		try {
 			Query.Info info = Query.info(server);
-			data.motd = Component.literal((info.password() ? "[пароль] " : "") + info.name() + "\n" + info.mode() + " | " + info.language());
+			data.motd = Component.literal((info.password() ? Words.of("ping.locked") : "") + info.name() + "\n" + info.mode() + " | " + info.language());
 			data.players = new ServerStatus.Players(info.capacity(), info.players(), List.of());
 			data.status = ServerStatusPinger.formatPlayerCount(info.players(), info.capacity());
 			data.version = Component.literal("SA-MP");

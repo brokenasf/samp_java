@@ -1,24 +1,30 @@
 package run.samp.client.world.tuning;
 
+import java.util.Locale;
+
 import org.jspecify.annotations.Nullable;
+
+import run.samp.client.ui.Words;
 
 /** Rows of the first menu; camera is the name of the view in tuning_cameras.txt. Kinds of parts go by the beginning of their names. */
 enum Section {
-	PAINTJOBS("Покрасочные работы", "paint", null), COLOURS("Цвета", "base", null),
-	BONNETS("Капот", "bonnet", "bnt_"), VENTS("Вентиляция", "bonnet", "bntl_"), SPOILERS("Спойлеры", "spoiler", "spl_"),
-	SKIRTS("Боковые юбки", "skirt", "wg_"), BULLBARS("Передняя решётка", "bullbar", "fbb_"), REAR_BULLBARS("Задняя решётка", "rearbar", "bbb_"),
-	LAMPS("Огни", "lamps", "lgt_"), ROOFS("Крыша", "roof", "rf_"), NITRO("Азот", "nitro", "nto_"), HYDRAULICS("Гидравлика", "paint", "hydralics"),
-	STEREO("Стерео", "paint", "stereo"), WHEELS("Колёса", "wheel", "wheel_"), EXHAUSTS("Глушители", "exhaust", "exh_"),
-	FRONT_BUMPERS("Передний бампер", "front", "fbmp_"), REAR_BUMPERS("Задний бампер", "rear", "rbmp_"), MISC("Разное", "misc", "misc_");
+	PAINTJOBS("paint", null), COLOURS("base", null),
+	BONNETS("bonnet", "bnt_"), VENTS("bonnet", "bntl_"), SPOILERS("spoiler", "spl_"),
+	SKIRTS("skirt", "wg_"), BULLBARS("bullbar", "fbb_"), REAR_BULLBARS("rearbar", "bbb_"),
+	LAMPS("lamps", "lgt_"), ROOFS("roof", "rf_"), NITRO("nitro", "nto_"), HYDRAULICS("paint", "hydralics"),
+	STEREO("paint", "stereo"), WHEELS("wheel", "wheel_"), EXHAUSTS("exhaust", "exh_"),
+	FRONT_BUMPERS("front", "fbmp_"), REAR_BUMPERS("rear", "rbmp_"), MISC("misc", "misc_");
 
-	final String title;
 	final String camera;
 	private final @Nullable String prefix;
 
-	Section(String title, String camera, @Nullable String prefix) {
-		this.title = title;
+	Section(String camera, @Nullable String prefix) {
 		this.camera = camera;
 		this.prefix = prefix;
+	}
+
+	String title() {
+		return Words.of("tuning." + name().toLowerCase(Locale.ROOT));
 	}
 
 	/** Null for the parts of the right side, which come with the left ones. */

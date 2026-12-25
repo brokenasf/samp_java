@@ -17,6 +17,7 @@ import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
+import run.samp.client.ui.Words;
 
 /** Weather and hour of the server, or those the player chose, and the colours data/timecyc.dat gives them. Render thread only. */
 public final class Weather {
@@ -112,16 +113,16 @@ public final class Weather {
 		if (words.length > 1) {
 			value = words.length == 2 && words[1].matches("\\d{1,2}") ? Integer.parseInt(words[1]) : -1;
 			if (value < 0 || value > (weather ? LAST_KIND : LAST_HOUR)) {
-				return weather ? "Использование: /sw 0-45, без числа вернётся погода сервера"
-						: "Использование: /st 0-23, без числа вернётся время сервера";
+				return weather ? Words.of("weather.usage")
+						: Words.of("hour.usage");
 			}
 		}
 		if (weather) {
 			ownKind = value;
-			return value < 0 ? "Погода сервера: " + serverKind : "Своя погода: " + value;
+			return value < 0 ? Words.of("weather.server", serverKind) : Words.of("weather.own", value);
 		}
 		ownHour = value;
-		return value < 0 ? "Время сервера: " + serverHour + " ч." : "Своё время: " + value + " ч.";
+		return value < 0 ? Words.of("hour.server", serverHour) : Words.of("hour.own", value);
 	}
 
 	// ---------- colours ----------

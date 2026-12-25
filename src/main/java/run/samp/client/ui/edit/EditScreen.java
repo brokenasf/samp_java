@@ -10,6 +10,7 @@ import net.minecraft.network.chat.Component;
 
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.ui.Words;
 import run.samp.client.ui.textdraw.Quads;
 import run.samp.gta.map.Transform;
 
@@ -36,7 +37,7 @@ final class EditScreen extends WorldScreen {
 	private boolean reversed;
 
 	EditScreen(Editor editor) {
-		super(editor, "Редактор объекта");
+		super(editor, Words.of("edit.title"));
 	}
 
 	@Override
@@ -44,13 +45,13 @@ final class EditScreen extends WorldScreen {
 		modes.clear();
 		int count = editor.accessory() ? 5 : 4;
 		int x = (width - count * (BUTTON + GAP) + GAP) / 2;
-		x = mode("Сдвиг", Editor.Mode.MOVE, x);
-		x = mode("Поворот", Editor.Mode.TURN, x);
+		x = mode(Words.of("edit.move"), Editor.Mode.MOVE, x);
+		x = mode(Words.of("edit.turn"), Editor.Mode.TURN, x);
 		if (editor.accessory()) {
-			x = mode("Размер", Editor.Mode.SCALE, x);
+			x = mode(Words.of("edit.scale"), Editor.Mode.SCALE, x);
 		}
-		button("Сохранить", x, editor::save);
-		button("Отмена", x + BUTTON + GAP, editor::close);
+		button(Words.of("edit.save"), x, editor::save);
+		button(Words.of("edit.cancel"), x + BUTTON + GAP, editor::close);
 		mark();
 	}
 
@@ -74,7 +75,7 @@ final class EditScreen extends WorldScreen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
-		graphics.centeredText(font, "Тяните X, Y, Z. Правая кнопка — камера, Esc — отмена", width / 2, height - 14, -1);
+		graphics.centeredText(font, Words.of("edit.help"), width / 2, height - 14, -1);
 		place();
 		int hovered = handle(minecraft.mouseHandler.getScaledXPos(minecraft.getWindow()), minecraft.mouseHandler.getScaledYPos(minecraft.getWindow()));
 		for (int axis = 0; axis < 3; axis++) {

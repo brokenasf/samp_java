@@ -21,8 +21,8 @@ public final class Link implements AutoCloseable {
 		/** The stream still starts with the packet id. */
 		void packet(int id, Bits body);
 
-		/** The last call for this link. */
-		void closed(String reason);
+		/** The last call for this link; the reason is a key of the texts, the detail goes into it. */
+		void closed(String reason, String detail);
 	}
 
 	private enum State {
@@ -42,7 +42,8 @@ public final class Link implements AutoCloseable {
 	private volatile State state = State.OPENING;
 	private volatile boolean stopping;
 	private volatile int ping;
-	private String reason = "Соединение закрыто";
+	private String reason = "link.closed";
+	private String detail = "";
 	private int cookie;
 	private long retry = 300;
 
@@ -109,11 +110,12 @@ public final class Link implements AutoCloseable {
 		try {
 			loop();
 		} catch (IOException | RuntimeException error) {
-			reason = "Ошибка соединения: " + error.getMessage();
+			reason = "link.error";
+			detail = String.valueOf(error.getMessage());
 		} finally {
 			state = State.CLOSED;
 			socket.close();
-			listener.closed(reason);
+			listener.closed(reason, detail);
 		}
 	}
 
@@ -126,7 +128,7 @@ public final class Link implements AutoCloseable {
 		while (state != State.CLOSED && !stopping) {
 			long now = now();
 			if (now - (state == State.CONNECTED ? heard : started) >= TIMEOUT) {
-				reason = state == State.CONNECTED ? "Соединение потеряно" : "Сервер не отвечает";
+				reason = state == State.CONNECTED ? "link.lost" : "link.silent";
 				return;
 			}
 			if (state == State.OPENING && now >= nextOpen) {
@@ -221,10 +223,10 @@ public final class Link implements AutoCloseable {
 
 	private void reject(int id) {
 		String text = switch (id) {
-			case 29 -> "Сервер отклонил подключение";
-			case 31 -> "Сервер заполнен";
-			case 35, 36 -> "Вы забанены на сервере";
-			case 37 -> "Неверный пароль сервера";
+			case 29 -> "link.rejected";
+			case 31 -> "link.full";
+			case 35, 36 -> "link.banned";
+			case 37 -> "link.password";
 			default -> null;
 		};
 		if (text != null) {
@@ -273,11 +275,11 @@ public final class Link implements AutoCloseable {
 			}
 			case 10 -> control(new Bits().u8(41), Datagram.RELIABLE);
 			case 32 -> {
-				reason = "Сервер закрыл соединение";
+				reason = "link.ended";
 				state = State.CLOSED;
 			}
 			case 33 -> {
-				reason = "Соединение потеряно";
+				reason = "link.lost";
 				state = State.CLOSED;
 			}
 			case 29, 31, 35, 36, 37 -> reject(id);

@@ -39,6 +39,7 @@ import run.samp.client.sound.Sounds;
 import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
+import run.samp.client.ui.Words;
 import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.edit.Editor;
 import run.samp.client.ui.hud.MapScreen;
@@ -186,7 +187,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	public void connected(int token) {
 		int challenge = token ^ VERSION;
 		link.rpc(25, new Bits().u32(VERSION).u8(1).string8(nick).u32(challenge).string8(key).string8(REVISION).u32(challenge));
-		events.add(() -> notice("Подключено. Вход на сервер..."));
+		events.add(() -> notice(Words.of("connected")));
 	}
 
 	@Override
@@ -207,7 +208,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	@Override
-	public void closed(String reason) {
+	public void closed(String key, String detail) {
+		String reason = Words.of(key, detail);
 		events.add(() -> {
 			if (!closed) {
 				Samp.LOG.info("{}: {}", server, reason);
@@ -629,9 +631,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			link = new Link(server, "", this);
 			reports = new Reports(link);
 			link.start();
-			notice("Подключение к " + server.getHostString() + ":" + server.getPort() + "...");
+			notice(Words.of("connecting", server.getHostString() + ":" + server.getPort()));
 		} catch (IOException error) {
-			closed("Не удалось открыть соединение: " + error.getMessage());
+			closed("link.error", String.valueOf(error.getMessage()));
 		}
 	}
 
@@ -661,7 +663,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return false;
 		}
 		if (text.equals("/q") || text.equals("/quit")) {
-			client.disconnectFromWorld(Component.literal("Выход с сервера"));
+			client.disconnectFromWorld(Component.literal(Words.of("left")));
 		} else if (link != null && stage != Stage.JOINING) {
 			String line = text.length() > 128 ? text.substring(0, 128) : text;
 			if (line.startsWith("/")) {
@@ -881,16 +883,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				people.markers = init.markers() != 0;
 				overlay.rules(init);
 				reports.rules(init);
-				notice("Сервер: " + init.name());
+				notice(Words.of("server", init.name()));
 				select();
 			}
-			case 130 -> closed(switch (in.u8()) {
-				case 1 -> "Сервер не принял версию клиента";
-				case 2 -> "Сервер не принял ник " + nick;
-				case 3 -> "Сервер не принял версию мода";
-				case 4 -> "На сервере нет места для игрока";
-				default -> "Сервер отклонил вход";
-			});
+			case 130 -> {
+				int why = in.u8();
+				closed(why >= 1 && why <= 4 ? "refused." + why : "refused", nick);
+			}
 			case 128 -> {
 				if (in.u8() != 0) {
 					spawn = Messages.spawn(in);
@@ -971,7 +970,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				reselect = false;
 				selected = 0;
 				reset();
-				notice("Сервер перезапускается...");
+				notice(Words.of("restarting"));
 			}
 			case 12, 13 -> {
 				float[] position = in.vector();

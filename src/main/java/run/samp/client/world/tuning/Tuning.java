@@ -13,8 +13,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import net.minecraft.locale.Language;
+
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.ui.Words;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.vehicle.Shell;
 import run.samp.gta.map.GtaMap;
@@ -99,7 +102,6 @@ public final class Tuning {
 	private final Host host;
 	private final Catalogue catalogue;
 	private final Map<String, float[]> cameras = new HashMap<>();
-	private final Map<String, String> names = new HashMap<>();
 	private final Map<Site, GtaMap.Placement> doors = new HashMap<>();
 	private final Set<Site> opened = new HashSet<>();
 	private final int[] palette;
@@ -135,10 +137,6 @@ public final class Tuning {
 				}
 				cameras.put(f[0] + f[1], view);
 			}
-		}
-		for (String line : resource("tuning_parts.txt")) {
-			String[] f = line.split(" ", 2);
-			names.put(f[0], f[1]);
 		}
 		for (Site shop : Site.ALL) {
 			map.placements.stream().filter(placement -> placement.model.id() == shop.door()).findFirst().ifPresent(door -> doors.put(shop, door));
@@ -253,7 +251,7 @@ public final class Tuning {
 		int wanted = catalogue.shop(driven.model);
 		if (wanted != here.shop()) {
 			refused = true;
-			host.say(wanted == 0 ? "Эту машину нельзя тюнинговать" : "Здесь эту машину не тюнингуют");
+			host.say(wanted == 0 ? Words.of("tuning.never") : Words.of("tuning.elsewhere"));
 			return;
 		}
 		site = here;
@@ -333,9 +331,9 @@ public final class Tuning {
 		boolean[] enabled = new boolean[rows.size()];
 		Arrays.fill(enabled, true);
 		List<Column> columns = new ArrayList<>();
-		columns.add(new Column(NAME_WIDTH, "Улучшения", rows));
+		columns.add(new Column(NAME_WIDTH, Words.of("tuning.upgrades"), rows));
 		if (costs != null) {
-			columns.add(new Column(PRICE_WIDTH, "Цена", costs.stream().map(cost -> "$" + cost).toList()));
+			columns.add(new Column(PRICE_WIDTH, Words.of("tuning.price"), costs.stream().map(cost -> "$" + cost).toList()));
 		}
 		page = new Page(new Menu(0, title, MENU_X, MENU_Y, true, free == null ? enabled : free, columns), null);
 	}
@@ -348,7 +346,7 @@ public final class Tuning {
 			case 1 -> "TransFender";
 			case 2 -> "Loco Low Co.";
 			default -> "Wheel Arch Angels";
-		}, sections.stream().map(kind -> kind.title).toList(), null, null);
+		}, sections.stream().map(Section::title).toList(), null, null);
 	}
 
 	/** What the car already has cannot be chosen. */
@@ -362,7 +360,7 @@ public final class Tuning {
 			free = new boolean[catalogue.paintjobs(car.model)];
 			for (int i = 0; i < free.length; i++) {
 				free[i] = owned.paintjob() != i;
-				rows.add("Работа " + (i + 1));
+				rows.add(Words.of("tuning.job", i + 1));
 				costs.add(PAINTJOB_PRICE);
 			}
 		} else {
@@ -374,18 +372,18 @@ public final class Tuning {
 				costs.add(parts.get(i).price());
 			}
 		}
-		list(section.title, rows, free, costs);
+		list(section.title(), rows, free, costs);
 	}
 
 	private String name(Part part) {
-		return names.getOrDefault(part.name(), part.name());
+		return Language.getInstance().has("sampworld.part." + part.name()) ? Words.of("part." + part.name()) : part.name();
 	}
 
 	private void showPlaces() {
 		step = Step.PLACES;
 		view(section.camera);
 		boolean two = TWO_COLOURS.contains(car.model.id());
-		list(section.title, two ? List.of("Цвет машины 1", "Цвет машины 2") : List.of("Цвет машины 1"), null,
+		list(section.title(), two ? List.of(Words.of("tuning.colour", 1), Words.of("tuning.colour", 2)) : List.of(Words.of("tuning.colour", 1)), null,
 				two ? List.of(COLOUR_PRICE, COLOUR_PRICE) : List.of(COLOUR_PRICE));
 	}
 
@@ -407,7 +405,7 @@ public final class Tuning {
 			case PLACES -> {
 				second = row == 1;
 				step = Step.TABLE;
-				page = new Page(new Menu(0, section.title, MENU_X, MENU_Y, true, new boolean[0], List.of()), palette);
+				page = new Page(new Menu(0, section.title(), MENU_X, MENU_Y, true, new boolean[0], List.of()), palette);
 				hover(0);
 			}
 			case TABLE -> {
@@ -424,11 +422,11 @@ public final class Tuning {
 		if (section == Section.PAINTJOBS) {
 			car.shell().paintjob(row);
 			event(PAINTJOB, row, 0);
-			list(section.title, List.of("Работа " + (row + 1)), null, List.of(PAINTJOB_PRICE));
+			list(section.title(), List.of(Words.of("tuning.job", row + 1)), null, List.of(PAINTJOB_PRICE));
 		} else {
 			Part part = stock.get(section).get(row);
 			car.shell().add(part.id());
-			list(section.title, List.of(name(part)), null, List.of(part.price()));
+			list(section.title(), List.of(name(part)), null, List.of(part.price()));
 		}
 		sendColours();
 	}
@@ -436,7 +434,7 @@ public final class Tuning {
 	private boolean pay(int price) {
 		if (host.money() < price) {
 			host.sound(SOUND_REFUSED);
-			host.say("У вас недостаточно денег");
+			host.say(Words.of("tuning.poor"));
 			return false;
 		}
 		host.spend(price);
@@ -462,7 +460,7 @@ public final class Tuning {
 		Shell.Outfit now = car.shell().outfit();
 		if (now.primary() == owned.primary() && now.secondary() == owned.secondary()) {
 			host.sound(SOUND_REFUSED);
-			host.say("Ваша машина уже такого цвета");
+			host.say(Words.of("tuning.same"));
 		} else if (pay(COLOUR_PRICE)) {
 			painted();
 		}

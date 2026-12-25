@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import run.samp.client.Samp;
 import run.samp.client.ui.LoadingArt;
+import run.samp.client.ui.Words;
 
 @Mixin(LevelLoadingScreen.class)
 abstract class LevelLoadingScreenMixin {
@@ -20,7 +21,7 @@ abstract class LevelLoadingScreenMixin {
 	@Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
 	private void sampworld$art(GuiGraphicsExtractor graphics, CallbackInfo callback) {
 		if (Samp.joining() && LoadingArt.wanted()) {
-			LoadingArt.draw(graphics, 1, smoothedProgress, "Загрузка San Andreas...");
+			LoadingArt.draw(graphics, 1, smoothedProgress, Words.of("loading"));
 			callback.cancel();
 		}
 	}

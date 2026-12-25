@@ -91,7 +91,7 @@ public final class ControlsTest implements FabricClientGameTest {
 		context.setScreen(() -> new PauseScreen(true));
 		context.waitTicks(3);
 		context.takeScreenshot("pause-menu");
-		context.clickScreenButton("Карта");
+		context.clickScreenButton("sampworld.map");
 		context.waitForScreen(MapScreen.class);
 		context.waitTicks(3);
 		context.takeScreenshot("map");

@@ -46,6 +46,7 @@ import org.slf4j.LoggerFactory;
 
 import run.samp.client.session.Session;
 import run.samp.client.ui.LoadingArt;
+import run.samp.client.ui.Words;
 import run.samp.client.ui.hud.Hud;
 import run.samp.gta.map.GtaMap;
 import run.samp.net.query.Query;
@@ -60,8 +61,8 @@ public final class Samp implements ClientModInitializer {
 	private static final Path CONFIG = FabricLoader.getInstance().getConfigDir().resolve("sampworld.properties");
 
 	/** The vanilla "swap hands" key, F, takes the driver's seat. */
-	public static final KeyMapping PASSENGER = new KeyMapping("Сесть в машину пассажиром", InputConstants.KEY_G, KeyMapping.Category.GAMEPLAY);
-	public static final KeyMapping MAP = new KeyMapping("Карта GTA", InputConstants.KEY_M, KeyMapping.Category.GAMEPLAY);
+	public static final KeyMapping PASSENGER = new KeyMapping("key.sampworld.passenger", InputConstants.KEY_G, KeyMapping.Category.GAMEPLAY);
+	public static final KeyMapping MAP = new KeyMapping("key.sampworld.map", InputConstants.KEY_M, KeyMapping.Category.GAMEPLAY);
 
 	private static final List<Identifier> INDICATORS = List.of(VanillaHudElements.CROSSHAIR, VanillaHudElements.HOTBAR,
 			VanillaHudElements.ARMOR_BAR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.AIR_BAR,
@@ -175,19 +176,19 @@ public final class Samp implements ClientModInitializer {
 		InetSocketAddress target = Query.parse(address);
 		Path root = gamePath();
 		if (target == null || root == null) {
-			fail(parent, target == null ? "Адрес должен быть вида samp://ip:порт"
-					: "Не найдена GTA San Andreas. Укажите путь в " + CONFIG + ", например gta=F:/GTA_SAMP");
+			fail(parent, target == null ? Words.of("address")
+					: Words.of("no_game", CONFIG));
 			return;
 		}
 		store(NICK + address, nick);
 		store(NICK + "last", nick);
 		joining = true;
-		client.gui.setScreen(new GenericMessageScreen(Component.literal("Загрузка San Andreas...")));
+		client.gui.setScreen(new GenericMessageScreen(Component.literal(Words.of("loading"))));
 		map(root).thenApplyAsync(loaded -> {
 			try {
 				return new Session(loaded, Query.resolve(target), nick, key());
 			} catch (UnknownHostException error) {
-				throw new java.io.UncheckedIOException("Неизвестный адрес: " + target.getHostString(), error);
+				throw new java.io.UncheckedIOException(Words.of("unknown_address", target.getHostString()), error);
 			}
 		}).whenCompleteAsync((created, error) -> {
 			if (error != null) {

@@ -79,11 +79,11 @@ public final class EditorTest implements FabricClientGameTest {
 		drag(0, 100, 0);
 		context.takeScreenshot("editor-moved");
 		check(answers().stream().anyMatch(answer -> answer.status == 2), "no running updates");
-		context.clickScreenButton("Поворот");
+		context.clickScreenButton("sampworld.edit.turn");
 		context.waitTicks(3);
 		drag(0, 0, 50);
 		context.takeScreenshot("editor-turned");
-		context.clickScreenButton("Сохранить");
+		context.clickScreenButton("sampworld.edit.save");
 		closed();
 		check(server.received.get(1000 + OBJECT).getLast().length == 31, "wrong length of the answer 117");
 		Answer saved = answers().getLast();
@@ -113,11 +113,11 @@ public final class EditorTest implements FabricClientGameTest {
 		opened();
 		context.takeScreenshot("editor-accessory");
 		drag(0, 40, 40);
-		context.clickScreenButton("Размер");
+		context.clickScreenButton("sampworld.edit.scale");
 		context.waitTicks(3);
 		drag(1, 60, 60);
 		context.takeScreenshot("editor-scaled");
-		context.clickScreenButton("Сохранить");
+		context.clickScreenButton("sampworld.edit.save");
 		closed();
 		byte[] body = server.received.get(1000 + ACCESSORY).getLast();
 		check(body.length == 60, "wrong length of the answer 116: " + body.length);

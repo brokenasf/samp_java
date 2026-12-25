@@ -12,7 +12,7 @@ public class SelectScreen extends Screen {
 	private final Overlay overlay;
 
 	SelectScreen(Overlay overlay) {
-		this(overlay, "Выбор на экране");
+		this(overlay, Words.of("select.title"));
 	}
 
 	SelectScreen(Overlay overlay, String title) {

@@ -444,7 +444,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	/** Tells the server about a mark put on the map. */
 	public void marked(float x, float y) {
 		double floor = physics.floor(x, -y, 1000);
-		link.rpc(MAP_MARK, new Bits().f32(x).f32(y).f32(Double.isNaN(floor) ? 0 : (float) floor));
+		link.rpc(MAP_MARK, new Bits().f32(x).f32(y).f32((Double.isNaN(floor) ? 0 : (float) floor) + 2));
 	}
 
 	/** Gets into the nearest vehicle or out of the current one. */

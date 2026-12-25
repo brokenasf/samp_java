@@ -46,12 +46,18 @@ public final class InteriorTest implements FabricClientGameTest {
 			look("house-hall", 270);
 			enter(5, 237.5f, 1115.5f, 1081.1f);
 			look("house-kitchen", 180);
-			enter(5, 241, 1108, 1081.1f);
-			look("house-lounge", 270);
+			enter(5, 245, 1108, 1081.1f);
+			look("house-lounge", 0);
+			look("house-lounge-back", 180);
 
 			enter(3, 366, 188, 1014.2f);
-			look("office", 270);
-			look("office-west", 90);
+			look("office", 90);
+
+			// Furnished by the map itself.
+			enter(10, 363, -75, 1002.5f);
+			look("burger-shot", 315);
+			enter(15, 207.7f, -111, 1006.1f);
+			look("clothes", 180);
 		} catch (IOException error) {
 			throw new IllegalStateException(error);
 		}
@@ -68,7 +74,7 @@ public final class InteriorTest implements FabricClientGameTest {
 		context.waitFor(client -> Samp.session().settled(), 1200);
 		context.waitTicks(20);
 		Vec3 at = context.computeOnClient(client -> client.player.position());
-		Samp.LOG.info("stands at {} in area {}", at, area);
+		check(Math.abs(at.y - z) < 1.5, "fell out of area " + area + ": " + at);
 	}
 
 	/** Yaw of Minecraft: 180 looks north in the game, 270 east. */

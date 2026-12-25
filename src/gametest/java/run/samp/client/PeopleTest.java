@@ -266,16 +266,20 @@ public final class PeopleTest implements FabricClientGameTest {
 
 	/** Skins of four groups walk, run and stand side by side: CJ, a man, a woman, a gangster and an old woman. */
 	private void walks() {
-		stand(2496, 14.2, 1674, 0, 4);
+		stand(1850, 13, 2489, 0, 8);
+		context.waitTicks(20);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		float ground = (float) (double) context.computeOnClient(client -> Samp.session().floor(1850, 2494, 20)) + 1;
 		int[] skins = {0, 7, 12, 105, 10};
 		for (int i = 0; i < skins.length; i++) {
-			join(40 + i, "Walker_" + i, skins[i], 2490, -1680 - i * 1.6f, STREET);
+			join(40 + i, "Walker_" + i, skins[i], 1846, -2494, ground);
+			server.push(80, new Bits().u16(40 + i).u8(0));
 		}
 		for (float speed : new float[] {1.4f, 4.3f}) {
 			for (int tick = 0; tick < 50; tick++) {
-				float x = 2496 + (tick - 40) / 20f * speed;
+				float x = 1850 + (tick - 42) / 20f * speed;
 				for (int i = 0; i < skins.length; i++) {
-					foot(40 + i, -128, 0, x + i * 1.2f - 2.4f, -1680 - i * 1.6f, STREET, 270, 0, speed, 0, 0, 0, 0);
+					foot(40 + i, -128, 0, x + i * 1.5f - 3, -2494, ground, 270, 0, speed, 0, 0, 0, 0);
 				}
 				context.waitTick();
 				if (tick >= 36 && tick % 4 == 0) {
@@ -291,7 +295,9 @@ public final class PeopleTest implements FabricClientGameTest {
 		for (int i = 0; i < skins.length; i++) {
 			server.push(138, new Bits().u16(40 + i).u8(0));
 		}
-		context.waitTicks(5);
+		stand(2496, 15, 1677, 0, 5);
+		context.waitTicks(20);
+		context.waitFor(client -> Samp.session().settled(), 1200);
 	}
 
 	private void others() {

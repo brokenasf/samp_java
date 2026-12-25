@@ -99,7 +99,7 @@ public final class Garage {
 		return handlings.getOrDefault(type.handling, Handling.DEFAULT);
 	}
 
-	int colour(int index) {
+	public int colour(int index) {
 		return palette[index & 255];
 	}
 

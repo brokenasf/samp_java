@@ -1,5 +1,7 @@
 package run.samp.client.ui;
 
+import java.util.function.IntConsumer;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.Window;
 
@@ -14,7 +16,7 @@ import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.net.message.HudMessages.Column;
 import run.samp.net.message.HudMessages.Menu;
 
-/** Server menu on the 640x448 screen of the game. */
+/** Menu of the server or of a tuning shop on the 640x448 screen of the game. */
 public final class MenuScreen extends Screen {
 	private static final int PITCH = 20;
 	private static final int PADDING = 6;
@@ -24,13 +26,15 @@ public final class MenuScreen extends Screen {
 	private static final int HEADER = 0xFFE1E1E1;
 	private static final int DISABLED = 0xFF8C8C8C;
 
-	private final Overlay overlay;
+	private final IntConsumer choose;
+	private final Runnable leave;
 	private final Menu menu;
 	private int selected = -1;
 
-	MenuScreen(Overlay overlay, Menu menu) {
+	MenuScreen(Menu menu, IntConsumer choose, Runnable leave) {
 		super(Component.literal(menu.title()));
-		this.overlay = overlay;
+		this.choose = choose;
+		this.leave = leave;
 		this.menu = menu;
 		step(1);
 	}
@@ -69,7 +73,7 @@ public final class MenuScreen extends Screen {
 		}
 		if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
 			if (selected >= 0) {
-				overlay.choose(selected);
+				choose.accept(selected);
 			}
 			return true;
 		}
@@ -86,7 +90,7 @@ public final class MenuScreen extends Screen {
 	public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
 		int row = row(event.x(), event.y());
 		if (event.isLeftMouse() && row >= 0) {
-			overlay.choose(row);
+			choose.accept(row);
 			return true;
 		}
 		return super.mouseClicked(event, twice);
@@ -94,7 +98,7 @@ public final class MenuScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		overlay.leaveMenu();
+		leave.run();
 	}
 
 	@Override

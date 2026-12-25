@@ -31,6 +31,7 @@ public final class Shell {
 	private static final float BLURRED = 0.6f;
 	private static final float BURST = 0.86f;
 	private static final int TYRES = 4;
+	private static final int PAINTJOBS = 3;
 
 	private static final class Moving {
 		final Piece piece;
@@ -88,6 +89,25 @@ public final class Shell {
 	/** Numbers of paintjobs start with 0; the one after the last removes the picture. */
 	public void paintjob(int number) {
 		paintjob = number + 1;
+	}
+
+	/** What a tuning shop changes; paintjob is -1 without a picture. */
+	public record Outfit(List<Integer> parts, int wheel, int paintjob, int primary, int secondary) {
+		public boolean has(int component) {
+			return wheel == component || parts.contains(component);
+		}
+	}
+
+	public Outfit outfit() {
+		return new Outfit(List.copyOf(upgrades), wheel, paintjob >= 1 && paintjob <= PAINTJOBS ? paintjob - 1 : -1, colours[0], colours[1]);
+	}
+
+	public void wear(Outfit outfit) {
+		upgrades.clear();
+		upgrades.addAll(outfit.parts);
+		wheel = outfit.wheel;
+		paintjob = outfit.paintjob + 1;
+		paint(outfit.primary, outfit.secondary);
 	}
 
 	public void plate(String text) {

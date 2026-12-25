@@ -3,6 +3,7 @@ package run.samp.client.session;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -50,6 +51,7 @@ import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Combat;
+import run.samp.client.world.tuning.Tuning;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
 import run.samp.gta.anim.Animations;
@@ -109,6 +111,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Boarding boarding;
 	private final Combat combat;
 	private final Sounds sounds;
+	private final Tuning tuning;
 	private final List<SampObject.Custom> visible = new ArrayList<>();
 	private @Nullable MapRenderer renderer;
 	private @Nullable Link link;
@@ -170,6 +173,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			combat = new Combat(map, animations, physics, objects, people, traffic, this);
 			body = new OwnPlayer(people, traffic, objects, physics);
 			gaze = new Gaze(people, traffic, objects, physics);
+			tuning = new Tuning(map, traffic, new Shopping());
 		} catch (IOException error) {
 			throw new java.io.UncheckedIOException(error);
 		}
@@ -343,6 +347,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	public Sounds sounds() {
 		return sounds;
+	}
+
+	public Tuning tuning() {
+		return tuning;
 	}
 
 	public Combat combat() {
@@ -581,6 +589,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			browsing = true;
 			requestClass(selected);
 		}
+		tuning.tick();
 		combat.tick(player);
 		overlay.tick();
 		if (spectating && stage != Stage.JOINING) {
@@ -763,6 +772,65 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		link.rpc(52, new Bits());
 	}
 
+	private void area(int value) {
+		area = value;
+		physics.area(area);
+		traffic.area(area);
+		link.rpc(118, new Bits().u8(area));
+	}
+
+	/** What the tuning shops do with the player. */
+	private final class Shopping implements Tuning.Host {
+		@Override
+		public void send(int id, Bits body) {
+			link.rpc(id, body);
+		}
+
+		@Override
+		public int money() {
+			return money;
+		}
+
+		@Override
+		public void spend(int sum) {
+			money -= sum;
+		}
+
+		@Override
+		public boolean playing() {
+			return stage == Stage.PLAYING && !spectating;
+		}
+
+		@Override
+		public void freeze(boolean on) {
+			controllable = !on;
+		}
+
+		@Override
+		public void area(int area) {
+			Session.this.area(area);
+		}
+
+		@Override
+		public void camera(float @Nullable [] view) {
+			camera.clear();
+			if (view != null) {
+				camera.place(Arrays.copyOf(view, 3));
+				camera.look(Arrays.copyOfRange(view, 3, 6));
+			}
+		}
+
+		@Override
+		public void sound(int number) {
+			sounds.play(number);
+		}
+
+		@Override
+		public void say(String text) {
+			client.gui.hud.setOverlayMessage(Component.literal(text), false);
+		}
+	}
+
 	private void gravity(float value) {
 		gravity = Math.clamp(value / GAME_GRAVITY * GRAVITY, -0.2, 0.4);
 	}
@@ -932,12 +1000,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			case 66 -> armour = in.f32();
 			case 18 -> money += in.u32();
 			case 20 -> money = 0;
-			case 156 -> {
-				area = in.u8();
-				physics.area(area);
-				traffic.area(area);
-				link.rpc(118, new Bits().u8(area));
-			}
+			case 156 -> area(in.u8());
 			case 94 -> {
 				minute = 0;
 				time(in.u8() % 24);
@@ -1023,6 +1086,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		people.clear();
 		objects.clear();
 		pickups.clear();
+		tuning.reset();
 		traffic.clear();
 		body.clear();
 		gaze.want(false);

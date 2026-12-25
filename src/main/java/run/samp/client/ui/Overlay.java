@@ -27,6 +27,8 @@ import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
+import run.samp.client.ui.tuning.ColourScreen;
+import run.samp.client.world.tuning.Tuning;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Sprites;
 import run.samp.net.message.HudMessages.Menu;
@@ -66,9 +68,14 @@ public final class Overlay implements AutoCloseable {
 	private boolean wide;
 	private @Nullable DialogScreen dialog;
 	private @Nullable MenuScreen menu;
+	private final GtaMap map;
+	/** Page of the tuning shop and the screen that shows it. */
+	private Tuning.@Nullable Page page;
+	private @Nullable Screen shop;
 
 	public Overlay(Session session, GtaMap map, Sprites sprites, People people, Traffic traffic, Physics physics, Skins skins) {
 		this.session = session;
+		this.map = map;
 		letters = new Lettering(sprites.sheets);
 		textdraws = new Textdraws(map, sprites, letters, skins);
 		texts = new GameTexts(letters);
@@ -127,7 +134,7 @@ public final class Overlay implements AutoCloseable {
 			case 77 -> {
 				Menu shown = menus.get(HudMessages.menuId(in));
 				if (shown != null) {
-					menu = new MenuScreen(this, shown);
+					menu = new MenuScreen(shown, this::choose, this::leaveMenu);
 					tick();
 				}
 			}
@@ -199,6 +206,10 @@ public final class Overlay implements AutoCloseable {
 		if (status != null) {
 			hud.draw(graphics, status);
 		}
+		float dark = session.tuning().darkness();
+		if (dark > 0) {
+			graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), Math.round(dark * 255) << 24);
+		}
 		float[] pointer = null;
 		if (client.gui.screen() instanceof SelectScreen) {
 			Window window = client.getWindow();
@@ -216,8 +227,18 @@ public final class Overlay implements AutoCloseable {
 	// ---------- screens ----------
 
 	private @Nullable Screen wanted() {
-		return dialog != null ? dialog : menu != null ? menu : session.selecting() ? classes : editor.screen() != null ? editor.screen()
+		return dialog != null ? dialog : menu != null ? menu : shop() != null ? shop : session.selecting() ? classes : editor.screen() != null ? editor.screen()
 				: textdraws.selecting() ? select : null;
+	}
+
+	private @Nullable Screen shop() {
+		Tuning tuning = session.tuning();
+		if (page != tuning.page()) {
+			page = tuning.page();
+			shop = page == null ? null : page.palette() != null ? new ColourScreen(tuning, page, map)
+					: new MenuScreen(page.menu(), tuning::choose, tuning::back);
+		}
+		return shop;
 	}
 
 	public boolean asking() {
@@ -236,7 +257,7 @@ public final class Overlay implements AutoCloseable {
 		Screen wanted = wanted();
 		Screen now = client.gui.screen();
 		boolean own = now == null || now instanceof SelectScreen || now instanceof DialogScreen || now instanceof MenuScreen
-				|| now instanceof WorldScreen || now instanceof LevelLoadingScreen && session.joined();
+				|| now instanceof ColourScreen || now instanceof WorldScreen || now instanceof LevelLoadingScreen && session.joined();
 		if (now != wanted && (own || wanted != null && wanted == dialog && (now instanceof ChatScreen || now instanceof ScoreScreen))) {
 			client.gui.setScreen(wanted);
 		} else if (now == null) {

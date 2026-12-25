@@ -287,6 +287,11 @@ public final class GtaMap {
 		return vehicles.computeIfAbsent(model.id, id -> new VehicleModel(this, garage, model, file(model.name)));
 	}
 
+	/** A colour of vehicles by its number, RGB. */
+	public int colour(int number) {
+		return garage.colour(number);
+	}
+
 	/** Contents of a model file, or null. */
 	public ByteBuffer file(String model) {
 		return archive.read(model + ".dff");

@@ -15,6 +15,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.Samp;
 import run.samp.client.ui.textdraw.Lettering;
 import run.samp.client.ui.textdraw.Patch;
 import run.samp.client.ui.textdraw.Picture;
@@ -174,7 +175,7 @@ public final class Hud implements AutoCloseable {
 		float width = client.getWindow().getWidth();
 		float unit = client.getWindow().getHeight() / GRID;
 		float gui = client.getWindow().getGuiScale();
-		if (!(client.gui.screen() instanceof ChatScreen)) {
+		if (!(client.gui.screen() instanceof ChatScreen) && !Samp.session().tuning().busy()) {
 			float half = RADAR * unit / 2;
 			float cx = MARGIN * unit + half;
 			float cy = (GRID - MARGIN) * unit - half;

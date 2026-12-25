@@ -72,7 +72,7 @@ public final class Link implements AutoCloseable {
 		}
 		send(message, switch (id) {
 			case 25, 50, 101, 118, 119, 128, 129 -> Datagram.RELIABLE;
-			case 26, 154 -> Datagram.RELIABLE_SEQUENCED;
+			case 26, 96, 154 -> Datagram.RELIABLE_SEQUENCED;
 			default -> Datagram.RELIABLE_ORDERED;
 		}, 0);
 	}

@@ -176,6 +176,29 @@ public final class Traffic {
 			return Math.round(motion.distance() / Motion.TICK * 3.6f);
 		}
 
+		public Shell shell() {
+			return shell;
+		}
+
+		/** Puts the vehicle somewhere and turns it to a heading of the game. */
+		public void place(float[] position, float heading, int area) {
+			motion.place(position);
+			motion.face(heading);
+			motion.drop();
+			interior = area;
+		}
+
+		/** Coordinates of the game. */
+		public float[] position() {
+			return vector(motion.at);
+		}
+
+		public void repair() {
+			health = 1000;
+			burning = 0;
+			damage(0, 0, 0, 0);
+		}
+
 		public float health() {
 			return health;
 		}

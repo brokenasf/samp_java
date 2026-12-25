@@ -47,6 +47,8 @@ public final class FakeServer implements AutoCloseable {
 	/** For the fight: the way hits are measured, no running player, and what the client has sent. */
 	public volatile int compensation;
 	public volatile boolean still;
+	/** An empty world without the usual scene. */
+	public volatile boolean empty;
 	public volatile int keys;
 	public volatile int health;
 	public final List<byte[]> bullets = new CopyOnWriteArrayList<>();
@@ -241,6 +243,9 @@ public final class FakeServer implements AutoCloseable {
 			case 129 -> rpc(129, new Bits().u32(1), true);
 			case 52 -> {
 				log.add("spawned");
+				if (empty) {
+					return;
+				}
 				sceneStart = System.nanoTime();
 				rpc(32, vector(new Bits().u16(5).u8(255).u32(0), 2495, -1678, 13.4f).f32(180).u32(0xFF8800FF).u8(4).raw(new byte[22]), true);
 				rpc(171, vector(new Bits().u16(1).u32(105), 2491, -1680, 13.35f).f32(200).f32(100).u8(1), true);

@@ -45,6 +45,7 @@ import run.samp.client.ui.Words;
 import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.edit.Editor;
 import run.samp.client.ui.hud.MapScreen;
+import run.samp.client.world.Doors;
 import run.samp.client.world.Objects;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
@@ -120,6 +121,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Combat combat;
 	private final Sounds sounds;
 	private final Tuning tuning;
+	private final Doors doors;
 	private final List<SampObject.Custom> visible = new ArrayList<>();
 	private @Nullable MapRenderer renderer;
 	private @Nullable Link link;
@@ -184,6 +186,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			body = new OwnPlayer(people, traffic, objects, physics);
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
+			doors = new Doors(map, physics, objects, people, traffic);
 		} catch (IOException error) {
 			throw new java.io.UncheckedIOException(error);
 		}
@@ -252,6 +255,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		traffic.collect(visible, partial, hour < 7 || hour >= 20);
 		objects.collect(visible, renderer, traffic, people, partial);
+		doors.frame(partial);
 		pickups.collect(visible);
 		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
 		if (camera.isFirstPerson && view(1) == null) {
@@ -371,6 +375,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return sounds;
 	}
 
+	public Doors doors() {
+		return doors;
+	}
+
 	public Tuning tuning() {
 		return tuning;
 	}
@@ -408,7 +416,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (boarding.rolling()) {
 			return boarding.roll(player, physics);
 		}
-		return frozen() ? Vec3.ZERO : body.collide(player, movement);
+		if (frozen()) {
+			return Vec3.ZERO;
+		}
+		doors.push(player.position(), player.getBbHeight(), movement);
+		return body.collide(player, movement);
 	}
 
 	public Traffic traffic() {
@@ -615,6 +627,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			requestClass(selected);
 		}
 		tuning.tick();
+		doors.tick(spectating ? null : player);
 		combat.tick(player);
 		overlay.tick();
 		if (spectating && stage != Stage.JOINING) {
@@ -814,6 +827,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private void area(int value) {
 		area = value;
 		physics.area(area);
+		doors.area(area);
 		traffic.area(area);
 		link.rpc(118, new Bits().u8(area));
 	}
@@ -1130,6 +1144,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	/** Clears everything that belongs to the current game mode. */
 	private void reset() {
 		people.clear();
+		doors.clear();
 		objects.clear();
 		pickups.clear();
 		tuning.reset();

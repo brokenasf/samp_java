@@ -32,6 +32,8 @@ public final class Physics {
 	private final Set<Placement> objects = new HashSet<>();
 	/** Objects that do not stop the camera. */
 	private final Set<Placement> ghosts = new HashSet<>();
+	/** Doors that a vehicle has pressed as wide as they go: they stop nothing until it is gone. */
+	private final Set<Placement> pressed = new HashSet<>();
 	private int area;
 
 	/** Triangles around the current move, nine numbers each. */
@@ -77,12 +79,27 @@ public final class Physics {
 	void remove(Placement object) {
 		objects.remove(object);
 		ghosts.remove(object);
+		pressed.remove(object);
 		triangles.remove(object);
+	}
+
+	void press(Placement door, boolean on) {
+		if (on) {
+			pressed.add(door);
+		} else {
+			pressed.remove(door);
+		}
 	}
 
 	/** The object was moved or turned. */
 	void changed(Placement object) {
 		triangles.remove(object);
+	}
+
+	/** The same, but the collision stays in this place while frames move the object on. */
+	void turned(Placement object) {
+		triangles.remove(object);
+		world(object);
 	}
 
 	private float[] world(Placement placement) {
@@ -121,7 +138,7 @@ public final class Physics {
 
 	private void gather(Placement placement, double x0, double y0, double z0, double x1, double y1, double z1) {
 		Collision collision = map.collision(placement.model);
-		if (collision == null) {
+		if (collision == null || pressed.contains(placement)) {
 			return;
 		}
 		Transform t = placement.transform;

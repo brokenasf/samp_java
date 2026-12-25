@@ -436,6 +436,16 @@ public final class People {
 		}
 	}
 
+	/** After the entities have moved. */
+	public void fasten() {
+		for (Person person : players.values()) {
+			Traffic.Vehicle vehicle = person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
+			if (vehicle != null && person.body != null) {
+				traffic.fasten(person.body, vehicle, person.seat);
+			}
+		}
+	}
+
 	public boolean occupied(Traffic.Vehicle vehicle, int seat) {
 		return players.values().stream().anyMatch(person -> person.vehicle == vehicle.id && person.seat == seat);
 	}

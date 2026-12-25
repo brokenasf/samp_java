@@ -275,7 +275,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		Traffic.Vehicle own = traffic.ridden();
 		if (own != null && client.options.getCameraType().isFirstPerson()) {
 			Vec3 middle = own.centre(partial).add(0, own.height(), 0);
-			return outside(ServerCamera.View.behind(middle, player.getViewYRot(partial), player.getViewXRot(partial) + CHASE_PITCH, own.back()), middle);
+			float turned = Mth.wrapDegrees(own.yaw(partial) - course);
+			return outside(ServerCamera.View.behind(middle, player.getYRot() + turned, player.getViewXRot(partial) + CHASE_PITCH, own.back()), middle);
 		}
 		if (own == null && stage == Stage.PLAYING && !spectating && !client.options.getCameraType().isFirstPerson()) {
 			if (combat.scoped()) {
@@ -336,7 +337,15 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (entity != client.player) {
 			return null;
 		}
-		return frozen() ? Vec3.ZERO : body.collide(client.player, movement);
+		LocalPlayer player = client.player;
+		if (boarding.rolling()) {
+			return boarding.roll(player, physics);
+		}
+		return frozen() ? Vec3.ZERO : body.collide(player, movement);
+	}
+
+	public Traffic traffic() {
+		return traffic;
 	}
 
 	public People people() {
@@ -424,6 +433,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		if (own != null && boarding.left(own)) {
 			teleport(traffic.leave());
+			Vec3 fall = boarding.out(people.own.acting, own);
+			if (fall != null) {
+				body.push(player, fall);
+			}
 			own = null;
 		}
 		SampPlayer.shrink(player, own != null);
@@ -472,13 +485,14 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (seat >= Traffic.seats(near)) {
 			return;
 		}
-		while (people.occupied(near, seat)) {
-			if (!passenger || ++seat >= Traffic.seats(near)) {
+		boolean taken = !passenger && people.occupied(near, seat);
+		while (passenger && people.occupied(near, seat)) {
+			if (++seat >= Traffic.seats(near)) {
 				return;
 			}
 		}
 		link.rpc(26, new Bits().u16(near.id).u8(passenger ? 1 : 0));
-		boarding.enter(near, seat);
+		boarding.enter(near, seat, taken);
 	}
 
 	public void tick() {
@@ -509,6 +523,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				player.setPos(anchor);
 			}
 		}
+		if (traffic.ridden() != null) {
+			traffic.fasten(player, traffic.ridden(), traffic.seat());
+		}
+		people.fasten();
 		hurt(body.after(player, !frozen()));
 		if (stage == Stage.PLAYING && !spectating && area == 0
 				&& (traffic.ridden() == null ? body.confine(player) : traffic.seat() == 0 && body.confine(traffic.ridden()))) {

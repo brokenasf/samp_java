@@ -7,8 +7,11 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.phys.Vec3;
 
 import run.samp.client.ui.ClassScreen;
+import run.samp.client.world.Traffic;
 import run.samp.net.FakeServer;
 import run.samp.net.raknet.Bits;
 
@@ -106,6 +109,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		server.push(96, new Bits().u16(0).u32(3).u32(1).u32(130).u32(1));
 		server.push(96, new Bits().u16(0).u32(1).u32(3).u32(0).u32(0));
 		server.push(57, new Bits().u16(2).u16(1147));
+		shot("plate", 1938.95f, -2497.7f, 14.3f, 1938.2f, -2494, 13.6f);
 		shot("vehicles-changed", 1944, -2486, 15.5f, 1944, -2495, 14);
 	}
 
@@ -158,6 +162,13 @@ public final class VehicleTest implements FabricClientGameTest {
 		float[] beside = server.lastPosition;
 		check(Math.abs(beside[1] + 2494) < 4, "left far from the door: " + beside[1]);
 
+		steady();
+		jump();
+		passenger();
+		siren();
+		coupling();
+		jacking();
+		sinking();
 		trailer();
 		aircraft();
 		boat();
@@ -170,6 +181,177 @@ public final class VehicleTest implements FabricClientGameTest {
 		server.push(70, new Bits().u16(id).u8(0));
 		context.waitTicks(20);
 		context.waitFor(client -> Samp.session().settled(), 1200);
+	}
+
+	/** Largest distance between a body and its seat within a tick; the body and the vehicle must be drawn at the same moment. */
+	private static double loose(Traffic traffic, Traffic.Vehicle vehicle, int seat, LivingEntity body) {
+		double most = 0;
+		for (float partial = 0; partial <= 1; partial += 0.25f) {
+			most = Math.max(most, body.getPosition(partial).distanceTo(traffic.seat(vehicle, seat, partial)));
+		}
+		return most;
+	}
+
+	private double loose() {
+		return context.computeOnClient(client -> {
+			Traffic traffic = Samp.session().traffic();
+			return loose(traffic, traffic.ridden(), traffic.seat(), client.player);
+		});
+	}
+
+	private void steady() {
+		take(22, 411, 1850, -2494, RUNWAY + 0.7f, 270);
+		context.getInput().holdKey(options -> options.keyUp);
+		double most = 0;
+		for (int i = 0; i < 60; i++) {
+			if (i == 30) {
+				context.getInput().holdKey(options -> options.keyRight);
+			}
+			context.waitTick();
+			most = Math.max(most, loose());
+		}
+		context.getInput().releaseKey(options -> options.keyRight);
+		context.getInput().releaseKey(options -> options.keyUp);
+		Samp.LOG.info("the driver is up to {} m off the seat", most);
+		check(most < 0.05, "the driver shakes in the seat: " + most);
+	}
+
+	/** Out of a fast car: it rolls on, and the player rolls over the ground. */
+	private void jump() {
+		take(23, 411, 1850, -2494, RUNWAY + 0.7f, 270);
+		context.getInput().holdKeyFor(options -> options.keyUp, 60);
+		server.log.clear();
+		server.received.clear();
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitTicks(12);
+		check(!context.computeOnClient(client -> Samp.session().riding()), "the car has to stop first");
+		check(context.computeOnClient(client -> Samp.session().people().own.acting.performing()), "no clip of the jump");
+		context.takeScreenshot("jump-out");
+		double x = context.computeOnClient(client -> client.player.getX());
+		float speed = context.computeOnClient(client -> (float) Samp.session().traffic().vehicle(23).speed());
+		check(speed > 15, "the car has stopped at once: " + speed);
+		context.waitTicks(8);
+		check(context.computeOnClient(client -> client.player.getX()) - x > 0.5, "the player does not roll on");
+		context.waitTicks(40);
+		check(server.log.contains("exit 23") && server.received.containsKey(209), "the jump was not reported: " + server.log);
+		double height = context.computeOnClient(client -> client.player.getY());
+		check(Math.abs(height - RUNWAY) < 0.5, "not on the ground: " + height);
+		server.push(165, new Bits().u16(22));
+		server.push(165, new Bits().u16(23));
+	}
+
+	/** Nothing a passenger presses reaches the vehicle. */
+	private void passenger() {
+		server.push(164, vehicle(24, 596, 1850, -2494, 270, 0, 1, 0, 0, 0, 0, true, new int[0], 0));
+		server.push(70, new Bits().u16(24).u8(1));
+		context.waitTicks(20);
+		Vec3 before = context.computeOnClient(client -> Samp.session().traffic().vehicle(24).centre(1));
+		server.received.clear();
+		context.getInput().holdKey(options -> options.keyRight);
+		context.getInput().holdKeyFor(options -> options.keyUp, 20);
+		context.getInput().holdKeyFor(options -> options.keyDown, 20);
+		context.getInput().releaseKey(options -> options.keyRight);
+		context.getInput().holdKeyFor(options -> options.keyJump, 5);
+		context.runOnClient(client -> {
+			Samp.session().traffic().horn(true);
+			Samp.session().traffic().siren();
+			Samp.session().traffic().horn(false);
+		});
+		context.waitTicks(5);
+		Vec3 after = context.computeOnClient(client -> Samp.session().traffic().vehicle(24).centre(1));
+		check(before.distanceTo(after) < 0.01, "a passenger moves the car: " + before + " " + after);
+		check(!context.computeOnClient(client -> Samp.session().traffic().vehicle(24).siren()), "a passenger switches the siren");
+		check(server.received.containsKey(211), "no passenger packets");
+		for (int id : new int[] {200, 209, 210, 1106}) {
+			check(!server.received.containsKey(id), "a passenger sends " + id);
+		}
+	}
+
+	private void siren() {
+		server.push(70, new Bits().u16(24).u8(0));
+		context.waitTicks(10);
+		context.runOnClient(client -> Samp.session().traffic().siren());
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 5);
+		context.takeScreenshot("siren");
+		Bits driver = new Bits(server.received.get(200).getLast());
+		driver.raw(56);
+		check(driver.u8() == 1, "the siren is not in the driver packet");
+		int[] models = {411, 560, 431, 522, 441, 407};
+		int[] seats = {2, 4, 9, 2, 1, 2};
+		for (int i = 0; i < models.length; i++) {
+			int id = 80 + i;
+			server.push(164, vehicle(id, models[i], 1700 + i * 15, -2550, 0, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+			context.waitTicks(3);
+			int found = context.computeOnClient(client -> Traffic.seats(Samp.session().traffic().vehicle(id)));
+			check(found == seats[i], "seats of " + models[i] + ": " + found);
+			server.push(165, new Bits().u16(id));
+		}
+		server.push(165, new Bits().u16(24));
+	}
+
+	/** A truck that backs under a trailer takes it along. */
+	private void coupling() {
+		server.push(164, vehicle(33, 435, 1880, -2494, 270, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+		take(32, 403, 1897, -2494, RUNWAY + 1.3f, 270);
+		context.waitTicks(100);
+		server.received.clear();
+		context.getInput().holdKey(options -> options.keyDown);
+		for (int i = 0; i < 160 && !server.received.containsKey(210); i++) {
+			context.waitTick();
+		}
+		context.getInput().releaseKey(options -> options.keyDown);
+		context.takeScreenshot("coupled");
+		check(server.received.containsKey(210), "the trailer was not coupled");
+		server.push(165, new Bits().u16(32));
+		server.push(165, new Bits().u16(33));
+		context.waitTicks(5);
+	}
+
+	/** Another player drives: first this one takes the wheel, then loses it. */
+	private void jacking() {
+		server.push(137, new Bits().u16(7).u32(0x00FF00FF).u8(0).string8("Victim"));
+		server.push(32, FakeServer.vector(new Bits().u16(7).u8(255).u32(0), 1850, -2494, RUNWAY + 1).f32(270).u32(0xFF8800FF).u8(4).raw(new byte[22]));
+		server.push(164, vehicle(25, 411, 1850, -2494, 270, 3, 1, 0, 0, 0, 0, false, new int[0], 0));
+		server.packet(remote(7, 25, 1850, -2494, 0, 1000, false, 0));
+		context.waitTicks(5);
+		context.runOnClient(client -> client.player.setPos(1850, RUNWAY + 0.2, 2491));
+		context.waitTicks(5);
+		server.log.clear();
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		for (int i = 0; i < 120 && !context.computeOnClient(client -> Samp.session().riding()); i++) {
+			server.packet(remote(7, 25, 1850, -2494, 0, 1000, false, 0));
+			if (i == 30) {
+				context.takeScreenshot("jacking");
+			}
+			context.waitTick();
+		}
+		server.packet(remote(7, 25, 1850, -2494, 0, 1000, false, 0));
+		context.waitTicks(5);
+		check(server.log.contains("enter 25 0"), "the server does not know: " + server.log);
+		check(context.computeOnClient(client -> Samp.session().riding()), "the wheel was not taken");
+		context.waitTicks(40);
+		server.packet(remote(7, 25, 1850, -2494, 0, 1000, false, 0));
+		context.waitTicks(5);
+		check(!context.computeOnClient(client -> Samp.session().riding()), "two drivers in one car");
+		server.push(163, new Bits().u16(7));
+		server.push(165, new Bits().u16(25));
+		context.waitTicks(5);
+	}
+
+	/** A car in deep water sinks and is lost. */
+	private void sinking() {
+		take(26, 411, 700, -2100, 1, 180);
+		context.waitTicks(20);
+		context.takeScreenshot("sinking");
+		context.waitTicks(80);
+		double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(26).centre(1).y);
+		check(height < -1, "the car floats: " + height);
+		server.received.clear();
+		server.push(12, FakeServer.vector(new Bits(), 1850, -2490, RUNWAY + 1));
+		context.waitTicks(10);
+		check(server.received.containsKey(1136), "the sunk car was not reported");
+		server.push(165, new Bits().u16(26));
 	}
 
 	private void trailer() {
@@ -287,6 +469,9 @@ public final class VehicleTest implements FabricClientGameTest {
 			}
 			context.waitTick();
 			double x = context.computeOnClient(client -> Samp.session().view(1).position().x);
+			double off = context.computeOnClient(client -> loose(Samp.session().traffic(), Samp.session().traffic().vehicle(70), 0,
+					Samp.session().people().player(6).body));
+			check(i < 10 || off < 0.05, "another driver shakes in the seat: " + off);
 			if (i > 30) {
 				jerks += Math.abs(x - before - 1) > 0.4 ? 1 : 0;
 				least = Math.min(least, x - before);

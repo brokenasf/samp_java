@@ -10,6 +10,8 @@ import java.util.function.BiPredicate;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix3f;
@@ -59,9 +61,18 @@ public final class Traffic {
 	private static final int SYNC_TICKS = 2;
 	private static final int SYNC_LIMIT = 3;
 	private static final float HITCH_REACH = 1;
+	/** A truck with its hook this close to a trailer drives under it. */
+	private static final float HITCH_ROOM = 5;
 	private static final float TOW_REACH = 2.5f;
 	private static final int UNHITCHED = 100;
 	private static final int MARKER = 1318;
+	/** Packets of the driver who has just been thrown out are still on their way for so long. */
+	private static final int THROWN_OUT = 30;
+	/** Metres of air below an aircraft in flight. */
+	private static final double ALOFT = 4;
+	private static final List<Integer> BUSES = List.of(431, 437);
+	private static final int BUS_SEATS = 9;
+	private static final List<Integer> TOYS = List.of(441, 464, 465, 501, 564, 594);
 
 	private static final int HORN = 2;
 	private static final int ACCELERATE = 8;
@@ -184,8 +195,22 @@ public final class Traffic {
 
 		/** Minecraft yaw of the nose. */
 		public float yaw() {
-			Vector3f nose = motion.turn.transform(new Vector3f(0, 1, 0));
+			return yaw(1);
+		}
+
+		/** The same between two ticks. */
+		public float yaw(float partial) {
+			Vector3f nose = motion.pose(partial).transformDirection(new Vector3f(0, 1, 0));
 			return SampPlayer.yaw((float) Math.toDegrees(Math.atan2(-nose.x, nose.y)));
+		}
+
+		public boolean siren() {
+			return siren;
+		}
+
+		/** Metres in a tick, in Minecraft axes. */
+		public Vec3 velocity() {
+			return world(motion.velocity).scale(Motion.TICK);
 		}
 
 		private boolean lost() {
@@ -224,6 +249,8 @@ public final class Traffic {
 	private byte[] towed = {};
 	private boolean exploded;
 	private boolean jacked;
+	/** Tick at which the player has sat down. */
+	private int since;
 
 	public Traffic(GtaMap map, Physics physics) {
 		this.map = map;
@@ -248,7 +275,7 @@ public final class Traffic {
 			case 91 -> {
 				int kind = in.u8();
 				float[] velocity = in.vector();
-				if (kind == 0 && ridden != null) {
+				if (kind == 0 && ridden != null && seat == 0) {
 					ridden.motion.velocity.set(velocity).mul(Motion.WIRE);
 				}
 			}
@@ -487,7 +514,7 @@ public final class Traffic {
 		int trailer = in.bit() ? in.u16() : 0;
 		Vehicle vehicle = vehicles.get(id);
 		if (vehicle != null && vehicle == ridden && seat == 0) {
-			jacked = true;
+			jacked = ticks - since > THROWN_OUT;
 			return;
 		}
 		if (vehicle == null) {
@@ -530,6 +557,9 @@ public final class Traffic {
 	public void sit(Vehicle vehicle, int place) {
 		ridden = vehicle;
 		seat = place;
+		since = ticks;
+		jacked = false;
+		horn = false;
 		controls = Controls.NONE;
 		vehicle.loose = false;
 		solid(vehicle, false);
@@ -549,7 +579,16 @@ public final class Traffic {
 		if (type.kind.twoWheeled()) {
 			return back ? 2 : 1;
 		}
-		return back ? 4 : Math.abs(type.seat(1)[0]) > 0.1f ? 2 : 1;
+		int model = vehicle.model.id();
+		if (TOYS.contains(model)) {
+			return 1;
+		}
+		if (BUSES.contains(model)) {
+			return BUS_SEATS;
+		}
+		// The original counts the doors of a car.
+		boolean doors = type.kind != Kind.CAR || type.point("door_lr_dummy") != null || type.point("door_rr_dummy") != null;
+		return back && doors ? 4 : Math.abs(type.seat(1)[0]) > 0.1f ? 2 : 1;
 	}
 
 	/** The nearest vehicle within reach. */
@@ -577,7 +616,7 @@ public final class Traffic {
 			last = vehicle.id;
 			vehicle.loose = true;
 		}
-		vehicle.passable = 1;
+		vehicle.passable = DOOR_TIME;
 		VehicleModel type = vehicle.type;
 		float side = left(seat) ? type.low[0] - BESIDE : type.high[0] + BESIDE;
 		Vector3f out = vehicle.local(new float[] {side, type.seat(seat)[1], 0});
@@ -606,8 +645,31 @@ public final class Traffic {
 
 	/** Feet of a body on the seat. */
 	public Vec3 seat(Vehicle vehicle, int place) {
-		Vector3f p = vehicle.local(vehicle.type.seat(place));
+		return seat(vehicle, place, 1);
+	}
+
+	/** The same between two ticks. */
+	public Vec3 seat(Vehicle vehicle, int place, float partial) {
+		Vector3f p = vehicle.motion.pose(partial).transformPosition(new Vector3f(vehicle.type.seat(place)));
 		return new Vec3(p.x, p.z - HIPS, -p.y);
+	}
+
+	/** After the entities have moved: the body goes from tick to tick exactly as its vehicle does, or it would shake in the seat. */
+	public void fasten(LivingEntity body, Vehicle vehicle, int place) {
+		Vec3 before = seat(vehicle, place, 0);
+		body.setPos(seat(vehicle, place, 1));
+		body.xo = body.xOld = before.x;
+		body.yo = body.yOld = before.y;
+		body.zo = body.zOld = before.z;
+		body.yBodyRotO = vehicle.yaw(0);
+		body.yBodyRot = body.yBodyRotO + Mth.wrapDegrees(vehicle.yaw(1) - body.yBodyRotO);
+	}
+
+	/** Whoever leaves this vehicle falls or swims instead of rolling over the ground. */
+	public boolean aloft(Vehicle vehicle) {
+		Kind kind = vehicle.type.kind;
+		Vector3f at = vehicle.motion.at;
+		return kind == Kind.BOAT || (kind == Kind.HELI || kind == Kind.PLANE) && !(physics.floor(at.x, -at.y, at.z) > at.z - ALOFT);
 	}
 
 	// ---------- movement ----------
@@ -690,11 +752,7 @@ public final class Traffic {
 		} else {
 			controls = new Controls(throttle, steering, flying ? (up ? 1 : 0) - (down ? 1 : 0) : 0, !flying && up);
 		}
-		boolean pressed = !flying && down && !horn;
-		horn = !flying && down;
-		if (pressed) {
-			signal(v);
-		}
+		horn(down);
 		push(v);
 		Impact impact = v.motion.move(controls, running(v), v.shell.tyres);
 		if (impact != null) {
@@ -714,11 +772,27 @@ public final class Traffic {
 		return ridden != null && (ridden.type.kind == Kind.HELI || ridden.type.kind == Kind.PLANE);
 	}
 
-	/** The horn button switches the siren, lets a trailer go and works the hook of a tow truck. */
-	private void signal(Vehicle v) {
-		if (v.horned) {
-			v.siren = !v.siren;
+	/** The horn key of the driver: held it sounds, and every press switches the siren, lets a trailer go or works the hook of a tow truck. */
+	public void horn(boolean pressed) {
+		boolean able = ridden != null && seat == 0 && ridden.type.kind != Kind.HELI && ridden.type.kind != Kind.PLANE;
+		boolean tapped = able && pressed && !horn;
+		horn = able && pressed;
+		if (tapped) {
+			siren();
+			hook();
 		}
+	}
+
+	/** Switches the siren of the driven vehicle if it has one. */
+	public void siren() {
+		if (ridden != null && seat == 0 && ridden.horned) {
+			ridden.siren = !ridden.siren;
+		}
+	}
+
+	/** Lets the trailer of the driven vehicle go, or fastens a car to a tow truck. */
+	private void hook() {
+		Vehicle v = ridden;
 		if (v.trailer != null) {
 			unhitch(v);
 		} else if (v.model.id() == TOWTRUCK) {
@@ -753,6 +827,13 @@ public final class Traffic {
 		for (Vehicle other : vehicles.values()) {
 			if (other == v || other.tractor != null || !other.solid && !other.loose || other.driven || other.type.kind == Kind.TRAIN
 					|| other.motion.at.distanceSquared(v.motion.at) > 400) {
+				continue;
+			}
+			if (TRACTORS.contains(v.model.id()) && other.type.kind == Kind.TRAILER
+					&& other.local(drawbar(other)).distance(v.local(hook(v))) < HITCH_ROOM) {
+				// The coupling is under the nose of the trailer.
+				other.passable = SYNC_LIMIT;
+				solid(other, false);
 				continue;
 			}
 			if (other.motion.turn.transformInverse(new Vector3f(v.motion.at).sub(other.motion.at)).length() < type.high[0]) {

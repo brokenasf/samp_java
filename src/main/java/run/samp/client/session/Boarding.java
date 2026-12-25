@@ -7,12 +7,13 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.Acting;
+import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
 
 /** Getting into a vehicle and out of it takes the way to the door and the time of the original animations. */
 final class Boarding {
 	enum Stage {
-		NONE, WALKING, OPENING, SITTING_DOWN, LEAVING
+		NONE, WALKING, OPENING, SITTING_DOWN, LEAVING, CLIMBING_OUT, ROLLING
 	}
 
 	/** The original gives up the way to the door after three seconds. */
@@ -21,14 +22,24 @@ final class Boarding {
 	private static final double DOOR_SIDE = 0.75;
 	private static final int OPEN_TICKS = 22;
 	private static final int SIT_TICKS = 20;
-	private static final int LEAVE_TICKS = 23;
+	private static final int LEAVE_TICKS = 6;
+	private static final int CLIMB_TICKS = 20;
+	private static final int ROLL_TICKS = 28;
+	/** Kilometres per hour. Slower vehicles are stopped by a driver who leaves, out of faster ones everybody jumps. */
 	private static final int STANDING_STILL = 3;
+	private static final int JUMP_SPEED = 18;
+	/** Share of the speed that a rolling body keeps in every tick. */
+	private static final double ROLL = 0.9;
+	private static final double GRAVITY = 0.05;
 
 	private final Traffic traffic;
 	private Stage stage = Stage.NONE;
 	private Traffic.@Nullable Vehicle vehicle;
 	private int seat;
 	private int ticks;
+	private boolean jump;
+	private boolean taken;
+	private Vec3 speed = Vec3.ZERO;
 
 	Boarding(Traffic traffic) {
 		this.traffic = traffic;
@@ -40,10 +51,12 @@ final class Boarding {
 
 	/** The player stands at the door and does not walk. */
 	boolean held() {
-		return stage == Stage.OPENING || stage == Stage.SITTING_DOWN;
+		return stage == Stage.OPENING || stage == Stage.SITTING_DOWN || stage == Stage.CLIMBING_OUT || stage == Stage.ROLLING;
 	}
 
-	void enter(Traffic.Vehicle target, int place) {
+	/** pull: somebody sits there and is dragged out. */
+	void enter(Traffic.Vehicle target, int place, boolean pull) {
+		taken = pull;
 		vehicle = target;
 		seat = place;
 		stage = Stage.WALKING;
@@ -51,6 +64,8 @@ final class Boarding {
 	}
 
 	void leave() {
+		seat = traffic.seat();
+		jump = traffic.ridden().speed() > JUMP_SPEED || traffic.aloft(traffic.ridden());
 		stage = Stage.LEAVING;
 		ticks = LEAVE_TICKS;
 	}
@@ -75,6 +90,12 @@ final class Boarding {
 					acting.perform("ped", left() ? "car_getin_lhs" : "car_getin_rhs");
 				}
 			}
+			case CLIMBING_OUT, ROLLING -> {
+				if (--ticks <= 0) {
+					acting.stop();
+					cancel();
+				}
+			}
 			case SITTING_DOWN -> {
 				if (--ticks <= 0) {
 					acting.stop();
@@ -89,17 +110,42 @@ final class Boarding {
 		return false;
 	}
 
-	/** True once, when the player has climbed out; a moving vehicle has to stop first. */
+	/** True once, when the door is open; a slow vehicle has to stop first. */
 	boolean left(Traffic.Vehicle own) {
-		if (stage != Stage.LEAVING || own.speed() > STANDING_STILL || --ticks > 0) {
+		if (stage != Stage.LEAVING || !jump && own.speed() > STANDING_STILL || --ticks > 0) {
 			return false;
 		}
+		speed = jump ? own.velocity() : Vec3.ZERO;
 		cancel();
 		return true;
 	}
 
+	/** The player is outside now; returns the speed of somebody who falls out of an aircraft, otherwise null. */
+	@Nullable Vec3 out(Acting acting, Traffic.Vehicle from) {
+		if (jump && traffic.aloft(from)) {
+			return speed;
+		}
+		stage = jump ? Stage.ROLLING : Stage.CLIMBING_OUT;
+		ticks = jump ? ROLL_TICKS : CLIMB_TICKS;
+		acting.perform("ped", (jump ? "car_rollout_" : "car_getout_") + (left() ? "lhs" : "rhs"));
+		return null;
+	}
+
+	boolean rolling() {
+		return stage == Stage.ROLLING;
+	}
+
+	/** Way of this tick for a body that rolls over the ground after a jump. */
+	Vec3 roll(LocalPlayer player, Physics physics) {
+		speed = new Vec3(speed.x * ROLL, speed.y - GRAVITY, speed.z * ROLL);
+		Vec3 way = physics.move(player.position(), player.getBbHeight(), speed, true);
+		speed = new Vec3(way.x, Math.min(0, way.y), way.z);
+		return way;
+	}
+
+	/** The driver brakes in order to get out. */
 	boolean leaving() {
-		return stage == Stage.LEAVING;
+		return stage == Stage.LEAVING && !jump;
 	}
 
 	private boolean left() {
@@ -120,7 +166,7 @@ final class Boarding {
 			stage = Stage.OPENING;
 			ticks = OPEN_TICKS;
 			traffic.open(vehicle, seat);
-			acting.perform("ped", left() ? "car_open_lhs" : "car_open_rhs");
+			acting.perform("ped", (taken ? "car_pullout_" : "car_open_") + (left() ? "lhs" : "rhs"));
 			return;
 		}
 		player.setYRot((float) Math.toDegrees(Math.atan2(-way.x, way.z)));

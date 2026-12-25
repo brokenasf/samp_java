@@ -17,6 +17,8 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.session.Session;
+import run.samp.client.ui.edit.Editor;
+import run.samp.client.ui.edit.WorldScreen;
 import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.textdraw.GameTexts;
 import run.samp.client.ui.textdraw.Lettering;
@@ -41,9 +43,6 @@ public final class Overlay implements AutoCloseable {
 	private static final int DIALOG_ANSWER = 62;
 	private static final int MENU_ROW = 132;
 	private static final int MENU_EXIT = 140;
-	private static final int EDIT_OBJECT = 117;
-	/** Answer of the editor: the player has left it without saving. */
-	private static final int CANCELLED = 0;
 	private static final int NOTE = 0xA9C4E4;
 	private static final int BLACK = 0xFF000000;
 	/** Share of the screen under each bar of the film mode. */
@@ -58,6 +57,7 @@ public final class Overlay implements AutoCloseable {
 	private final NameTags tags;
 	private final People people;
 	private final Map<Integer, Menu> menus = new HashMap<>();
+	private final Editor editor;
 	private final SelectScreen select;
 	private final ClassScreen classes;
 	private String server = "";
@@ -74,6 +74,7 @@ public final class Overlay implements AutoCloseable {
 		hud = new Hud(map, sprites, letters, people, traffic, physics);
 		tags = new NameTags(people, physics);
 		this.people = people;
+		editor = new Editor(session, session.objects(), people.own.costume);
 		select = new SelectScreen(this);
 		classes = new ClassScreen(session, this);
 	}
@@ -86,6 +87,7 @@ public final class Overlay implements AutoCloseable {
 			case 105 -> textdraws.text(HudMessages.textdrawId(in), HudMessages.textdrawText(in));
 			case CLICK_TEXTDRAW -> {
 				Selection selection = HudMessages.selection(in);
+				editor.close();
 				if (selection.enabled()) {
 					textdraws.select(selection);
 					tick();
@@ -96,9 +98,26 @@ public final class Overlay implements AutoCloseable {
 			case 61 -> show(Messages.dialog(in));
 			case 41 -> stream(in);
 			case 111 -> wide = in.u8() != 0;
-			case 27, 116, 117 -> edit(id, in);
+			case 27 -> {
+				unselect();
+				editor.select();
+				tick();
+			}
+			case 28 -> {
+				editor.close();
+				tick();
+			}
+			case 116 -> {
+				editor.editAccessory(in.u32());
+				tick();
+			}
+			case 117 -> {
+				unselect();
+				editor.editObject(in.bit(), in.u16());
+				tick();
+			}
 			// Known messages with nothing to show; docs/protocol.md tells why for each.
-			case 16, 28, 33, 42, 48, 64, 92, 102, 104, 112, 125, 150 -> {
+			case 16, 33, 42, 48, 64, 92, 102, 104, 112, 125, 150 -> {
 			}
 			case 73 -> texts.show(HudMessages.gameText(in));
 			case 76 -> {
@@ -143,14 +162,14 @@ public final class Overlay implements AutoCloseable {
 		note("Сервер включил музыку: " + in.string8());
 	}
 
-	/** Objects cannot be moved with the mouse here, so the server is told at once that the player has given up. */
-	private void edit(int id, Bits in) {
-		note("Редактор объектов в моде не работает");
-		if (id == EDIT_OBJECT) {
-			boolean owned = in.bit();
-			int object = in.u16();
-			session.transmit(EDIT_OBJECT, new Bits().bit(owned).u16(object).u32(CANCELLED).raw(session.placement(object)));
+	private void unselect() {
+		if (textdraws.selecting()) {
+			cancel();
 		}
+	}
+
+	public Editor editor() {
+		return editor;
 	}
 
 	public Hud hud() {
@@ -171,6 +190,7 @@ public final class Overlay implements AutoCloseable {
 	public void prepare(CameraRenderState camera) {
 		hud.prepare(camera);
 		tags.prepare(camera);
+		editor.prepare(camera);
 	}
 
 	/** Without a status the indicators of the player are hidden. */
@@ -201,7 +221,8 @@ public final class Overlay implements AutoCloseable {
 	// ---------- screens ----------
 
 	private @Nullable Screen wanted() {
-		return dialog != null ? dialog : menu != null ? menu : session.selecting() ? classes : textdraws.selecting() ? select : null;
+		return dialog != null ? dialog : menu != null ? menu : session.selecting() ? classes : editor.screen() != null ? editor.screen()
+				: textdraws.selecting() ? select : null;
 	}
 
 	public boolean asking() {
@@ -220,7 +241,7 @@ public final class Overlay implements AutoCloseable {
 		Screen wanted = wanted();
 		Screen now = client.gui.screen();
 		boolean own = now == null || now instanceof SelectScreen || now instanceof DialogScreen || now instanceof MenuScreen
-				|| now instanceof LevelLoadingScreen && session.joined();
+				|| now instanceof WorldScreen || now instanceof LevelLoadingScreen && session.joined();
 		if (now != wanted && (own || wanted != null && wanted == dialog && (now instanceof ChatScreen || now instanceof ScoreScreen))) {
 			client.gui.setScreen(wanted);
 		} else if (now == null) {
@@ -285,6 +306,7 @@ public final class Overlay implements AutoCloseable {
 		texts.clear();
 		hud.clear();
 		tags.clear();
+		editor.forget();
 		wide = false;
 		menus.clear();
 		menu = null;

@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.world.combat.Stance;
 import run.samp.gta.anim.Puppet;
 import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
 import run.samp.net.raknet.Bits;
 
 /** Models of the game fastened to the parts of a Minecraft body: accessories and the weapon in the hand. */
@@ -52,7 +53,11 @@ public final class Costume {
 			new Bone(Puppet.BODY, 0.6f, 0, 0, "LBU"), new Bone(Puppet.BODY, -0.6f, 0, 0, "RBD"),
 			new Bone(Puppet.BODY, 0, 0, 0, "UFL"), new Bone(Puppet.HEAD, 0, -1, -2, "FDL")};
 
-	private record Item(SampObject.Custom placement, int bone, float[] offset, float[] turn, float[] scale) {
+	/** joint: directions of the bone when the item was drawn last; colours are only kept for the answer of the editor. */
+	public record Item(SampObject.Custom placement, int bone, float[] offset, float[] turn, float[] scale, int[] colours, Transform joint) {
+		Item(SampObject.Custom placement, int bone, float[] offset, float[] turn, float[] scale) {
+			this(placement, bone, offset, turn, scale, new int[2], new Transform());
+		}
 	}
 
 	private final GtaMap map;
@@ -81,8 +86,13 @@ public final class Costume {
 		float[] turn = in.vector();
 		float[] scale = in.vector();
 		if (model != null && bone >= 1 && bone <= BONES.length) {
-			items.put(slot, new Item(new SampObject.Custom(model, DISTANCE), bone, offset, turn, scale));
+			items.put(slot, new Item(new SampObject.Custom(model, DISTANCE), bone, offset, turn, scale, new int[] {in.u32(), in.u32()}, new Transform()));
 		}
+	}
+
+	/** What the server has fastened at a slot; the editor changes its numbers in place. */
+	public @Nullable Item accessory(int slot) {
+		return slot < 0 ? null : items.get(slot);
 	}
 
 	public void arm(int id) {
@@ -196,23 +206,29 @@ public final class Costume {
 			Matrix4f m = new Matrix4f().rotateY((float) Math.toRadians(180 - body.getPreciseBodyRotation(partial))).scale(body.getScale())
 					.scale(-MODEL_SCALE, -MODEL_SCALE, MODEL_SCALE).translate(0, -1.501f, 0)
 					.translate(parts[p] * PIXEL, parts[p + 1] * PIXEL, parts[p + 2] * PIXEL).rotateZYX(parts[p + 5], parts[p + 4], parts[p + 3])
-					.translate(bone.x * PIXEL, bone.y * PIXEL, bone.z * PIXEL).mul(axes(bone.axes)).scale((bone.part == Puppet.HEAD ? HEAD_SCALE : BODY_SCALE) / MODEL_SCALE)
-					.translate(item.offset[0], item.offset[1], item.offset[2]).rotateX((float) Math.toRadians(item.turn[0]))
+					.translate(bone.x * PIXEL, bone.y * PIXEL, bone.z * PIXEL).mul(axes(bone.axes)).scale((bone.part == Puppet.HEAD ? HEAD_SCALE : BODY_SCALE) / MODEL_SCALE);
+			turn(m, item.joint);
+			m.translate(item.offset[0], item.offset[1], item.offset[2]).rotateX((float) Math.toRadians(item.turn[0]))
 					.rotateY((float) Math.toRadians(item.turn[1])).rotateZ((float) Math.toRadians(item.turn[2]))
 					.scale(item.scale[0], item.scale[1], item.scale[2]);
-			float[] t = item.placement.transform.m;
-			t[0] = m.m00();
-			t[1] = -m.m02();
-			t[2] = m.m01();
-			t[3] = m.m10();
-			t[4] = -m.m12();
-			t[5] = m.m11();
-			t[6] = m.m20();
-			t[7] = -m.m22();
-			t[8] = m.m21();
+			turn(m, item.placement.transform);
 			item.placement.transform.position((float) (at.x + m.m30()), (float) -(at.z + m.m32()), (float) (at.y + m.m31()));
 			visible.add(item.placement);
 		}
+	}
+
+	/** Takes the directions of a matrix from the axes of Minecraft to those of the game. */
+	private static void turn(Matrix4f m, Transform out) {
+		float[] t = out.m;
+		t[0] = m.m00();
+		t[1] = -m.m02();
+		t[2] = m.m01();
+		t[3] = m.m10();
+		t[4] = -m.m12();
+		t[5] = m.m11();
+		t[6] = m.m20();
+		t[7] = -m.m22();
+		t[8] = m.m21();
 	}
 
 	/** Axes of the model: x to the left, y down, z back. */

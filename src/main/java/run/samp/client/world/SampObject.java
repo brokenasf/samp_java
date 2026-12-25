@@ -93,6 +93,23 @@ public final class SampObject {
 		duration = Math.max(1, (long) (length / Math.max(speed, 1e-4) * 1e9));
 	}
 
+	/** Moves along an axis of the object itself; angles are kept. */
+	void shift(int axis, float metres) {
+		float[] m = placement.transform.m;
+		position(new float[] {position[0] + m[axis * 3] * metres, position[1] + m[axis * 3 + 1] * metres, position[2] + m[axis * 3 + 2] * metres});
+	}
+
+	void turn(int axis, float degrees) {
+		float[] turned = angles.clone();
+		turned[axis] = normal(turned[axis] + degrees);
+		angles(turned);
+	}
+
+	/** An angle between -180 and 180 degrees. */
+	public static float normal(float angle) {
+		return angle > 180 ? angle - 360 : angle < -180 ? angle + 360 : angle;
+	}
+
 	void stop() {
 		toPosition = null;
 	}

@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.Samp;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.ui.Signs;
+import run.samp.gta.map.Collision;
 import run.samp.gta.map.GtaMap.Placement;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
@@ -25,6 +26,14 @@ public final class Objects {
 	/** Dictionary name of the textures painted here; no file is called so. */
 	private static final String SIGN = "#text";
 
+	/** Reach of the cursor that chooses an object, and the size of one without collision. */
+	private static final double PICK = 150;
+	private static final double SPOT = 1;
+	/** The invisible object, which cannot be chosen. */
+	private static final int NOTHING = 19300;
+
+	/** Number of the object in the hands of the editor, or -1: the server cannot move it. */
+	public int held = -1;
 	private final GtaMap map;
 	private final Physics physics;
 	private final Map<Integer, SampObject> objects = new HashMap<>();
@@ -68,6 +77,40 @@ public final class Objects {
 		return seen;
 	}
 
+	/** Number of the object that the editor chooses, or 65535: of those on the line the one whose own point is nearest, as in the original. */
+	public int pick(Vec3 eye, Vec3 look) {
+		int seen = 0xFFFF;
+		double best = PICK;
+		for (Map.Entry<Integer, SampObject> entry : objects.entrySet()) {
+			Placement placement = entry.getValue().placement;
+			Vec3 way = new Vec3(placement.transform.x, placement.transform.z, -placement.transform.y).subtract(eye);
+			if (way.length() >= best || placement.model.id() == NOTHING) {
+				continue;
+			}
+			Collision collision = map.collision(placement.model);
+			double along = way.dot(look);
+			boolean hit = collision == null || collision.triangles.length == 0 ? along > 0 && way.distanceTo(look.scale(along)) < SPOT
+					: physics.distance(placement, eye, look, PICK) < PICK;
+			if (hit) {
+				best = way.length();
+				seen = entry.getKey();
+			}
+		}
+		return seen;
+	}
+
+	public void shift(int id, int axis, float metres) {
+		SampObject object = objects.get(id);
+		object.shift(axis, metres);
+		physics.changed(object.placement);
+	}
+
+	public void turn(int id, int axis, float degrees) {
+		SampObject object = objects.get(id);
+		object.turn(axis, degrees);
+		physics.changed(object.placement);
+	}
+
 	/** Position and angles of an object as the protocol writes them; zeros without the object. */
 	public byte[] placement(int id) {
 		SampObject object = objects.get(id);
@@ -100,8 +143,9 @@ public final class Objects {
 			case 47 -> destroy(objects.remove(in.u16()));
 			case 43 -> remove(in.u32(), in.vector(), in.real());
 			case 45, 46, 75, 84, 99, 122, 169 -> {
-				SampObject object = objects.get(in.u16());
-				if (object != null) {
+				int number = in.u16();
+				SampObject object = objects.get(number);
+				if (object != null && (id != 99 || number != held)) {
 					change(object, id, in);
 				}
 			}

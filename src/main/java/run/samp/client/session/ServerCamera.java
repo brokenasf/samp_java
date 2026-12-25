@@ -20,7 +20,7 @@ public final class ServerCamera {
 		}
 
 		/** From behind the point, with the given angles. */
-		static View behind(Vec3 point, float yaw, float pitch, double distance) {
+		public static View behind(Vec3 point, float yaw, float pitch, double distance) {
 			return new View(point.subtract(Vec3.directionFromRotation(pitch, yaw).scale(distance)), yaw, pitch);
 		}
 	}

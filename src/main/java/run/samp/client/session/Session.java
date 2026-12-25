@@ -36,6 +36,7 @@ import run.samp.client.render.MapRenderer;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.hud.Hud;
+import run.samp.client.ui.edit.Editor;
 import run.samp.client.ui.hud.MapScreen;
 import run.samp.client.world.Objects;
 import run.samp.client.world.People;
@@ -268,6 +269,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return null;
 		}
 		Vec3 eye = player.getEyePosition(partial);
+		ServerCamera.View edit = overlay == null ? null : overlay.editor().view(eye);
+		if (edit != null) {
+			return outside(edit, eye);
+		}
 		ServerCamera.View view = camera.view(eye, player.getYRot(), player.getXRot());
 		if (view != null) {
 			return view;
@@ -320,6 +325,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	/** Highest floor below a point given in Minecraft axes. */
 	public double floor(double x, double z, double from) {
 		return physics.floor(x, z, from);
+	}
+
+	/** Test hook. */
+	public Editor editor() {
+		return overlay.editor();
 	}
 
 	public int visibleObjects() {
@@ -672,9 +682,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		link.rpc(128, new Bits().u32(selected));
 	}
 
-	/** Place and angles of an object of the server, 24 bytes for its editor. */
+	/** Place and angles of an object of the server, 24 bytes. */
 	public byte[] placement(int object) {
 		return objects.placement(object);
+	}
+
+	public Objects objects() {
+		return objects;
 	}
 
 	public void requestSpawn() {

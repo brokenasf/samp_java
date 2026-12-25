@@ -129,37 +129,41 @@ public final class Costume {
 		return new Vector3f((aimed ? 0.1f : 0.2f) - 0.12f * swing, -0.22f + 0.05f * swing, -(aimed ? 0.38f : 0.42f) + 0.05f * kick - 0.2f * swing);
 	}
 
-	/** Shows the weapon in front of the eyes; cold weapons stand upright and fall forward in a blow. */
-	public void hold(Collection<SampObject.Custom> visible, Vec3 eye, float yaw, float pitch, boolean aimed, float kick, float swing, boolean cold) {
-		Vector3f grip = grip(aimed, kick, swing);
-		show(visible, WEAPON_SLOT, grip, eye, yaw, pitch, swing, cold);
-		show(visible, SECOND_SLOT, grip.mul(-1, 1, 1), eye, yaw, pitch, swing, cold);
+	/**
+	 * Shows the weapon in front of the eyes; cold weapons stand upright and fall forward in a blow.
+	 *
+	 * @param view from the axes before the eyes (to the right, up and back) to those of the world, without the place of the eyes
+	 */
+	public void hold(Collection<SampObject.Custom> visible, Vec3 eye, Matrix4f view, Vector3f grip, float swing, boolean cold) {
+		show(visible, WEAPON_SLOT, grip, eye, view, swing, cold);
+		show(visible, SECOND_SLOT, new Vector3f(-grip.x, grip.y, grip.z), eye, view, swing, cold);
 	}
 
-	private void show(Collection<SampObject.Custom> visible, int slot, Vector3f grip, Vec3 eye, float yaw, float pitch, float swing, boolean cold) {
+	private void show(Collection<SampObject.Custom> visible, int slot, Vector3f grip, Vec3 eye, Matrix4f view, float swing, boolean cold) {
 		Item item = items.get(slot);
 		if (item == null) {
 			return;
 		}
-		Vec3 front = Vec3.directionFromRotation(pitch, yaw);
-		Vec3 up = Vec3.directionFromRotation(pitch - 90, yaw);
-		Vec3 left = up.cross(front);
-		Vec3 at = eye.add(left.scale(-grip.x)).add(up.scale(grip.y)).add(front.scale(-grip.z));
-		if (cold) {
-			double lean = Math.toRadians(20 + 70 * swing);
-			Vec3 along = up.scale(Math.cos(lean)).add(front.scale(Math.sin(lean)));
-			front = front.scale(Math.cos(lean)).subtract(up.scale(Math.sin(lean)));
-			up = along;
-		}
+		float lean = cold ? (float) Math.toRadians(20 + 70 * swing) : 0;
+		float cos = (float) Math.cos(lean);
+		float sin = (float) Math.sin(lean);
+		Vector3f[] columns = {new Vector3f(0, -sin, -cos), new Vector3f(-1, 0, 0), new Vector3f(0, cos, -sin)};
 		float[] t = item.placement.transform.m;
-		Vec3[] columns = {front, left, up};
 		for (int i = 0; i < 3; i++) {
-			t[i * 3] = (float) columns[i].x;
-			t[i * 3 + 1] = (float) -columns[i].z;
-			t[i * 3 + 2] = (float) columns[i].y;
+			Vector3f column = view.transformDirection(columns[i]);
+			t[i * 3] = column.x;
+			t[i * 3 + 1] = -column.z;
+			t[i * 3 + 2] = column.y;
 		}
-		item.placement.transform.position((float) at.x, (float) -at.z, (float) at.y);
+		Vector3f at = view.transformPosition(new Vector3f(grip));
+		item.placement.transform.position((float) (eye.x + at.x), (float) -(eye.z + at.z), (float) (eye.y + at.y));
 		visible.add(item.placement);
+	}
+
+	/** Where the weapon in the right hand has been put, in Minecraft axes, or null. */
+	public @Nullable Vec3 held() {
+		Item item = items.get(WEAPON_SLOT);
+		return item == null ? null : new Vec3(item.placement.transform.x, item.placement.transform.z, -item.placement.transform.y);
 	}
 
 	public int weapon() {

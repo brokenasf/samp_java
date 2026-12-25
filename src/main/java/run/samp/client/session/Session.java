@@ -235,7 +235,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		pickups.collect(visible);
 		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
 		if (camera.isFirstPerson && view(1) == null) {
-			combat.collect(visible, partial);
+			combat.collect(visible, camera);
 		}
 		overlay.prepare(camera);
 		renderer.prepare(camera, visible, overlay.hud().markers(), area, hour);

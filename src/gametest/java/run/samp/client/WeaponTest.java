@@ -13,6 +13,8 @@ import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Vector3f;
+
 import run.samp.client.ui.ClassScreen;
 import run.samp.net.FakeServer;
 import run.samp.net.raknet.Bits;
@@ -84,6 +86,7 @@ public final class WeaponTest implements FabricClientGameTest {
 		fires(context, server);
 		vehicles(context, server);
 		hands(context, server);
+		steady(context, server);
 		wounds(context, server);
 
 		context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.network.chat.Component.literal("done")));
@@ -386,6 +389,31 @@ public final class WeaponTest implements FabricClientGameTest {
 			context.waitTicks(4);
 			context.takeScreenshot("weapon-hands-" + weapon);
 		}
+	}
+
+	/** The weapon stays in the hand while the player walks, runs and turns. */
+	private static void steady(ClientGameTestContext context, FakeServer server) {
+		server.push(21, new Bits());
+		give(context, server, M4, 50);
+		face(context, server, X, Y + 8, Z);
+		context.waitFor(client -> Samp.session().settled(), 400);
+		context.waitTicks(4);
+		context.getInput().holdKey(options -> options.keyUp);
+		for (int step = 0; step < 3; step++) {
+			int turn = step == 2 ? 9 : 0;
+			if (step == 1) {
+				context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+			}
+			for (int i = 0; i < 20; i++) {
+				context.runOnClient(client -> client.player.setYRot(client.player.getYRot() + turn));
+				context.waitTick();
+				Vector3f gap = context.computeOnClient(client -> Samp.session().combat().gap());
+				check(gap != null && gap.length() < 0.001f, "the weapon leaves the hand by " + gap + " in step " + step);
+			}
+			context.takeScreenshot("weapon-steady-" + step);
+		}
+		context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		context.getInput().releaseKey(options -> options.keyUp);
 	}
 
 	/** The other player shoots: the wound is reported, taken from the armour first, and the death names the killer. */

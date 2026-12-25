@@ -34,12 +34,14 @@ public final class Hands {
 	/**
 	 * Draws both arms, or only the right one when the left has nothing to hold.
 	 *
+	 * @param sway shaking that the arms share with the weapon
 	 * @param weapon where the weapon is held, or null for the fists
 	 * @param support how far along the barrel the left hand is, or zero when it is free
 	 * @param twin the left hand holds a weapon of its own
 	 * @param blow from 0 to 1 and back while a fist strikes
+	 * @return where the right hand has come out, as the world would show it
 	 */
-	static void submit(SubmitNodeCollector collector, AvatarRenderState state, @Nullable Vector3f weapon, float support, boolean twin, float blow, boolean left) {
+	static Vector3f submit(SubmitNodeCollector collector, AvatarRenderState state, Matrix4f sway, @Nullable Vector3f weapon, float support, boolean twin, float blow, boolean left) {
 		Minecraft client = Minecraft.getInstance();
 		PoseStack pose = new PoseStack();
 		pose.mulPose(new Matrix4f().rotation(client.gameRenderer.mainCamera().rotation()));
@@ -47,25 +49,32 @@ public final class Hands {
 		Identifier skin = state.skin.body().texturePath();
 		Vector3f right = weapon != null ? new Vector3f(weapon) : new Vector3f(RIGHT_FIST).lerp(BLOW, left ? 0 : blow);
 		pose.pushPose();
-		place(pose, RIGHT_SHOULDER, right, RIGHT_END);
+		place(pose, sway, RIGHT_SHOULDER, right, RIGHT_END);
+		Vector3f drawn = pose.last().pose().transformPosition(new Vector3f(RIGHT_END));
 		renderer.submitRightHand(pose, collector, state.lightCoords, skin, state.showRightSleeve);
 		pose.popPose();
 		if (weapon == null || twin || support > 0) {
 			Vector3f other = weapon == null ? new Vector3f(LEFT_FIST).lerp(BLOW, left ? blow : 0) 
 					: twin ? new Vector3f(-weapon.x, weapon.y, weapon.z) : new Vector3f(weapon).add(-0.03f, 0, -support);
 			pose.pushPose();
-			place(pose, LEFT_SHOULDER, other, LEFT_END);
+			place(pose, sway, LEFT_SHOULDER, other, LEFT_END);
 			renderer.submitLeftHand(pose, collector, state.lightCoords, skin, state.showLeftSleeve);
 			pose.popPose();
 		}
+		new Matrix4f().rotation(client.gameRenderer.mainCamera().rotation()).invert().transformPosition(drawn);
+		return drawn.div(wide(), wide(), 1);
+	}
+
+	/** Things before the eyes are drawn with another field of view than the world. */
+	private static float wide() {
+		double world = Math.toRadians(Minecraft.getInstance().gameRenderer.mainCamera().getFov());
+		return (float) (Math.tan(FIELD / 2) / Math.tan(world / 2));
 	}
 
 	/** Lays the arm from the shoulder to the hand. */
-	private static void place(PoseStack pose, Vector3f shoulder, Vector3f hand, Vector3f end) {
-		double world = Math.toRadians(Minecraft.getInstance().gameRenderer.mainCamera().getFov());
-		float wide = (float) (Math.tan(FIELD / 2) / Math.tan(world / 2));
-		Vector3f to = new Vector3f(hand.x * wide, hand.y * wide, hand.z);
-		Vector3f way = new Vector3f(to).sub(shoulder).normalize();
+	private static void place(PoseStack pose, Matrix4f sway, Vector3f shoulder, Vector3f hand, Vector3f end) {
+		Vector3f to = sway.transformPosition(new Vector3f(hand)).mul(wide(), wide(), 1);
+		Vector3f way = new Vector3f(to).sub(sway.transformPosition(new Vector3f(shoulder))).normalize();
 		pose.mulPose(new Matrix4f().translate(to).rotate(new Quaternionf().rotationTo(new Vector3f(0, 1, 0), way)).scale(SCALE)
 				.translate(-end.x, -end.y, -end.z));
 	}

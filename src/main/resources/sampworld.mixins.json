@@ -9,6 +9,7 @@
     "EntityMixin",
     "EnvironmentMixin",
     "FirstPersonHandsMixin",
+    "GameRendererInvoker",
     "GameRendererMixin",
     "HumanoidMobRendererMixin",
     "JoinMultiplayerScreenMixin",

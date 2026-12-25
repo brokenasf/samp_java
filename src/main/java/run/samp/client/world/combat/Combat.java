@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -15,14 +17,17 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.mixin.GameRendererInvoker;
 import run.samp.client.world.Costume;
 import run.samp.client.world.Objects;
 import run.samp.client.world.People;
@@ -109,6 +114,7 @@ public final class Combat {
 	private static final double AIM_WALK = 1.85;
 	private static final double RUN = 5.7;
 	private static final int WHEEL_REST = 4;
+	private static final float SHARED_SWAY = 0.2f;
 	/** The throwing clip lasts this long, and nothing else can be thrown meanwhile. */
 	private static final int THROW_TIME = 1000;
 	/** How far and how wide a homing rocket looks for a vehicle. */
@@ -153,8 +159,15 @@ public final class Combat {
 	private long calmed;
 	private float zoom = 1;
 	/** The weapon of the last tick; a change breaks the shot. */
-	private int held;
+	private int last;
+	/** What the arms and the weapon of this frame have in common; null while they are not seen. */
+	private @Nullable Held held;
+	private @Nullable Vector3f gap;
 	private Death death = new Death(UNKNOWN, Arsenal.NOBODY);
+
+	/** Shaken is what the world is seen through, sway the part of the shaking that is left to the arms. */
+	private record Held(Vector3f grip, float swing, Matrix4f sway, Matrix4f shaken, Vec3 eye) {
+	}
 
 	/** Fight of one player; times are in milliseconds. */
 	private static final class Fighter {
@@ -472,8 +485,8 @@ public final class Combat {
 
 	private void shoot(LocalPlayer player, long now) {
 		int weapon = arsenal.weapon();
-		if (weapon != held) {
-			held = weapon;
+		if (weapon != last) {
+			last = weapon;
 			self.next = 0;
 			self.chainAt = 0;
 			self.pending = false;
@@ -1092,25 +1105,42 @@ public final class Combat {
 	}
 
 	/** The own weapon in front of the eyes. */
-	public void collect(Collection<SampObject.Custom> visible, float partial) {
-		LocalPlayer player = client.player;
-		if (active && traffic.ridden() == null && !scoped()) {
-			people.own.costume.hold(visible, player.getEyePosition(partial), player.getViewYRot(partial), player.getViewXRot(partial), aiming, kick(),
-					arsenal.weapon() <= 1 ? 0 : stance(people.own).swing(), arsenal.weapon() < Guns.GRENADE);
-		}
-	}
-
-	/** The own arms in the view from the eyes. */
-	public void hands(SubmitNodeCollector collector, AvatarRenderState state) {
+	public void collect(Collection<SampObject.Custom> visible, CameraRenderState camera) {
+		held = null;
 		if (!active || traffic.ridden() != null || scoped()) {
 			return;
 		}
-		Stance stance = stance(people.own);
+		float swing = stance(people.own).swing();
+		// The world is drawn through a shaken projection and the arms are not: the weapon has to be freed from the shaking first.
+		PoseStack pose = new PoseStack();
+		GameRendererInvoker game = (GameRendererInvoker) client.gameRenderer;
+		game.sampworld$bobHurt(camera, pose);
+		if (client.options.bobView().get()) {
+			game.sampworld$bobView(camera, pose);
+		}
+		Matrix4f shaken = new Matrix4f(pose.last().pose()).mul(camera.viewRotationMatrix);
+		Matrix4f sway = new Matrix4f().lerp(pose.last().pose(), SHARED_SWAY).normalize3x3();
+		held = new Held(Costume.grip(aiming, kick(), arsenal.weapon() <= 1 ? 0 : swing), swing, sway, shaken, camera.pos);
+		people.own.costume.hold(visible, camera.pos, shaken.invert(new Matrix4f()).mul(sway), held.grip, arsenal.weapon() <= 1 ? 0 : swing,
+				arsenal.weapon() < Guns.GRENADE);
+	}
+
+	/** The own arms in the view from the eyes, in the pose of the weapon of this frame. */
+	public void hands(SubmitNodeCollector collector, AvatarRenderState state) {
+		if (held == null) {
+			return;
+		}
 		int weapon = arsenal.weapon();
 		boolean bare = weapon <= 1;
-		float swing = stance.swing();
-		Vector3f grip = Costume.grip(aiming, kick(), bare ? 0 : swing);
-		Hands.submit(collector, state, bare ? null : grip, bare ? 0 : arsenal.gun().support(), twin(weapon, self), bare ? swing : 0, self.step % 2 == 0);
+		Vector3f hand = Hands.submit(collector, state, held.sway, bare ? null : held.grip, bare ? 0 : arsenal.gun().support(), twin(weapon, self),
+				bare ? held.swing : 0, self.step % 2 == 0);
+		Vec3 gun = bare ? null : people.own.costume.held();
+		gap = gun == null ? null : held.shaken.transformPosition(gun.subtract(held.eye).toVector3f()).sub(hand);
+	}
+
+	/** Test hook: from the hand to the weapon as they were drawn last, or null without a weapon. */
+	public @Nullable Vector3f gap() {
+		return gap;
 	}
 
 	private float kick() {

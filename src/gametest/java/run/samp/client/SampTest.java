@@ -133,6 +133,12 @@ public final class SampTest implements FabricClientGameTest {
 		context.getInput().holdKeyFor(options -> options.keyUp, 40);
 		context.waitTicks(5);
 		context.takeScreenshot("driving");
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK));
+		say(context, "/st 0");
+		context.waitTicks(60);
+		context.takeScreenshot("headlights");
+		say(context, "/st");
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 		float[] driven = server.vehiclePosition;
 		Samp.LOG.info("drove vehicle {} to {}", server.vehicle, driven);
 		check(server.vehicle == 20 && driven != null && Math.hypot(driven[0] - 2489, driven[1] + 1684) > 5, "vehicle did not move");
@@ -275,25 +281,28 @@ public final class SampTest implements FabricClientGameTest {
 		for (int hour : new int[] {12, 0}) {
 			say(context, "/st " + hour);
 			context.waitTicks(80);
-			for (String quality : new String[] {"off", "low", "high", "off", "low", "high"}) {
-				say(context, "/effects " + quality);
-				context.waitTicks(20);
-				context.runOnClient(client -> frames.clear());
-				context.waitTicks(60);
-				String cost = context.computeOnClient(client -> {
-					List<Long> spans = new java.util.ArrayList<>();
-					for (int i = 1; i < frames.size(); i++) {
-						spans.add(frames.get(i) - frames.get(i - 1));
+			// Short turns one after another, so that other work of the machine touches all three alike.
+			java.util.Map<String, List<Long>> spans = new java.util.TreeMap<>();
+			for (int round = 0; round < 8; round++) {
+				for (String quality : new String[] {"off", "low", "high"}) {
+					say(context, "/effects " + quality);
+					context.runOnClient(client -> frames.clear());
+					context.waitTicks(16);
+					context.runOnClient(client -> {
+						for (int i = 1; i < frames.size(); i++) {
+							spans.computeIfAbsent(quality, key -> new java.util.ArrayList<>()).add(frames.get(i) - frames.get(i - 1));
+						}
+					});
+					if (hour == 12 && round == 0) {
+						context.takeScreenshot("effects-" + quality);
 					}
-					java.util.Collections.sort(spans);
-					return spans.size() + " frames, middle " + spans.get(spans.size() / 2) / 1000 + " us, mean "
-							+ (frames.getLast() - frames.getFirst()) / 1000 / spans.size() + " us, " + client.getWindow().getWidth();
-				});
-				Samp.LOG.info("effects {} at {}: {}", quality, hour, cost);
-				if (hour == 12) {
-					context.takeScreenshot("effects-" + quality);
 				}
 			}
+			spans.forEach((quality, all) -> {
+				java.util.Collections.sort(all);
+				Samp.LOG.info("effects {} at {}: {} frames, lower quarter {} us, middle {} us", quality, hour, all.size(),
+						all.get(all.size() / 4) / 1000, all.get(all.size() / 2) / 1000);
+			});
 		}
 		check(run.samp.client.render.Atmosphere.on(), "/effects did not switch them on");
 		say(context, "/sw");

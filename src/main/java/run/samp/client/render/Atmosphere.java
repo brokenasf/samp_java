@@ -275,7 +275,7 @@ public final class Atmosphere implements AutoCloseable {
 		for (float[] light : lights) {
 			Vector3f place = place(t, light[0], light[1], light[2]);
 			if (place.lengthSquared() < GLOW_DISTANCE * GLOW_DISTANCE) {
-				lamps.add(new Lamp(place, Math.clamp(light[7], 8, 24), new Vector3f(light[3], light[4], light[5]), light[6], null));
+				lamps.add(new Lamp(place, Math.clamp(light[7] * 1.6f, 14, 34), new Vector3f(light[3], light[4], light[5]), light[6], null));
 			}
 		}
 	}

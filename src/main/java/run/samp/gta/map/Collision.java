@@ -11,10 +11,13 @@ public final class Collision {
 	private static final int[] BOX = {0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3};
 
 	public final float[] triangles;
+	/** Number in data/surfinfo.dat for every triangle. */
+	public final byte[] surfaces;
 	public final float radius;
 
-	private Collision(float[] triangles) {
-		this.triangles = triangles;
+	private Collision(Builder shape) {
+		triangles = shape.values;
+		surfaces = shape.surfaces;
 		float far = 0;
 		for (int i = 0; i < triangles.length; i += 3) {
 			far = Math.max(far, triangles[i] * triangles[i] + triangles[i + 1] * triangles[i + 1] + triangles[i + 2] * triangles[i + 2]);
@@ -42,7 +45,7 @@ public final class Collision {
 		}
 	}
 
-	private static float[] first(ByteBuffer in) {
+	private static Builder first(ByteBuffer in) {
 		int at = 72;
 		int spheres = in.getInt(at);
 		int sphere = at + 4;
@@ -63,13 +66,14 @@ public final class Collision {
 			out.box(in, box + i * 28);
 		}
 		for (int i = 0; i < faces * 3; i++) {
+			out.surface(in.get(face + i / 3 * 16 + 12));
 			int v = vertex + in.getInt(face + i / 3 * 16 + i % 3 * 4) * 12;
 			out.point(in.getFloat(v), in.getFloat(v + 4), in.getFloat(v + 8));
 		}
-		return out.values;
+		return out;
 	}
 
-	private static float[] later(ByteBuffer in) {
+	private static Builder later(ByteBuffer in) {
 		int spheres = Short.toUnsignedInt(in.getShort(72));
 		int boxes = Short.toUnsignedInt(in.getShort(74));
 		int faces = Short.toUnsignedInt(in.getShort(76));
@@ -85,18 +89,26 @@ public final class Collision {
 			out.box(in, box + i * 28);
 		}
 		for (int i = 0; i < faces * 3; i++) {
+			out.surface(in.get(face + i / 3 * 8 + 6));
 			int v = vertex + Short.toUnsignedInt(in.getShort(face + i / 3 * 8 + i % 3 * 2)) * 6;
 			out.point(in.getShort(v) / 128f, in.getShort(v + 2) / 128f, in.getShort(v + 4) / 128f);
 		}
-		return out.values;
+		return out;
 	}
 
 	private static final class Builder {
 		final float[] values;
+		final byte[] surfaces;
 		private int next;
 
 		Builder(int spheres, int boxes, int faces) {
 			values = new float[(spheres + boxes) * BOX.length * 3 + faces * 9];
+			surfaces = new byte[values.length / 9];
+		}
+
+		/** Of the triangle whose point comes next. */
+		void surface(byte number) {
+			surfaces[next / 9] = number;
 		}
 
 		void point(float x, float y, float z) {

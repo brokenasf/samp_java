@@ -128,6 +128,8 @@ void main() {
                 shine += tone.rgb * fall * pow(max(dot(back, to), 0.0), 24.0);
             }
         }
+        // Many lamps together do not burn the ground out.
+        added /= 1.0 + 0.9 * max(added.r, max(added.g, added.b));
         color += (base * 6.0 + 0.03) * added * Air.z + shine * wet * (0.3 + 0.9 * puddle) * Air.z;
     }
 

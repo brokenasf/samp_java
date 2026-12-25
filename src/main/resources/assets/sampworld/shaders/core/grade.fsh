@@ -29,7 +29,7 @@ vec3 lamplight(vec3 at) {
         }
         sum += tone.rgb * fall;
     }
-    return sum * Air.z;
+    return sum * Air.z / (1.0 + 0.9 * max(sum.r, max(sum.g, sum.b)));
 }
 
 void main() {

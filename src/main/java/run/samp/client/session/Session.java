@@ -45,6 +45,7 @@ import run.samp.client.ui.Words;
 import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.edit.Editor;
 import run.samp.client.ui.hud.MapScreen;
+import run.samp.client.world.Ambience;
 import run.samp.client.world.Cover;
 import run.samp.client.world.Doors;
 import run.samp.client.world.Objects;
@@ -129,6 +130,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final List<SampObject.Custom> visible = new ArrayList<>();
 	private @Nullable MapRenderer renderer;
 	private final Cover cover;
+	private final Ambience ambience;
 	private @Nullable Link link;
 	private @Nullable Reports reports;
 	/** The server has let the player in at least once. */
@@ -180,6 +182,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		pickups = new Pickups(map);
 		skins = new Skins(map.root);
 		cover = new Cover(physics);
+		ambience = new Ambience(cover, sky);
 		traffic = new Traffic(map, physics);
 		boarding = new Boarding(traffic);
 		objects = new Objects(map, physics);
@@ -504,6 +507,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			player.setYRot(course);
 		}
 		traffic.tick();
+		ambience.tick();
 		if (controllable) {
 			traffic.drive(Reports.axis(client.options.keyUp, client.options.keyDown), Reports.axis(client.options.keyRight, client.options.keyLeft),
 					client.options.keyJump.isDown(),

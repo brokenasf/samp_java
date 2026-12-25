@@ -67,6 +67,7 @@ public final class GtaMap {
 	public final List<float[]> water = new ArrayList<>();
 
 	private final Archive archive = new Archive();
+	private final List<Ground> grounds = new ArrayList<>();
 	private final Map<String, String> parents = new HashMap<>();
 	private final Map<String, Collision> collisions = new HashMap<>();
 	private final Map<String, Map<String, ByteBuffer>> dictionaries = new ConcurrentHashMap<>();
@@ -77,6 +78,9 @@ public final class GtaMap {
 	public GtaMap(Path root) throws IOException {
 		this.root = root;
 		garage = new Garage(root);
+		for (String line : lines(root.resolve("data/surfinfo.dat"))) {
+			grounds.add(ground(line.split("\\s+")[0]));
+		}
 		for (String name : new String[] {"models/gta3.img", "models/gta_int.img", "SAMP/SAMP.img", "SAMP/custom.img", "SAMP/SAMPCOL.img"}) {
 			archive.add(root.resolve(name));
 		}
@@ -142,6 +146,24 @@ public final class GtaMap {
 			}
 		}
 		return result;
+	}
+
+	/** Soft ground that wheels throw up. */
+	public enum Ground {
+		SAND, GRASS, DIRT, GRAVEL
+	}
+
+	/** What a surface of data/surfinfo.dat is made of, or null when it is hard. */
+	public Ground ground(int surface) {
+		return surface >= 0 && surface < grounds.size() ? grounds.get(surface) : null;
+	}
+
+	private static Ground ground(String name) {
+		return name.contains("sand") || name.contains("beach") || name.contains("desert") ? Ground.SAND
+				: name.contains("grass") || name.contains("meadow") || name.contains("forest") || name.contains("forrest")
+						|| name.contains("woodland") || name.contains("bushy") || name.contains("cornfield") ? Ground.GRASS
+				: name.contains("dirt") || name.contains("mud") || name.contains("wasteground") || name.contains("flowerbed") ? Ground.DIRT
+				: name.contains("gravel") || name.contains("rubble") || name.contains("railtrack") ? Ground.GRAVEL : null;
 	}
 
 	private void define(Path file) throws IOException {

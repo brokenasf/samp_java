@@ -38,7 +38,9 @@ public final class Physics {
 
 	/** Triangles around the current move, nine numbers each. */
 	private double[] near = new double[9 * 256];
+	private byte[] grounds = new byte[256];
 	private int count;
+	private int struck = -1;
 
 	public Physics(GtaMap map) {
 		this.map = map;
@@ -155,7 +157,9 @@ public final class Physics {
 			}
 			if (near.length < (count + 1) * 9) {
 				near = java.util.Arrays.copyOf(near, near.length * 2);
+				grounds = java.util.Arrays.copyOf(grounds, grounds.length * 2);
 			}
+			grounds[count] = collision.surfaces[i / 9];
 			for (int c = 0; c < 9; c++) {
 				near[count * 9 + c] = v[i + c];
 			}
@@ -167,6 +171,11 @@ public final class Physics {
 	public double floor(double x, double z, double from, double to) {
 		gather(x - 0.01, to, z - 0.01, x + 0.01, from, z + 0.01);
 		return hit(x, z, from, to, true);
+	}
+
+	/** Number in data/surfinfo.dat of the floor that was found last. */
+	int surface() {
+		return struck;
 	}
 
 	/** Highest floor below the given height; NaN when there is none. */
@@ -203,6 +212,7 @@ public final class Physics {
 			double y = near[o + 1] + s * ey + t * fy;
 			if (y <= high && y >= low && (Double.isNaN(best) || (highest ? y > best : y < best))) {
 				best = y;
+				struck = grounds[i] & 255;
 			}
 		}
 		return best;

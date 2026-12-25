@@ -132,8 +132,8 @@ public final class Atmosphere implements AutoCloseable {
 		return builder.build();
 	}
 
-	/** beam: where a headlight points, null for lamps that shine all around. glow: size of the flare. power: share of the light that reaches the ground. */
-	private record Lamp(Vector3f place, float reach, Vector3f colour, float glow, float power, @Nullable Vector3f beam) {
+	/** beam: where a headlight points, null for lamps that shine all around. glow: size of the flare. power and flare: how bright the ground and the lamp itself are. */
+	private record Lamp(Vector3f place, float reach, Vector3f colour, float glow, float power, float flare, @Nullable Vector3f beam) {
 	}
 
 	private final MapRenderer renderer;
@@ -302,18 +302,18 @@ public final class Atmosphere implements AutoCloseable {
 
 	/** Lamps of an object of the map; each has a place, a colour, the size of its glow and its reach. */
 	void shine(List<float[]> lights, Transform t) {
-		boolean dark = weather.lamps() >= 0.01f || indoors;
+		float burning = indoors ? 0.35f : weather.lamps();
 		for (float[] light : lights) {
 			if (light[8] > 0) {
 				signal(light, t);
 				continue;
 			}
-			if (!dark) {
+			if (burning < 0.01f) {
 				continue;
 			}
 			Vector3f place = place(t, light[0], light[1], light[2]);
 			if (place.lengthSquared() < GLOW_DISTANCE * GLOW_DISTANCE) {
-				lamps.add(new Lamp(place, Math.clamp(light[7] * 1.6f, 14, 34), new Vector3f(light[3], light[4], light[5]), light[6], 1, null));
+				lamps.add(new Lamp(place, Math.clamp(light[7] * 1.6f, 14, 34), new Vector3f(light[3], light[4], light[5]), light[6], burning, burning, null));
 			}
 		}
 	}
@@ -339,7 +339,7 @@ public final class Atmosphere implements AutoCloseable {
 		// Every lamp looks away from the pole; from behind its box hides it.
 		Vector3f front = place(t, light[0], light[1] + Math.signum(light[1]), light[2]).sub(place);
 		if (front.dot(place) < 0) {
-			lamps.add(new Lamp(place, 7, new Vector3f(light[3], light[4], light[5]), 0.45f, 0.5f, null));
+			lamps.add(new Lamp(place, 7, new Vector3f(light[3], light[4], light[5]), 0.45f, 0.5f, 1, null));
 		}
 	}
 
@@ -364,8 +364,8 @@ public final class Atmosphere implements AutoCloseable {
 				}
 				Vector3f place = place(t, lamp % 2 == 0 ? -at[0] : at[0], at[1], at[2]);
 				if (place.lengthSquared() < GLOW_DISTANCE * GLOW_DISTANCE) {
-					lamps.add(lamp < 2 ? new Lamp(place, 30, new Vector3f(1, 0.95f, 0.8f), 0.7f, 0.55f, ahead)
-							: new Lamp(new Vector3f(ahead).mul(-0.5f).add(place), 3.5f, new Vector3f(0.9f, 0.05f, 0.03f), 0.4f, 0.3f, null));
+					lamps.add(lamp < 2 ? new Lamp(place, 30, new Vector3f(1, 0.95f, 0.8f), 0.7f, 0.55f * weather.lamps(), weather.lamps(), ahead)
+							: new Lamp(new Vector3f(ahead).mul(-0.5f).add(place), 3.5f, new Vector3f(0.9f, 0.05f, 0.03f), 0.4f, 0.3f * weather.lamps(), weather.lamps(), null));
 				}
 			}
 		}
@@ -373,8 +373,6 @@ public final class Atmosphere implements AutoCloseable {
 
 	/** Writes what the passes of this frame read; call after the renderer has chosen its objects. */
 	void finish(Collection<SampObject.Custom> objects, CameraRenderState camera) {
-		// Traffic lights burn by day as well.
-		float shine = Math.max(weather.lamps(), 0.4f);
 		if (weather.lamps() > 0.01f) {
 			vehicles(objects);
 		}
@@ -382,7 +380,7 @@ public final class Atmosphere implements AutoCloseable {
 			figures();
 		}
 		lamps.sort(Comparator.comparingDouble(lamp -> lamp.place.lengthSquared()));
-		flares = shine > 0.01f && !indoors ? lamps.size() : 0;
+		flares = !indoors ? lamps.size() : 0;
 		int size = (1 + flares) * MapRenderer.INSTANCE_BYTES;
 		if (instances == null || instances.size() < size) {
 			if (instances != null) {
@@ -404,10 +402,10 @@ public final class Atmosphere implements AutoCloseable {
 				// Far flares grow a little, or they would fall between the pixels.
 				out.putFloat(lamp.place.x).putFloat(lamp.place.y).putFloat(lamp.place.z).putFloat(lamp.glow * 1.3f + far * 0.006f);
 				out.putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0).putFloat(0);
-				out.putFloat(lamp.colour.x).putFloat(lamp.colour.y).putFloat(lamp.colour.z).putFloat(facing * fade * shine * clear(far));
+				out.putFloat(lamp.colour.x).putFloat(lamp.colour.y).putFloat(lamp.colour.z).putFloat(facing * fade * lamp.flare * clear(far));
 			}
 		}
-		write(shine);
+		write();
 		ready = true;
 	}
 
@@ -440,7 +438,8 @@ public final class Atmosphere implements AutoCloseable {
 		try (GpuBufferSlice.MappedView view = bodies.currentBuffer().map(false, true)) {
 			ByteBuffer out = view.data();
 			for (int i = 0; i < people; i++) {
-				vertex(out, corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2]);
+				// Buffers of models are in axes of the game.
+				vertex(out, corners[i * 3], -corners[i * 3 + 2], corners[i * 3 + 1]);
 			}
 		}
 	}
@@ -490,7 +489,7 @@ public final class Atmosphere implements AutoCloseable {
 		return (1 - fog) * (float) Math.exp(-far * (0.018f * weather.sand() + 0.012f * weather.mist()));
 	}
 
-	private void write(float shine) {
+	private void write() {
 		if (uniforms == null) {
 			uniforms = new MappableRingBuffer(() -> "San Andreas scene", GpuBuffer.USAGE_MAP_WRITE | GpuBuffer.USAGE_UNIFORM, SCENE_BYTES);
 		} else {
@@ -517,7 +516,7 @@ public final class Atmosphere implements AutoCloseable {
 			out.putVec4(new Vector4f(light.div(grey), 0.7f));
 			out.putVec4((float) (eye.x % 1000), System.nanoTime() / 1_000_000 % 600_000 / 1000f, (float) (eye.z % 1000), (float) eye.y);
 			// Low sun lights more dust.
-			out.putVec4((1 + 0.9f * weather.grey()) * (1 + 0.8f * (1 - high) * day) * (1 + 5 * weather.mist()), indoors ? 0 : weather.flash(), shine, weather.sand());
+			out.putVec4((1 + 0.9f * weather.grey()) * (1 + 0.8f * (1 - high) * day) * (1 + 5 * weather.mist()), indoors ? 0 : weather.flash(), near.isEmpty() ? 0 : 1, weather.sand());
 			out.putVec4(near.size(), fine ? 1 : 0, 1f / resolution(), indoors ? 1 : 0);
 			out.putVec4(hands ? 1 : 0, grip.x, grip.y, grip.z);
 			for (Lamp lamp : near) {

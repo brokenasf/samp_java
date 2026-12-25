@@ -1,6 +1,6 @@
 package run.samp.client.world;
 
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2FloatOpenHashMap;
 
 /** Roofs over the columns of blocks around the player. A few are looked up in a frame, the others wait. */
 public final class Cover {
@@ -11,7 +11,7 @@ public final class Cover {
 	private static final double BELOW = 30;
 
 	private final Physics physics;
-	private final Long2IntOpenHashMap known = new Long2IntOpenHashMap();
+	private final Long2FloatOpenHashMap known = new Long2FloatOpenHashMap();
 	private long moment;
 	private int left;
 
@@ -21,6 +21,12 @@ public final class Cover {
 
 	/** Height of the highest surface near the eye, or the lowest number while it is unknown. */
 	public int height(int x, int z, double eye) {
+		float ground = ground(x, z, eye);
+		return Float.isNaN(ground) ? Integer.MIN_VALUE : (int) Math.ceil(ground);
+	}
+
+	/** The same exactly; NaN while it is unknown. */
+	public float ground(int x, int z, double eye) {
 		long now = System.nanoTime() / 16_000_000;
 		if (now != moment) {
 			moment = now;
@@ -31,13 +37,12 @@ public final class Cover {
 			return known.get(key);
 		}
 		if (left-- <= 0) {
-			return Integer.MIN_VALUE;
+			return Float.NaN;
 		}
 		if (known.size() > LIMIT) {
 			known.clear();
 		}
-		double floor = physics.floor(x + 0.5, z + 0.5, eye + ABOVE, eye - BELOW);
-		int height = Double.isNaN(floor) ? Integer.MIN_VALUE : (int) Math.ceil(floor);
+		float height = (float) physics.floor(x + 0.5, z + 0.5, eye + ABOVE, eye - BELOW);
 		known.put(key, height);
 		return height;
 	}

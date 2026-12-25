@@ -383,14 +383,33 @@ public final class SampTest implements FabricClientGameTest {
 			context.takeScreenshot("water-" + (kind == 9 ? "fog" : "sand"));
 		}
 		say(context, "/sw 8");
-		// Under the road bridge at the end of Grove Street.
-		stand(context, 2540, -1668, 14, 90, 8, net.minecraft.client.CameraType.FIRST_PERSON);
-		context.waitTicks(80);
-		context.takeScreenshot("dry-from-outside");
-		stand(context, 2550, -1668, 14, -90, 8, net.minecraft.client.CameraType.FIRST_PERSON);
-		context.takeScreenshot("dry-under-bridge");
+		// The nearest road under a bridge, looking out of it.
+		double[] bridge = context.computeOnClient(client -> {
+			for (int far = 10; far < 160; far += 4) {
+				for (int turn = 0; turn < 64; turn++) {
+					double x = 2490 + Math.cos(turn * Math.PI / 32) * far;
+					double z = 1668 + Math.sin(turn * Math.PI / 32) * far;
+					double road = Samp.session().floor(x, z, 15);
+					double roof = Samp.session().floor(x, z, 60);
+					if (road > 9 && roof > road + 5 && roof < road + 14 && Samp.session().floor(x + 2, z + 2, 60) > road + 5
+							&& Samp.session().floor(x - 2, z - 2, 60) > road + 5) {
+						return new double[] {x, -z, road};
+					}
+				}
+			}
+			return new double[] {2490, -1668, 13};
+		});
+		Samp.LOG.info("a bridge at {}", java.util.Arrays.toString(bridge));
+		for (int yaw = 0; yaw < 360; yaw += 90) {
+			stand(context, bridge[0], bridge[1], bridge[2] + 1, yaw, 14, net.minecraft.client.CameraType.FIRST_PERSON);
+			context.waitTicks(yaw == 0 ? 80 : 5);
+			context.takeScreenshot("dry-" + yaw);
+		}
 		say(context, "/sw 1");
 		say(context, "/st 18");
+		context.waitTicks(100);
+		// A car on wet asphalt, on grass, and one with a broken engine.
+		drive(context, server);
 		server.push(157, FakeServer.vector(new Bits(), 2520, -1720, 40));
 		server.push(158, FakeServer.vector(new Bits(), 2490, -1670, 13).u8(2));
 		context.waitTicks(60);
@@ -404,6 +423,44 @@ public final class SampTest implements FabricClientGameTest {
 		say(context, "/st");
 		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 		context.waitTicks(20);
+	}
+
+	/** Drives in circles from the road over the grass and leaves the engine smoking. */
+	private static void drive(ClientGameTestContext context, FakeServer server) {
+		say(context, "/street");
+		say(context, "/sw 8");
+		say(context, "/st 12");
+		context.runOnClient(client -> {
+			client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			client.player.setYRot(180);
+		});
+		context.waitTicks(60);
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitFor(client -> Samp.session().riding(), 200);
+		context.waitTicks(20);
+		context.takeScreenshot("car-exhaust");
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(35);
+		context.takeScreenshot("car-spray");
+		say(context, "/sw 1");
+		context.getInput().holdKey(options -> options.keyLeft);
+		context.getInput().holdKey(options -> options.keyJump);
+		for (int i = 0; i < 4; i++) {
+			context.waitTicks(8);
+			context.takeScreenshot("car-turn-" + i);
+		}
+		context.getInput().releaseKey(options -> options.keyUp);
+		context.getInput().releaseKey(options -> options.keyLeft);
+		context.waitTicks(20);
+		context.getInput().releaseKey(options -> options.keyJump);
+		for (int health : new int[] {500, 300, 230}) {
+			server.push(147, new Bits().u16(20).f32(health));
+			context.waitTicks(25);
+			context.takeScreenshot("car-health-" + health);
+		}
+		server.push(147, new Bits().u16(20).f32(1000));
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitFor(client -> !Samp.session().riding(), 200);
 	}
 
 	private static void pose(ClientGameTestContext context, FakeServer server, String library, String name) {

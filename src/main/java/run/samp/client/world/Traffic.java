@@ -12,9 +12,12 @@ import java.util.function.BiPredicate;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix3f;
@@ -24,6 +27,7 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
+import run.samp.client.render.Atmosphere;
 import run.samp.client.world.vehicle.Motion.Controls;
 import run.samp.client.world.vehicle.Motion.Impact;
 import run.samp.client.world.vehicle.Motion;
@@ -64,6 +68,14 @@ public final class Traffic {
 	/** Metres per second from which wheels throw up water, and those sideways at which tyres smoke. */
 	private static final float SPRAY = 5;
 	private static final float SLIDE = 3.5f;
+	/** Speed at which the wind carries the exhaust away. */
+	private static final float IDLE = 8;
+	/** Health below which the engine steams. */
+	private static final float STEAM = 650;
+	/** Metres within which vehicles throw up particles. */
+	private static final float PARTICLES = 32;
+	private static final int SPARKS = 20;
+	private static final int CLODS = 2;
 	/** Drops from one wheel in a tick. */
 	private static final int SPLASHES = 8;
 	/** A wheel higher than this over the ground touches nothing. */
@@ -1018,6 +1030,7 @@ public final class Traffic {
 			return;
 		}
 		Vector3f side = impact.side();
+		sparks(v, side, force);
 		boolean hard = force > 9;
 		if (side.y > 0.6f) {
 			panel(v, 5, hard);
@@ -1072,6 +1085,7 @@ public final class Traffic {
 
 	private void smoke(Vehicle v) {
 		wheels(v);
+		fumes(v);
 		if (!v.driven && v.health < FIRE && v.health > 0 && ++v.burning >= BURN_TICKS) {
 			health(v, 0);
 			explode(v);
@@ -1088,19 +1102,17 @@ public final class Traffic {
 		}
 	}
 
-	/** Smoke of tyres that slide sideways and water thrown up from a wet road. */
+	/** Smoke of sliding tyres, water from a wet road, sand, earth and grass from soft ground. */
 	private void wheels(Vehicle v) {
 		ClientLevel level = Minecraft.getInstance().level;
 		Vector3f speed = v.motion.velocity;
-		if (level == null || v.interior != area || speed.lengthSquared() < SPRAY * SPRAY || v.type.kind == Kind.BOAT || aloft(v)) {
+		if (level == null || !Atmosphere.on() || v.interior != area || speed.lengthSquared() < SPRAY * SPRAY || v.type.kind == Kind.BOAT
+				|| v.type.kind == Kind.TRAIN || v.motion.position(1).distance(own()) > PARTICLES || aloft(v)) {
 			return;
 		}
 		Vector3f ahead = v.motion.turn.transform(new Vector3f(0, 1, 0));
 		boolean slides = new Vector3f(ahead).mul(-ahead.dot(speed)).add(speed).lengthSquared() > SLIDE * SLIDE;
 		boolean wet = area == 0 && Samp.session() != null && Samp.session().sky().rain();
-		if (!slides && !wet) {
-			return;
-		}
 		float half = v.type.kind.twoWheeled() ? 0 : v.type.high[0] * 0.8f;
 		for (int side = half == 0 ? 1 : -1; side <= 1; side += 2) {
 			Vec3 at = v.point(new float[] {side * half, v.type.low[1] * 0.6f, 0});
@@ -1108,7 +1120,17 @@ public final class Traffic {
 			if (!(at.y - floor < GROUNDED)) {
 				continue;
 			}
-			if (slides) {
+			BlockState soft = map.ground(physics.surface()) == null ? null : switch (map.ground(physics.surface())) {
+				case SAND -> Blocks.SAND.defaultBlockState();
+				case GRASS -> Blocks.GRASS_BLOCK.defaultBlockState();
+				case DIRT -> Blocks.DIRT.defaultBlockState();
+				case GRAVEL -> Blocks.GRAVEL.defaultBlockState();
+			};
+			if (soft != null) {
+				for (int i = 0; i < CLODS; i++) {
+					level.addParticle(new BlockParticleOption(ParticleTypes.BLOCK, soft), at.x, floor + 0.1, at.z, -speed.x * 0.15, 1.5, speed.y * 0.15);
+				}
+			} else if (slides) {
 				level.addParticle(ParticleTypes.POOF, at.x, floor + 0.15, at.z, speed.x * 0.004, 0.03, -speed.y * 0.004);
 			}
 			if (wet) {
@@ -1116,6 +1138,48 @@ public final class Traffic {
 					level.addParticle(ParticleTypes.SPLASH, at.x, floor + 0.1, at.z, -speed.x * 0.01, 0.15, speed.y * 0.01);
 				}
 			}
+		}
+	}
+
+	/** Exhaust of a slow vehicle, steam of a damaged engine and embers of a burning one. */
+	private void fumes(Vehicle v) {
+		ClientLevel level = Minecraft.getInstance().level;
+		if (level == null || !Atmosphere.on() || v.interior != area || ticks % 3 != 0 || v.health <= 0
+				|| v.motion.position(1).distance(own()) > PARTICLES) {
+			return;
+		}
+		float[] pipe = v.type.point("exhaust");
+		if (pipe != null && v.driven && running(v) && v.motion.velocity.length() < IDLE) {
+			Vec3 at = v.point(pipe);
+			level.addParticle(ParticleTypes.SMOKE, at.x, at.y, at.z, 0, 0.01, 0);
+		}
+		if (v.health < STEAM && v.type.kind != Kind.BICYCLE) {
+			float[] engine = v.type.point("engine");
+			Vec3 at = v.point(engine == null ? new float[] {0, v.type.high[1] * 0.7f, 0.3f} : engine);
+			if (v.health >= SMOKE) {
+				level.addParticle(ParticleTypes.CLOUD, at.x, at.y, at.z, 0, 0.05, 0);
+			} else if (v.health < FIRE) {
+				level.addParticle(ParticleTypes.LAVA, at.x, at.y, at.z, 0, 0, 0);
+			}
+		}
+	}
+
+	/** The eye in axes of the game. */
+	private static Vector3f own() {
+		Vec3 eye = Minecraft.getInstance().gameRenderer.mainCamera().position();
+		return new Vector3f((float) eye.x, (float) -eye.z, (float) eye.y);
+	}
+
+	/** Sparks where the body has struck something. */
+	private static void sparks(Vehicle v, Vector3f side, float force) {
+		ClientLevel level = Minecraft.getInstance().level;
+		if (level == null || !Atmosphere.on()) {
+			return;
+		}
+		Vec3 at = v.point(new float[] {side.x * v.type.high[0], side.y * v.type.high[1], 0});
+		var random = level.getRandom();
+		for (int i = 0; i < Math.min(SPARKS, 3 + force * 2); i++) {
+			level.addParticle(ParticleTypes.CRIT, at.x, at.y, at.z, random.nextGaussian() * 0.5, random.nextDouble() * 0.6, random.nextGaussian() * 0.5);
 		}
 	}
 

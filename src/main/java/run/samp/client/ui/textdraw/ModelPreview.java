@@ -6,17 +6,22 @@ import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.world.Skins;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Mesh;
 import run.samp.gta.model.Texture;
+import run.samp.gta.skin.SkinBaker;
 import run.samp.gta.vehicle.Look;
 import run.samp.net.message.HudMessages.Textdraw;
 
-/** Picture of a map object or a vehicle for a textdraw, drawn on the processor. Skins have no picture. */
+/** Picture of a map object, a vehicle or a skin for a textdraw, drawn on the processor. */
 final class ModelPreview {
 	private static final int SIZE = 256;
 	private static final float NEAR = 0.01f;
 	private static final float FAR = 300;
+	/** Models up to this one are people. */
+	private static final int LAST_SKIN = 320;
+	private static final int TALLER = 162;
 
 	private final byte[] pixels = new byte[SIZE * SIZE * 4];
 	private final float[] depths = new float[SIZE * SIZE];
@@ -28,14 +33,15 @@ final class ModelPreview {
 		Arrays.fill(depths, Float.POSITIVE_INFINITY);
 	}
 
-	/** Null when the game has no such object or vehicle. */
-	static Picture.@Nullable Source render(GtaMap map, Textdraw draw) {
+	/** Null when the game has no such model. */
+	static Picture.@Nullable Source render(GtaMap map, Skins skins, Textdraw draw) {
+		SkinBaker.Statue statue = draw.model() > LAST_SKIN ? null : skins.statue(draw.model());
 		GtaMap.Model model = map.models.get(draw.model());
 		boolean vehicle = model != null && model.vehicle();
 		if (vehicle && draw.firstColour() >= 0 && draw.secondColour() >= 0) {
 			model = model.with(Look.plain(draw.firstColour(), draw.secondColour()));
 		}
-		Mesh mesh = model == null ? null : map.mesh(model);
+		Mesh mesh = statue != null ? statue.mesh() : model == null ? null : map.mesh(model);
 		if (mesh == null) {
 			return null;
 		}
@@ -50,6 +56,9 @@ final class ModelPreview {
 		float distance = (vehicle ? 1 + 2 * radius : 0.1f + 2.25f * radius) * draw.zoom();
 		if (vehicle) {
 			centre.zero();
+		} else if (statue != null) {
+			centre.set(0, 0, draw.model() == TALLER ? -0.15f : -0.05f);
+			distance = 2.25f * draw.zoom();
 		}
 		float[] angles = draw.rotation();
 		Matrix3f turn = new Matrix3f().rotateX((float) Math.toRadians(angles[0])).rotateY((float) Math.toRadians(angles[1]))
@@ -65,7 +74,8 @@ final class ModelPreview {
 		}
 		ModelPreview preview = new ModelPreview(draw.background());
 		for (Mesh.Part part : mesh.parts) {
-			Texture texture = part.material().texture() == null ? null : map.texture(model.txd(), part.material().texture());
+			Texture texture = statue != null ? statue.textures().get(part.slot())
+					: part.material().texture() == null ? null : map.texture(model.txd(), part.material().texture());
 			for (int i = part.first(); i < part.first() + part.count(); i += 3) {
 				preview.triangle(mesh, screen, mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2], part.material(), texture);
 			}

@@ -29,6 +29,8 @@ public final class LoginTest implements FabricClientGameTest {
 	private static final int WHITE = 0xFFFFFFFF;
 	private static final int BLACK = 0xFF000000;
 	private static final int BUTTON = 12;
+	/** The same car as its neighbour, painted differently. */
+	private static final int OTHER_COLOURS = 15;
 
 	private ClientGameTestContext context;
 	private FakeServer server;
@@ -112,6 +114,8 @@ public final class LoginTest implements FabricClientGameTest {
 		picture(11, 5, 380, 230, 60, 60, 1225, WHITE, "_");
 		picture(13, 5, 450, 230, 60, 60, 411, WHITE, "_");
 		picture(14, 5, 520, 230, 60, 60, 7, WHITE, "_");
+		picture(OTHER_COLOURS, 5, 450, 295, 60, 60, 411, WHITE, "_");
+		text(16, 16, 1, 0.3f, 1.2f, 640, 0, 20, 400, WHITE, 0, 0, 1, "~k~~CONVERSATION_YES~ ~k~~PED_SPRINT~ ~k~~GROUP_CONTROL_BWD~");
 		server.push(134, draw(BUTTON, 25, 2, 0.4f, 1.8f, 20, 120, 320, 360, WHITE, 0xC0208020, 0, 0, true, 0, "MACHO"));
 	}
 
@@ -130,7 +134,7 @@ public final class LoginTest implements FabricClientGameTest {
 		byte[] raw = text.getBytes(Bits.TEXT);
 		return new Bits().u16(id).u8(flags).f32(width).f32(height).u32(colour).f32(lineWidth).f32(lineHeight).u32(box).u8(shadow).u8(outline)
 				.u32(style == 5 ? 0x80404040 : BLACK).u8(style).u8(selectable ? 1 : 0).f32(x).f32(y).u16(model).f32(-10).f32(0).f32(-30).f32(1)
-				.u16(3).u16(1).u16(raw.length).raw(raw);
+				.u16(id == OTHER_COLOURS ? 6 : 3).u16(1).u16(raw.length).raw(raw);
 	}
 
 	private void select(boolean on) {

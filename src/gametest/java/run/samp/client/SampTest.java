@@ -15,6 +15,7 @@ import net.minecraft.world.phys.Vec3;
 import run.samp.client.ui.ClassScreen;
 import run.samp.client.ui.NickScreen;
 import run.samp.net.FakeServer;
+import run.samp.net.raknet.Bits;
 
 /** Joins a local SA-MP peer through the server list and walks on Grove Street. */
 public final class SampTest implements FabricClientGameTest {
@@ -149,6 +150,7 @@ public final class SampTest implements FabricClientGameTest {
 		check(Math.abs(inside.y - 1002.55) < 0.6, "fell out of the interior: " + inside);
 		say(context, "/street");
 
+		sky(context, server);
 		if (System.getenv("SAMP_QUICK") == null) {
 			tour(context);
 		}
@@ -170,6 +172,57 @@ public final class SampTest implements FabricClientGameTest {
 		context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.network.chat.Component.literal("done")));
 		context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null, 400);
 		context.setScreen(TitleScreen::new);
+	}
+
+	/** The local commands /sw and /st, the weather of the server, water at several hours and the paint of a car. */
+	private static void sky(ClientGameTestContext context, FakeServer server) {
+		context.runOnClient(client -> {
+			client.player.setPos(2501, 13.5, 1680);
+			client.player.setYRot(-45);
+			client.player.setXRot(15);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("car-paint");
+		for (String command : new String[] {"/sw 99", "/st noon", "/sw", "/st 24", "/sw 8", "/st 0"}) {
+			say(context, command);
+		}
+		check(context.computeOnClient(c -> Samp.session().sky().kind()) == 8, "/sw did not change the weather");
+		check(context.computeOnClient(c -> Samp.session().sky().hour()) == 0, "/st did not change the hour");
+		context.waitTicks(100);
+		context.takeScreenshot("weather-rain-midnight");
+		server.push(152, new Bits().u8(9));
+		server.push(94, new Bits().u8(15));
+		context.waitTicks(10);
+		check(context.computeOnClient(c -> Samp.session().sky().kind()) == 8, "the server replaced the chosen weather");
+		say(context, "/sw");
+		say(context, "/st");
+		check(context.computeOnClient(c -> Samp.session().sky().kind()) == 9, "the weather of the server did not return");
+		check(context.computeOnClient(c -> Samp.session().sky().hour()) == 15, "the hour of the server did not return");
+		check(server.log.stream().noneMatch(line -> line.startsWith("command /s") && !line.equals("command /street")),
+				"a local command was sent: " + server.log);
+		context.waitTicks(100);
+		context.takeScreenshot("weather-fog");
+		server.push(152, new Bits().u8(1));
+		say(context, "/st 12");
+		visit(context, "sea-noon", 330, -1885, 10, 0);
+		context.waitTicks(80);
+		context.takeScreenshot("sea-noon");
+		context.runOnClient(client -> {
+			client.player.setPos(client.player.getX(), 70, client.player.getZ());
+			client.player.setXRot(12);
+		});
+		context.waitTicks(3);
+		context.takeScreenshot("sea-high");
+		say(context, "/st 19");
+		visit(context, "sea-evening", 330, -1885, 10, 80);
+		context.waitTicks(80);
+		context.takeScreenshot("sea-evening");
+		say(context, "/sw 8");
+		say(context, "/st 12");
+		context.waitTicks(100);
+		context.takeScreenshot("sea-rain");
+		say(context, "/sw");
+		say(context, "/st");
 	}
 
 	private static void tour(ClientGameTestContext context) {

@@ -62,6 +62,15 @@ public final class Skins implements AutoCloseable {
 		return slot == null ? null : slot.skin;
 	}
 
+	/** The ped for a picture; null when it has none. Waits for the files, so not for the render thread. */
+	public SkinBaker.@Nullable Statue statue(int id) {
+		try {
+			return UNDRESSED.contains(id) ? null : baker.join().statue(id);
+		} catch (IOException error) {
+			throw new UncheckedIOException(error);
+		}
+	}
+
 	private void paint(int id, Slot slot) {
 		baker.thenApplyAsync(ready -> {
 			try {

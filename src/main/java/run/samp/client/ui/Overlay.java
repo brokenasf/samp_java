@@ -25,6 +25,7 @@ import run.samp.client.ui.textdraw.Lettering;
 import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
+import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Sprites;
@@ -66,10 +67,10 @@ public final class Overlay implements AutoCloseable {
 	private @Nullable DialogScreen dialog;
 	private @Nullable MenuScreen menu;
 
-	public Overlay(Session session, GtaMap map, Sprites sprites, People people, Traffic traffic, Physics physics) {
+	public Overlay(Session session, GtaMap map, Sprites sprites, People people, Traffic traffic, Physics physics, Skins skins) {
 		this.session = session;
 		letters = new Lettering(sprites.sheets);
-		textdraws = new Textdraws(map, sprites, letters);
+		textdraws = new Textdraws(map, sprites, letters, skins);
 		texts = new GameTexts(letters);
 		hud = new Hud(map, sprites, letters, people, traffic, physics);
 		tags = new NameTags(people, physics);

@@ -580,7 +580,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	private void start(LocalPlayer player) {
-		overlay = new Overlay(this, map, sprites, people, traffic, physics);
+		overlay = new Overlay(this, map, sprites, people, traffic, physics, skins);
 		teleport(anchor);
 		player.getAbilities().invulnerable = true;
 		IntegratedServer host = client.getSingleplayerServer();

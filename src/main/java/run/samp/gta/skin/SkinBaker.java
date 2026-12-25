@@ -8,12 +8,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
 import run.samp.gta.io.Archive;
 import run.samp.gta.io.Rw;
+import run.samp.gta.model.Mesh;
 import run.samp.gta.model.Texture;
 
 /**
@@ -141,16 +143,60 @@ public final class SkinBaker {
 
 	/** Unknown ids give the player's own character, as in the game. Safe from any thread. */
 	public Skin bake(int id) throws IOException {
-		Ped ped = peds.get(id);
+		Ped ped = known(id);
+		return paint(figure(id), ped != null && ped.woman);
+	}
+
+	private Ped known(int id) {
+		Ped ped = id == 0 ? null : peds.get(id);
+		return ped == null || archive.read(ped.model + ".dff") == null ? null : ped;
+	}
+
+	private Figure figure(int id) throws IOException {
+		Ped ped = known(id);
 		Figure figure = new Figure();
-		if (id == 0 || ped == null || archive.read(ped.model + ".dff") == null) {
+		if (ped == null) {
 			for (String[] piece : CLOTHES) {
 				dress(figure, piece[0], piece[1]);
 			}
-			return paint(figure, false);
+		} else {
+			dress(figure, ped.model, ped.txd);
 		}
-		dress(figure, ped.model, ped.txd);
-		return paint(figure, ped.woman);
+		return figure;
+	}
+
+	/** The ped itself, standing straight; the slot of a part is the number of its texture. */
+	public record Statue(Mesh mesh, List<Texture> textures) {
+	}
+
+	/** Triangles of a skin for pictures of it. Safe from any thread. */
+	public Statue statue(int id) throws IOException {
+		Figure figure = figure(id);
+		Map<Paint, List<Triangle>> painted = new LinkedHashMap<>();
+		for (Triangle triangle : figure.triangles) {
+			painted.computeIfAbsent(triangle.paint, paint -> new ArrayList<>()).add(triangle);
+		}
+		int corners = figure.triangles.size() * 3;
+		Mesh mesh = new Mesh();
+		mesh.positions = new float[corners * 3];
+		mesh.coords = new float[corners * 2];
+		mesh.indices = new int[corners];
+		List<Texture> textures = new ArrayList<>();
+		int next = 0;
+		for (Map.Entry<Paint, List<Triangle>> entry : painted.entrySet()) {
+			Paint paint = entry.getKey();
+			int first = next;
+			for (Triangle triangle : entry.getValue()) {
+				for (int k = 0; k < 3; k++) {
+					System.arraycopy(triangle.corners, k * 5, mesh.positions, next * 3, 3);
+					System.arraycopy(triangle.corners, k * 5 + 3, mesh.coords, next * 2, 2);
+					mesh.indices[next] = next++;
+				}
+			}
+			mesh.parts.add(new Mesh.Part(textures.size(), new Mesh.Material(null, paint.red, paint.green, paint.blue, 255), first, next - first));
+			textures.add(paint.texture);
+		}
+		return new Statue(mesh, textures);
 	}
 
 	private void dress(Figure figure, String model, String txd) throws IOException {

@@ -33,6 +33,7 @@ public final class Mesh {
 	public boolean shiny;
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
+
 	private record Atomic(int frame, int geometry) {
 	}
 

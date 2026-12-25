@@ -23,6 +23,7 @@ import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
+import run.samp.client.world.Skins;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Sprites;
 import run.samp.gta.model.Texture;
@@ -75,15 +76,17 @@ public final class Textdraws implements AutoCloseable {
 	private final GtaMap map;
 	private final Sprites sprites;
 	private final Lettering letters;
+	private final Skins skins;
 	private final TreeMap<Integer, Item> items = new TreeMap<>();
 	private final Map<String, CompletableFuture<Picture.@Nullable Source>> loading = new HashMap<>();
 	private final Map<String, Picture> pictures = new HashMap<>();
 	private Selection selection = new Selection(false, 0);
 
-	public Textdraws(GtaMap map, Sprites sprites, Lettering letters) {
+	public Textdraws(GtaMap map, Sprites sprites, Lettering letters, Skins skins) {
 		this.map = map;
 		this.sprites = sprites;
 		this.letters = letters;
+		this.skins = skins;
 	}
 
 	public void show(Textdraw draw) {
@@ -260,7 +263,8 @@ public final class Textdraws implements AutoCloseable {
 	private static @Nullable String key(Textdraw draw) {
 		if (draw.style() == PREVIEW) {
 			float[] angles = draw.rotation();
-			return "model " + draw.model() + " " + angles[0] + " " + angles[1] + " " + angles[2] + " " + draw.zoom() + " " + draw.background();
+			return "model " + draw.model() + " " + angles[0] + " " + angles[1] + " " + angles[2] + " " + draw.zoom() + " " + draw.background()
+					+ " " + draw.firstColour() + " " + draw.secondColour();
 		}
 		return SPRITE_NAME.matcher(draw.text()).matches() ? draw.text().toLowerCase(Locale.ROOT) : null;
 	}
@@ -268,7 +272,7 @@ public final class Textdraws implements AutoCloseable {
 	private CompletableFuture<Picture.@Nullable Source> load(String key, Textdraw draw) {
 		return CompletableFuture.supplyAsync(() -> {
 			if (draw.style() == PREVIEW) {
-				return ModelPreview.render(map, draw);
+				return ModelPreview.render(map, skins, draw);
 			}
 			Matcher name = SPRITE_NAME.matcher(key);
 			Texture sprite = name.matches() ? sprites.find(name.group(1), name.group(2)) : null;
@@ -392,16 +396,35 @@ public final class Textdraws implements AutoCloseable {
 	static String control(String action) {
 		Options options = Minecraft.getInstance().options;
 		KeyMapping mapping = switch (action.toUpperCase(Locale.ROOT)) {
-			case "PED_SPRINT" -> options.keySprint;
-			case "PED_JUMPING" -> options.keyJump;
-			case "PED_DUCK" -> options.keyShift;
+			case "PED_JUMPING", "VEHICLE_HANDBRAKE" -> options.keyJump;
+			case "VEHICLE_ENTER_EXIT" -> options.keySwapOffhand;
+			case "PED_LOCK_TARGET" -> options.keyUse;
+			case "PED_LOOKBEHIND" -> options.keyPickItem;
 			case "PED_FIREWEAPON" -> options.keyAttack;
-			case "GO_FORWARD" -> options.keyUp;
-			case "GO_BACK" -> options.keyDown;
-			case "GO_LEFT" -> options.keyLeft;
-			case "GO_RIGHT" -> options.keyRight;
+			case "GO_FORWARD", "VEHICLE_ACCELERATE" -> options.keyUp;
+			case "GO_BACK", "VEHICLE_BRAKE" -> options.keyDown;
+			case "GO_LEFT", "VEHICLE_STEERLEFT" -> options.keyLeft;
+			case "GO_RIGHT", "VEHICLE_STEERRIGHT" -> options.keyRight;
 			default -> null;
 		};
-		return mapping == null ? "[" + action + "]" : mapping.getTranslatedKeyMessage().getString();
+		// Keys that are fixed while playing on a server.
+		String fixed = switch (action.toUpperCase(Locale.ROOT)) {
+			case "PED_SPRINT" -> "LSHIFT";
+			case "PED_DUCK" -> "C";
+			case "SNEAK_ABOUT", "VEHICLE_FIREWEAPON" -> "LALT";
+			case "VEHICLE_FIREWEAPON_ALT" -> "LCTRL";
+			case "CONVERSATION_YES" -> "Y";
+			case "CONVERSATION_NO" -> "N";
+			case "GROUP_CONTROL_BWD", "VEHICLE_HORN" -> "H";
+			case "VEHICLE_LOOKLEFT" -> "Q";
+			case "VEHICLE_LOOKRIGHT" -> "E";
+			case "TOGGLE_SUBMISSIONS" -> "2";
+			case "VEHICLE_TURRETUP" -> "NUM8";
+			case "VEHICLE_TURRETDOWN" -> "NUM2";
+			case "VEHICLE_TURRETLEFT" -> "NUM4";
+			case "VEHICLE_TURRETRIGHT" -> "NUM6";
+			default -> "[" + action + "]";
+		};
+		return mapping == null ? fixed : mapping.getTranslatedKeyMessage().getString();
 	}
 }

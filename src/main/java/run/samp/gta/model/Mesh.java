@@ -21,6 +21,8 @@ public final class Mesh {
 
 	public float[] positions = {};
 	public float[] coords = {};
+	/** Directions for the light of the frame; zero where the light is baked into the colours. */
+	public float[] normals = {};
 	/** RGBA bytes of the baked daylight; white when the model has none. */
 	public byte[] colours = {};
 	public int[] indices = {};
@@ -31,9 +33,6 @@ public final class Mesh {
 	public boolean shiny;
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
-	/** Light direction for models without baked light. */
-	private static final float[] SUN = {0.35f, 0.35f, 0.87f};
-
 	private record Atomic(int frame, int geometry) {
 	}
 
@@ -64,7 +63,9 @@ public final class Mesh {
 		return mesh;
 	}
 
+	/** Call once after the last geometry. */
 	public void measure() {
+		Smoothing.apply(this);
 		float far = 0;
 		for (int i = 0; i < positions.length; i += 3) {
 			far = Math.max(far, positions[i] * positions[i] + positions[i + 1] * positions[i + 1] + positions[i + 2] * positions[i + 2]);
@@ -135,6 +136,7 @@ public final class Mesh {
 		int firstIndex = indices.length;
 		positions = Arrays.copyOf(positions, (base + vertices) * 3);
 		coords = Arrays.copyOf(coords, (base + vertices) * 2);
+		normals = Arrays.copyOf(normals, (base + vertices) * 3);
 		colours = Arrays.copyOf(colours, (base + vertices) * 4);
 		indices = Arrays.copyOf(indices, firstIndex + triangles * 3);
 		if ((flags & 8) != 0) {
@@ -170,18 +172,16 @@ public final class Mesh {
 				}
 			}
 		}
-		int normals = at + vertices * 12;
-		if ((flags & 8) == 0 && (flags & 0x10) != 0 && normals + vertices * 12 <= body.limit()) {
+		if ((flags & 8) == 0) {
+			int from = at + vertices * 12;
+			boolean present = (flags & 0x10) != 0 && from + vertices * 12 <= body.limit();
 			for (int i = 0; i < vertices; i++) {
-				float light = 0;
 				for (int c = 0; c < 3; c++) {
-					float normal = body.getFloat(normals + i * 12 + c * 4);
+					float normal = present ? body.getFloat(from + i * 12 + c * 4) : Float.NaN;
 					for (int row = 0; row < 3; row++) {
-						light += matrix == null ? row == c ? normal * SUN[c] : 0 : normal * matrix[c * 3 + row] * SUN[row];
+						normals[(base + i) * 3 + row] += matrix == null ? row == c ? normal : 0 : normal * matrix[c * 3 + row];
 					}
 				}
-				float bright = shiny ? 125 + (light > 0 ? 74 : 50) * light : 140 + 60 * light;
-				Arrays.fill(colours, (base + i) * 4, (base + i) * 4 + 3, (byte) Math.clamp(bright, 0, 199));
 			}
 		}
 		List<Material> materials = materials(Rw.find(sections, Rw.MATERIAL_LIST).children());

@@ -33,6 +33,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
 import run.samp.client.render.MapRenderer;
+import run.samp.client.render.Weather;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.hud.Hud;
@@ -132,6 +133,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private boolean controllable = true;
 	private int area;
 	private int hour = 12;
+	private final Weather sky;
 	private int minute;
 	private double gravity = GRAVITY;
 	/** Yaw of the ridden vehicle at the last tick. */
@@ -147,6 +149,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		this.server = server;
 		this.nick = nick;
 		this.key = key;
+		sky = new Weather(map.root);
 		physics = new Physics(map);
 		pickups = new Pickups(map);
 		skins = new Skins(map.root);
@@ -219,8 +222,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return;
 		}
 		if (renderer == null) {
-			renderer = new MapRenderer(map);
+			renderer = new MapRenderer(map, sky);
 		}
+		sky.update(minute);
 		visible.clear();
 		float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		traffic.collect(visible, partial, hour < 7 || hour >= 20);
@@ -244,6 +248,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (renderer != null) {
 			renderer.drawBlended(target);
 		}
+	}
+
+	public Weather sky() {
+		return sky;
 	}
 
 	/** Test hook: every requested model is in video memory. */
@@ -613,6 +621,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	/** Sends a chat line or a command; false keeps it from Minecraft. */
 	public boolean say(String text) {
+		String answer = sky.command(text);
+		if (answer != null) {
+			weather();
+			clock();
+			client.gui.hud.getChat().addClientSystemMessage(Component.literal(answer));
+			return false;
+		}
 		if (text.equals("/q") || text.equals("/quit")) {
 			client.disconnectFromWorld(Component.literal("Выход с сервера"));
 		} else if (link != null && stage != Stage.JOINING) {
@@ -729,9 +744,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		gravity = Math.clamp(value / GAME_GRAVITY * GRAVITY, -0.2, 0.4);
 	}
 
-	/** Rain and storms of the original game; the other kinds differ in colours only. */
-	private void weather(int value) {
-		String name = value == 8 || value == 16 ? "rain" : "clear";
+	/** Drops of rain; the colours of every kind are applied by the sky itself. */
+	private void weather() {
+		String name = sky.rain() ? "rain" : "clear";
 		IntegratedServer host = client.getSingleplayerServer();
 		if (host != null) {
 			host.execute(() -> host.getCommands().performPrefixedCommand(host.createCommandSourceStack().withSuppressedOutput(), "weather " + name));
@@ -739,10 +754,15 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	private void time(int value) {
-		hour = value;
+		sky.serverHour(value);
+		clock();
+	}
+
+	private void clock() {
+		hour = sky.hour();
 		IntegratedServer host = client.getSingleplayerServer();
 		if (host != null) {
-			int ticks = (value * 1000 + 18000) % 24000;
+			int ticks = (hour * 1000 + 18000) % 24000;
 			host.execute(() -> host.getCommands().performPrefixedCommand(host.createCommandSourceStack().withSuppressedOutput(), "time set " + ticks));
 		}
 	}
@@ -757,7 +777,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				traffic.manual(init.manualVehicles());
 				classes = init.classes();
 				time(init.hour());
-				weather(init.weather());
+				sky.server(init.weather());
+				weather();
 				gravity(init.gravity());
 				people.markers = init.markers() != 0;
 				overlay.rules(init);
@@ -896,7 +917,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			}
 			case 146 -> gravity(in.real());
 			case 170 -> gaze.want(in.bit());
-			case 152 -> weather(in.u8());
+			case 152 -> {
+				sky.server(in.u8());
+				weather();
+			}
 			case 93 -> {
 				int colour = Text.rgb(in.u32());
 				show(Text.parse(in.string32(), colour));

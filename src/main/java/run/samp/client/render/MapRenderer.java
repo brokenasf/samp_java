@@ -1,6 +1,9 @@
 package run.samp.client.render;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -17,7 +20,6 @@ import java.util.concurrent.Executors;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -31,19 +33,23 @@ import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.AddressMode;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BindGroupLayouts;
 import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -59,6 +65,12 @@ import run.samp.gta.model.Texture;
 
 /** Draws the original models of the game around the camera. Render thread only, except for asset parsing. */
 public final class MapRenderer implements AutoCloseable {
+	private static final VertexFormat VERTEX = VertexFormat.builder(0)
+			.addAttribute("Position", GpuFormat.RGB32_FLOAT)
+			.addAttribute("UV0", GpuFormat.RG32_FLOAT)
+			.addAttribute("Color", GpuFormat.RGBA8_UNORM)
+			.addAttribute("Normal", GpuFormat.RGBA8_SNORM)
+			.build();
 	private static final VertexFormat INSTANCE = VertexFormat.builder(1)
 			.addAttribute("Row0", GpuFormat.RGBA32_FLOAT)
 			.addAttribute("Row1", GpuFormat.RGBA32_FLOAT)
@@ -70,33 +82,38 @@ public final class MapRenderer implements AutoCloseable {
 	private static final int AMBIENT = 56;
 	/** Servers address this many materials of an object. */
 	private static final int SLOTS = 16;
-	private static final int VERTEX_BYTES = 24;
+	private static final int VERTEX_BYTES = 28;
 	/** Sides of a checkpoint cylinder. */
 	private static final int RING = 32;
 	private static final float MARKER_HEIGHT = 2.5f;
-	private static final RenderPipeline SOLID = pipeline("solid", ColorTargetState.DEFAULT, true);
-	private static final RenderPipeline BLENDED = pipeline("blended", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
+	private static final RenderPipeline SOLID = pipeline("solid", "map", ColorTargetState.DEFAULT, true);
+	private static final RenderPipeline BLENDED = pipeline("blended", "map", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
+	private static final RenderPipeline SEA = pipeline("sea", "water", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
 
-	/** Objects appear a little earlier than in the original game. */
-	private static final float DISTANCE_SCALE = 1.5f;
+	/** Detailed models replace the distant ones earlier than in the original game. */
+	private static final float DISTANCE_SCALE = 2;
 	private static final float FAR = 1900;
 	/** Uploads take at most this share of a frame. */
 	private static final int UPLOAD_SHARE = 4;
 	private static final long UPLOAD_LIMIT = 12_000_000;
 	/** Frames after which an unseen model leaves video memory. */
 	private static final int KEEP = 1800;
-	private static final int[] WATER = {114, 152, 168, 200};
+	/** Texels taken along a surface seen at a low angle. */
+	private static final int ANISOTROPY = 8;
+	/** Last byte of a normal of a vehicle: rubber and seats, then paint and glass. */
+	private static final int MATTE = 64;
+	private static final int GLOSSY = 127;
 
-	private static RenderPipeline pipeline(String name, ColorTargetState target, boolean depth) {
+	private static RenderPipeline pipeline(String name, String shader, ColorTargetState target, boolean depth) {
 		return RenderPipeline.builder()
 				.withLocation(Samp.id("pipeline/map_" + name))
-				.withVertexShader(Samp.id("core/map"))
-				.withFragmentShader(Samp.id("core/map"))
+				.withVertexShader(Samp.id("core/" + shader))
+				.withFragmentShader(Samp.id("core/" + shader))
 				.withBindGroupLayout(BindGroupLayouts.PROJECTION)
 				.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
 				.withBindGroupLayout(BindGroupLayouts.FOG)
 				.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
-				.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+				.withVertexBinding(0, VERTEX)
 				.withVertexBinding(1, INSTANCE)
 				.withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
 				.withCull(false)
@@ -141,6 +158,9 @@ public final class MapRenderer implements AutoCloseable {
 		boolean blended() {
 			return soft || image.translucent;
 		}
+	}
+
+	private record Corner(int vertex, int tint, byte polish) {
 	}
 
 	/** Parsed on a worker, waiting for the render thread. */
@@ -192,10 +212,14 @@ public final class MapRenderer implements AutoCloseable {
 	private int instanceCount;
 	private int frame;
 	private long lastFrame = System.nanoTime();
-	private float brightness = 1;
+	private final GpuSampler sampler;
+	private final @Nullable Image waves;
+	private final Weather weather;
+	private final long born = System.nanoTime();
 
-	public MapRenderer(GtaMap map) {
+	public MapRenderer(GtaMap map, Weather weather) {
 		this.map = map;
+		this.weather = weather;
 		ByteBuffer pixel = MemoryUtil.memAlloc(4).putInt(-1).flip();
 		GpuDevice device = RenderSystem.getDevice();
 		GpuTexture texture = device.createTexture("San Andreas white", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
@@ -203,6 +227,9 @@ public final class MapRenderer implements AutoCloseable {
 		device.createCommandEncoder().writeToTexture(texture, pixel, 0, 0, 0, 0, 1, 1);
 		MemoryUtil.memFree(pixel);
 		white = new Image(texture, false);
+		sampler = device.createSampler(AddressMode.REPEAT, AddressMode.REPEAT, FilterMode.LINEAR, FilterMode.LINEAR,
+				Math.min(ANISOTROPY, device.getDeviceInfo().limits().maxAnisotropy()), OptionalDouble.empty());
+		waves = waves(map);
 		List<float[]> sea = new ArrayList<>(map.water);
 		float far = 8000;
 		float edge = 3000;
@@ -215,9 +242,7 @@ public final class MapRenderer implements AutoCloseable {
 		for (float[] polygon : sea) {
 			for (int corner : polygon.length == 12 ? new int[] {0, 1, 2, 0, 2, 3} : new int[] {0, 1, 2}) {
 				data.putFloat(polygon[corner * 3]).putFloat(polygon[corner * 3 + 1]).putFloat(polygon[corner * 3 + 2]).putFloat(0).putFloat(0);
-				for (int channel : WATER) {
-					data.put((byte) channel);
-				}
+				data.putInt(-1).putInt(0);
 			}
 		}
 		ByteBuffer ring = MemoryUtil.memAlloc(RING * 6 * VERTEX_BYTES);
@@ -226,13 +251,25 @@ public final class MapRenderer implements AutoCloseable {
 				double angle = Math.PI * 2 * (i + (corner & 1)) / RING;
 				boolean top = corner > 1;
 				ring.putFloat((float) Math.cos(angle)).putFloat((float) Math.sin(angle)).putFloat(top ? 1 : 0).putFloat(0).putFloat(0);
-				ring.put((byte) 255).put((byte) 86).put((byte) 86).put((byte) (top ? 0 : 150));
+				ring.put((byte) 255).put((byte) 86).put((byte) 86).put((byte) (top ? 0 : 150)).putInt(0);
 			}
 		}
 		ringVertices = device.createBuffer(() -> "San Andreas marker", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, ring.flip());
 		MemoryUtil.memFree(ring);
 		waterVertices = device.createBuffer(() -> "San Andreas water", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, data.flip());
 		MemoryUtil.memFree(data);
+	}
+
+	/** The wave texture lies in a loose dictionary, outside the archives. */
+	private static @Nullable Image waves(GtaMap map) {
+		try {
+			ByteBuffer data = ByteBuffer.wrap(Files.readAllBytes(map.root.resolve("models/particle.txd"))).order(ByteOrder.LITTLE_ENDIAN);
+			ByteBuffer raster = Texture.dictionary(data).get("waterclear256");
+			return raster == null ? null : image("San Andreas waves", Texture.read(raster));
+		} catch (IOException error) {
+			Samp.LOG.warn("No texture of the water", error);
+			return null;
+		}
 	}
 
 	/** True once everything requested so far has been drawn at least once. */
@@ -258,6 +295,12 @@ public final class MapRenderer implements AutoCloseable {
 		return entry;
 	}
 
+	/** Paint, bare metal and glass of a vehicle; tyres, seats and lamps have textures of their own. */
+	private static boolean glossy(Mesh.Material material) {
+		String name = material.texture();
+		return name == null || material.alpha() < 250 || name.contains("grunge") || name.contains("remap") || name.contains("chrome");
+	}
+
 	private Loaded load(Entry entry) {
 		try {
 			Mesh mesh = map.mesh(entry.model);
@@ -270,18 +313,21 @@ public final class MapRenderer implements AutoCloseable {
 			int[] tints = new int[mesh.indices.length];
 			int[] indexes = new int[mesh.indices.length];
 			int count = 0;
-			Map<Long, Integer> known = new HashMap<>();
+			byte[] finish = new byte[mesh.indices.length];
+			Map<Corner, Integer> known = new HashMap<>();
 			for (Mesh.Part part : mesh.parts) {
 				Mesh.Material m = part.material();
 				if (m.texture() != null && !textures.containsKey(m.texture())) {
 					textures.put(m.texture(), map.texture(entry.model.txd(), m.texture()));
 				}
+				byte polish = (byte) (!mesh.shiny ? 0 : glossy(m) ? GLOSSY : MATTE);
 				for (int i = part.first(); i < part.first() + part.count(); i++) {
 					int tint = m.red() | m.green() << 8 | m.blue() << 16 | m.alpha() << 24;
-					Integer index = known.putIfAbsent((long) mesh.indices[i] << 32 | tint & 0xFFFFFFFFL, count);
+					Integer index = known.putIfAbsent(new Corner(mesh.indices[i], tint, polish), count);
 					indexes[i] = index == null ? count : index;
 					if (index == null) {
 						corners[count] = mesh.indices[i];
+						finish[count] = polish;
 						tints[count++] = tint;
 					}
 				}
@@ -295,6 +341,10 @@ public final class MapRenderer implements AutoCloseable {
 					int light = Math.min(255, (mesh.colours[i * 4 + c] & 255) + (c < 3 ? AMBIENT : 0));
 					vertices.put((byte) (light * (tints[k] >>> c * 8 & 255) / 255));
 				}
+				for (int c = 0; c < 3; c++) {
+					vertices.put((byte) Math.round(mesh.normals[i * 3 + c] * 127));
+				}
+				vertices.put(finish[k]);
 			}
 			ByteBuffer indices = MemoryUtil.memAlloc(mesh.indices.length * 4);
 			for (int index : indexes) {
@@ -407,7 +457,6 @@ public final class MapRenderer implements AutoCloseable {
 		if (frame % 300 == 0) {
 			evict();
 		}
-		brightness = hour >= 7 && hour < 19 ? 1 : hour == 6 || hour == 19 ? 0.75f : 0.5f;
 		drawn.clear();
 		blended.clear();
 		Vec3 eye = camera.pos;
@@ -557,8 +606,7 @@ public final class MapRenderer implements AutoCloseable {
 		RenderSystem.bindDefaultUniforms(pass);
 		pass.setPipeline(RenderSystem.getCompiledPipeline(SOLID, pass.activeSubpass()));
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-				new Vector4f(brightness, FAR * 0.55f, FAR, 0.4f)));
-		GpuSampler sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true);
+				new Vector4f(1, weather.fogStart(), weather.fogEnd(), 0.4f), weather.light(), surroundings()));
 		for (Entry entry : drawn) {
 			pass.setVertexBuffer(0, entry.vertices.slice());
 			pass.setIndexBuffer(entry.indices, IndexType.INT);
@@ -597,14 +645,18 @@ public final class MapRenderer implements AutoCloseable {
 
 	private void drawBlended(RenderPass pass, GpuBuffer matrices) {
 		RenderSystem.bindDefaultUniforms(pass);
-		GpuSampler sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true);
-		pass.setPipeline(RenderSystem.getCompiledPipeline(BLENDED, pass.activeSubpass()));
+		Matrix4f surroundings = surroundings();
+		pass.setPipeline(RenderSystem.getCompiledPipeline(SEA, pass.activeSubpass()));
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-				new Vector4f(brightness, FAR * 0.55f, FAR, 0.02f)));
+				new Vector4f(weather.fogStart(), weather.fogEnd(), 0, 0), weather.light(), surroundings));
 		pass.setVertexBuffer(0, waterVertices.slice());
 		pass.setVertexBuffer(1, matrices.slice((long) instanceCount * INSTANCE_BYTES, INSTANCE_BYTES));
-		pass.setUniform("Sampler0", white.view, sampler);
+		pass.setUniform("Sampler0", (waves == null ? white : waves).view, sampler);
 		pass.draw(waterCount, 1, 0, 0);
+		pass.setPipeline(RenderSystem.getCompiledPipeline(BLENDED, pass.activeSubpass()));
+		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
+				new Vector4f(0, weather.fogStart(), weather.fogEnd(), 0.02f), weather.light(), surroundings));
+		pass.setUniform("Sampler0", white.view, sampler);
 		pass.setVertexBuffer(0, ringVertices.slice());
 		for (int i = 0; i < markers.size(); i++) {
 			pass.setVertexBuffer(1, matrices.slice((long) (instanceCount + 1 + i) * INSTANCE_BYTES, INSTANCE_BYTES));
@@ -618,6 +670,15 @@ public final class MapRenderer implements AutoCloseable {
 			pass.setUniform("Sampler0", image(item.part, item.placement).view, sampler);
 			pass.drawIndexed(item.part.count, 1, item.part.first, 0, 0);
 		}
+	}
+
+	/** What both shaders read from the columns of the texture matrix: the sun, the upper and the lower sky, the water. */
+	private Matrix4f surroundings() {
+		float angle = Minecraft.getInstance().gameRenderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, 1f);
+		float turn = (float) Math.toRadians(angle);
+		float seconds = (System.nanoTime() - born) / 1e9f % 3600;
+		return new Matrix4f(new Vector4f((float) -Math.sin(turn), (float) Math.cos(turn), 0, 1 - 0.95f * weather.grey()),
+				new Vector4f(weather.skyTop(), seconds), new Vector4f(weather.skyBottom(), weather.wet()), weather.water());
 	}
 
 	private static @Nullable Override override(Part part, Placement placement) {
@@ -682,6 +743,10 @@ public final class MapRenderer implements AutoCloseable {
 		}
 		overrides.clear();
 		white.close();
+		if (waves != null) {
+			waves.close();
+		}
+		sampler.close();
 		waterVertices.close();
 		ringVertices.close();
 		if (instances != null) {

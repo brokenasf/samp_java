@@ -390,21 +390,25 @@ public final class SampTest implements FabricClientGameTest {
 					double x = 2490 + Math.cos(turn * Math.PI / 32) * far;
 					double z = 1668 + Math.sin(turn * Math.PI / 32) * far;
 					double road = Samp.session().floor(x, z, 15);
-					double roof = Samp.session().floor(x, z, 60);
-					if (road > 9 && roof > road + 5 && roof < road + 14 && Samp.session().floor(x + 2, z + 2, 60) > road + 5
-							&& Samp.session().floor(x - 2, z - 2, 60) > road + 5) {
-						return new double[] {x, -z, road};
+					// Wide enough for a road, and the open sky further on.
+					if (!under(x, z, road) || !under(x + 3, z, road) || !under(x - 3, z, road) || !under(x, z + 3, road) || !under(x, z - 3, road)) {
+						continue;
+					}
+					for (int side = 0; side < 4; side++) {
+						double outX = x - Math.sin(side * Math.PI / 2) * 14;
+						double outZ = z + Math.cos(side * Math.PI / 2) * 14;
+						if (Math.abs(Samp.session().floor(outX, outZ, 60) - road) < 1) {
+							return new double[] {x, -z, road, side * 90};
+						}
 					}
 				}
 			}
-			return new double[] {2490, -1668, 13};
+			throw new AssertionError("no bridge");
 		});
 		Samp.LOG.info("a bridge at {}", java.util.Arrays.toString(bridge));
-		for (int yaw = 0; yaw < 360; yaw += 90) {
-			stand(context, bridge[0], bridge[1], bridge[2] + 1, yaw, 14, net.minecraft.client.CameraType.FIRST_PERSON);
-			context.waitTicks(yaw == 0 ? 80 : 5);
-			context.takeScreenshot("dry-" + yaw);
-		}
+		stand(context, bridge[0], bridge[1], bridge[2] + 1, (float) bridge[3], 14, net.minecraft.client.CameraType.FIRST_PERSON);
+		context.waitTicks(80);
+		context.takeScreenshot("dry-under-bridge");
 		say(context, "/sw 1");
 		say(context, "/st 18");
 		context.waitTicks(100);
@@ -435,6 +439,8 @@ public final class SampTest implements FabricClientGameTest {
 			client.player.setYRot(180);
 		});
 		context.waitTicks(60);
+		context.getInput().holdKeyFor(options -> options.keyUp, 10);
+		context.waitTicks(10);
 		context.getInput().pressKey(options -> options.keySwapOffhand);
 		context.waitFor(client -> Samp.session().riding(), 200);
 		context.waitTicks(20);
@@ -461,6 +467,12 @@ public final class SampTest implements FabricClientGameTest {
 		server.push(147, new Bits().u16(20).f32(1000));
 		context.getInput().pressKey(options -> options.keySwapOffhand);
 		context.waitFor(client -> !Samp.session().riding(), 200);
+	}
+
+	/** A roof stands high over the road at this place. */
+	private static boolean under(double x, double z, double road) {
+		double roof = Samp.session().floor(x, z, 60);
+		return Math.abs(Samp.session().floor(x, z, road + 2) - road) < 0.7 && roof > road + 5 && roof < road + 20;
 	}
 
 	private static void pose(ClientGameTestContext context, FakeServer server, String library, String name) {

@@ -37,9 +37,12 @@ public final class Ambience {
 		var random = client.level.getRandom();
 		if (weather.rain()) {
 			for (int i = 0; i < DROPS; i++) {
-				double x = eye.x + (random.nextDouble() - 0.5) * 2 * NEAR;
-				double z = eye.z + (random.nextDouble() - 0.5) * 2 * NEAR;
-				float ground = cover.ground((int) Math.floor(x), (int) Math.floor(z), eye.y);
+				// Close to the middle of a column, where its height is known: otherwise drops come through the walls.
+				int column = (int) Math.floor(eye.x + (random.nextDouble() - 0.5) * 2 * NEAR);
+				int row = (int) Math.floor(eye.z + (random.nextDouble() - 0.5) * 2 * NEAR);
+				double x = column + 0.3 + random.nextDouble() * 0.4;
+				double z = row + 0.3 + random.nextDouble() * 0.4;
+				float ground = cover.ground(column, row, eye.y);
 				if (Math.abs(ground - eye.y) < NEAR) {
 					client.level.addParticle(ParticleTypes.RAIN, x, ground + 0.05, z, 0, 0, 0);
 				}

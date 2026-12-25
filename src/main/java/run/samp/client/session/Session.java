@@ -510,7 +510,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			}
 		}
 		hurt(body.after(player, !frozen()));
-		if (stage == Stage.PLAYING && !spectating && area == 0 && traffic.ridden() == null && body.confine(player)) {
+		if (stage == Stage.PLAYING && !spectating && area == 0
+				&& (traffic.ridden() == null ? body.confine(player) : traffic.seat() == 0 && body.confine(traffic.ridden()))) {
 			overlay.message("Stay within the ~r~world boundries", 1000, 5);
 		}
 		if (stage == Stage.DEAD && --deathTicks <= 0) {

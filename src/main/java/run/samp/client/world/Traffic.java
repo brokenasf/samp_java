@@ -163,6 +163,25 @@ public final class Traffic {
 			return Math.max(0.9, type.high[2]);
 		}
 
+		/** Throws a moving vehicle back into the area of the server: most x, least x, most y, least y. True when it was outside. */
+		public boolean confine(float[] bounds) {
+			Vector3f at = motion.at;
+			Vector3f speed = motion.velocity;
+			boolean across = at.x > bounds[0] || at.x < bounds[1];
+			if (!across && at.y <= bounds[2] && at.y >= bounds[3]) {
+				return false;
+			}
+			float back = 0.2f * Motion.WIRE;
+			if (across && speed.x != 0) {
+				speed.x = at.x > bounds[0] ? -back : back;
+				speed.z = back / 2;
+			} else if (!across && speed.y != 0) {
+				speed.y = at.y > bounds[2] ? -back : back;
+				speed.z = back / 2;
+			}
+			return true;
+		}
+
 		/** Minecraft yaw of the nose. */
 		public float yaw() {
 			Vector3f nose = motion.turn.transform(new Vector3f(0, 1, 0));

@@ -140,6 +140,12 @@ public final class PeopleTest implements FabricClientGameTest {
 		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
 		shot("people-seats", 20);
 		context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
+		// The area of the server ends beside the car, which is thrown back while it moves.
+		server.push(17, new Bits().f32(20000).f32(-20000).f32(-1670).f32(-1800));
+		context.getInput().holdKeyFor(options -> options.keyUp, 20);
+		double wall = context.computeOnClient(client -> -client.player.getZ());
+		check(wall < -1667, "the car stays outside of the bounds at " + wall);
+		server.push(17, new Bits().f32(20000).f32(-20000).f32(20000).f32(-20000));
 		server.push(71, new Bits());
 		context.waitTicks(40);
 		server.push(165, new Bits().u16(1));

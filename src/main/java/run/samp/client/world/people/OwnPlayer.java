@@ -446,6 +446,11 @@ public final class OwnPlayer {
 		return object > 0 && objects.moving(object) ? object + OBJECTS : 0;
 	}
 
+	/** Turns the driven vehicle back into the area of the server; true when it was outside. */
+	public boolean confine(Traffic.Vehicle vehicle) {
+		return vehicle.confine(bounds);
+	}
+
 	/** Pushes the player back into the area of the server; true when they were outside. */
 	public boolean confine(LocalPlayer player) {
 		double x = player.getX();

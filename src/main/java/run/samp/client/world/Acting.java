@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.world.people.Gait;
 import run.samp.gta.anim.Animation;
 import run.samp.gta.anim.Animations;
+import run.samp.gta.anim.Walks;
 import run.samp.gta.anim.Puppet;
 import run.samp.net.raknet.Bits;
 
@@ -133,6 +134,8 @@ public final class Acting {
 	private int sent;
 	private int action;
 	private Gait gait = Gait.STAND;
+	/** Clips of the own steps, which differ between the skins. */
+	public Walks.@Nullable Style style;
 	/** Clip number told by the packet for a movement that cannot be guessed. */
 	private int told;
 	private float travelled;
@@ -338,7 +341,13 @@ public final class Acting {
 
 	/** What the own player reports in movement packets: the clip of a server, or the one of the movement with the highest bit. */
 	public int packed() {
-		return act.running() && sent != 0 ? sent : animations.index(gait.library, gait.clip) | STEP_RATE << 16 | MOVING;
+		String clip = style == null ? gait.clip : switch (gait) {
+			case WALK -> style.clips()[0];
+			case RUN -> style.clips()[1];
+			case SPRINT -> style.clips()[2];
+			default -> gait.clip;
+		};
+		return act.running() && sent != 0 ? sent : animations.index(gait.library, clip) | STEP_RATE << 16 | MOVING;
 	}
 
 	/** The pose at this moment, or null when Minecraft animates alone. */

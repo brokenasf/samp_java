@@ -53,6 +53,7 @@ public final class PeopleTest implements FabricClientGameTest {
 			context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
 			context.runOnClient(client -> Samp.session().requestSpawn());
 			context.waitFor(client -> server.log.contains("spawned"), 200);
+			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.waitTicks(40);
 			clips();
 			names();
@@ -387,6 +388,16 @@ public final class PeopleTest implements FabricClientGameTest {
 		Samp.LOG.info("walking at {}", speed());
 		check(Math.abs(speed() - 1.56) < 0.2, "walks at " + speed());
 		context.getInput().releaseKey(InputConstants.KEY_LALT);
+		// Another skin has its own walk unless the server wants that of CJ.
+		server.push(153, new Bits().u32(0).u32(7));
+		context.waitTicks(20);
+		Samp.LOG.info("the skin of a man runs at {}", speed());
+		check(Math.abs(speed() - 4.3) < 0.2, "a man runs at " + speed());
+		context.getInput().holdKey(InputConstants.KEY_LSHIFT);
+		context.waitTicks(15);
+		check(Math.abs(speed() - 5.9) < 0.3, "a man sprints at " + speed());
+		context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
+		server.push(153, new Bits().u32(0).u32(0));
 		context.getInput().releaseKey(options -> options.keyUp);
 
 		stand(2515, 15, 1668, 90, 0);

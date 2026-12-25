@@ -162,6 +162,7 @@ public final class Sounds {
 		chat.accept("Audio stream: " + url);
 		Playing playing = new Playing(at, radius, 1, SoundSource.RECORDS, () -> WebStream.open(url).whenComplete((music, error) -> {
 			if (error != null) {
+				Samp.LOG.warn("Cannot play {}", url, error);
 				Minecraft.getInstance().execute(() -> chat.accept(Words.of("stream_failed", url)));
 			}
 		}));

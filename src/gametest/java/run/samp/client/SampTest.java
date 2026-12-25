@@ -67,6 +67,8 @@ public final class SampTest implements FabricClientGameTest {
 		context.takeScreenshot("class-selection");
 		context.runOnClient(client -> Samp.session().requestSpawn());
 		context.waitFor(client -> server.log.contains("spawned"), 200);
+		check(context.computeOnClient(client -> client.options.getCameraType()) == net.minecraft.client.CameraType.THIRD_PERSON_BACK, "the view is not from behind");
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 		context.waitTicks(60);
 		context.waitFor(client -> Samp.session().settled(), 1200);
 		Vec3 start = context.computeOnClient(client -> client.player.position());

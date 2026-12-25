@@ -7,8 +7,8 @@ public final class Steps {
 	private static final double DIVE_DEPTH = 2.4;
 	/** Metres per second. */
 	private static final double STILL = 0.4;
-	private static final double WALKING = 2.6;
-	private static final double RUNNING = 7.2;
+	private double walking = 2.6;
+	private double running = 7.2;
 	private static final double RISING = 1.5;
 	private static final double FALLING = -8;
 	/** The original lets a ped collapse after landing at this speed. */
@@ -25,6 +25,12 @@ public final class Steps {
 	private int hold;
 	private int loose;
 	private double fastest;
+
+	/** Tells the steps apart by the speeds of a style. */
+	void pace(double[] speeds) {
+		walking = (speeds[0] + speeds[1]) / 2;
+		running = (speeds[1] + speeds[2]) / 2;
+	}
 
 	/**
 	 * One tick.
@@ -45,7 +51,7 @@ public final class Steps {
 				hold--;
 			} else {
 				gait = crouched ? flat < STILL ? Gait.CROUCH : Gait.SNEAK
-						: flat < STILL ? Gait.STAND : flat < WALKING ? Gait.WALK : flat > RUNNING ? Gait.SPRINT : Gait.RUN;
+						: flat < STILL ? Gait.STAND : flat < walking ? Gait.WALK : flat > running ? Gait.SPRINT : Gait.RUN;
 			}
 		} else {
 			fly(climb);
@@ -55,7 +61,7 @@ public final class Steps {
 
 	private void land(double flat) {
 		if (loose >= LOOSE_TICKS) {
-			boolean still = flat < WALKING;
+			boolean still = flat < walking;
 			gait = fastest < HARD ? Gait.COLLAPSE : fastest < FALLING ? Gait.THUMP : Gait.LAND;
 			hold = gait == Gait.COLLAPSE ? COLLAPSE_TICKS : !still ? 0 : gait == Gait.THUMP ? THUMP_TICKS : LAND_TICKS;
 		}

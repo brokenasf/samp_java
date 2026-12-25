@@ -72,6 +72,7 @@ public final class WeaponTest implements FabricClientGameTest {
 		context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
 		context.runOnClient(client -> Samp.session().requestSpawn());
 		context.waitFor(client -> server.log.contains("spawned"), 200);
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 		context.waitTicks(40);
 		context.waitFor(client -> Samp.session().settled(), 1200);
 		context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));

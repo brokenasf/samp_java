@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.commands.RenderPass;
 
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -56,6 +57,7 @@ import run.samp.client.world.tuning.Tuning;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
 import run.samp.gta.anim.Animations;
+import run.samp.gta.anim.Walks;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Sprites;
 import run.samp.net.message.HudMessages;
@@ -172,7 +174,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			sounds = new Sounds(map.root, line -> show(Component.literal(line)));
 			people = new People(map, animations, traffic, objects, physics, nick);
 			combat = new Combat(map, animations, physics, objects, people, traffic, this);
-			body = new OwnPlayer(people, traffic, objects, physics);
+			body = new OwnPlayer(people, traffic, objects, physics, new Walks(map.root, animations));
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
 		} catch (IOException error) {
@@ -514,6 +516,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private void board(LocalPlayer player, boolean passenger) {
 		if (stage != Stage.PLAYING || spectating || !controllable) {
 			return;
+		}
+		if (boarding.walking()) {
+			return; // A second press does not stop somebody who is already on the way.
 		}
 		if (!boarding.idle()) {
 			boarding.cancel();
@@ -872,6 +877,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			case 139 -> {
 				Messages.Init init = Messages.init(in);
 				people.own(init.player());
+				if (!entered) {
+					client.options.setCameraType(CameraType.THIRD_PERSON_BACK);
+				}
 				entered = true;
 				combat.begin(init.player(), init.compensation(), init.friendlyFire() != 0);
 				traffic.manual(init.manualVehicles());
@@ -883,6 +891,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				people.markers = init.markers() != 0;
 				overlay.rules(init);
 				reports.rules(init);
+				body.rules(init.cjWalk());
 				notice(Words.of("server", init.name()));
 				select();
 			}

@@ -17,15 +17,15 @@ import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
 import run.samp.gta.map.GtaMap.Placement;
 import run.samp.gta.map.Transform;
+import run.samp.gta.anim.Walks;
 import run.samp.net.raknet.Bits;
 
 /** The body of this player: it walks, jumps, swims and falls with the speeds of the original game. */
 public final class OwnPlayer {
 	private static final int TICKS = SampPlayer.TICKS;
 	/** Metres per second, from the root movement and the length of the clips. */
-	private static final double WALK = 1.56;
-	private static final double RUN = 5.7;
-	private static final double SPRINT = 9.56;
+	/** The stick of the original grows into the full run in this share of a tick, 0x688520; 1 is a walk, 2 a run and 3 a sprint. */
+	private static final double QUICKEN = 0.07 * SampPlayer.WIRE_SPEED / TICKS;
 	private static final double SNEAK = 3.75;
 	private static final double BREAST = 2.32;
 	private static final double CRAWL = 2.78;
@@ -89,7 +89,10 @@ public final class OwnPlayer {
 	private final Traffic traffic;
 	private final Objects objects;
 	private final Physics physics;
+	private final Walks walks;
 	private Steps steps = new Steps();
+	private boolean cjWalk;
+	private double effort;
 	/** Largest and smallest x, then y, of the area the server lets the player walk in. */
 	private float[] bounds = {LIMIT, -LIMIT, LIMIT, -LIMIT};
 	private int drunk;
@@ -110,7 +113,8 @@ public final class OwnPlayer {
 	private Vec3 carried = Vec3.ZERO;
 	private int age;
 
-	public OwnPlayer(People people, Traffic traffic, Objects objects, Physics physics) {
+	public OwnPlayer(People people, Traffic traffic, Objects objects, Physics physics, Walks walks) {
+		this.walks = walks;
 		this.people = people;
 		this.traffic = traffic;
 		this.objects = objects;
@@ -254,6 +258,15 @@ public final class OwnPlayer {
 		return new Vec3(left, 0, forward).normalize().yRot((float) -Math.toRadians(player.getYRot()));
 	}
 
+	/** The walk of the skin, or that of CJ when the server wants it for everybody. */
+	private Walks.Style style() {
+		return cjWalk ? walks.player : walks.of(people.own.skin);
+	}
+
+	public void rules(boolean cjWalk) {
+		this.cjWalk = cjWalk;
+	}
+
 	/** Prepares the speeds of this tick; free: the player walks and nothing holds them. */
 	public void before(LocalPlayer player, boolean free, boolean slow) {
 		boolean crouched = player.isShiftKeyDown();
@@ -261,7 +274,12 @@ public final class OwnPlayer {
 		if (slow || !client.options.keySprint.isDown()) {
 			player.setSprinting(false);
 		}
-		double speed = crouched ? SNEAK / VANILLA_SNEAK : slow ? WALK : player.isSprinting() ? SPRINT / VANILLA_SPRINT : RUN;
+		double[] pace = style().speeds();
+		Vec3 wanted = wish(player);
+		effort = wanted.equals(Vec3.ZERO) ? 0 : Math.min(effort + QUICKEN, slow ? 1 : player.isSprinting() ? 3 : 2);
+		double upright = effort <= 1 ? pace[0] * effort : pace[(int) Math.ceil(effort) - 2] * (Math.ceil(effort) - effort)
+				+ pace[(int) Math.ceil(effort) - 1] * (1 - Math.ceil(effort) + effort);
+		double speed = crouched ? SNEAK / VANILLA_SNEAK : player.isSprinting() ? upright / VANILLA_SPRINT : upright;
 		set(player, Attributes.MOVEMENT_SPEED, speed / ATTRIBUTE);
 		// The view must not change with the speed.
 		player.getAbilities().setWalkingSpeed((float) (speed / ATTRIBUTE));
@@ -395,6 +413,8 @@ public final class OwnPlayer {
 		}
 		stand(now, grounded);
 		boolean still = acting().busy();
+		steps.pace(style().speeds());
+		acting().style = style();
 		acting().move(special == JETPACK ? Gait.HOVER
 				: steps.next(still ? 0 : way.horizontalDistance() * TICKS, way.y * TICKS, grounded, player.isShiftKeyDown(), player.isSprinting(), depth));
 		return fall(grounded, depth, way.horizontalDistance() / SampPlayer.WIRE_SPEED, way.y / SampPlayer.WIRE_SPEED);

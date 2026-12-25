@@ -53,6 +53,7 @@ public final class EditorTest implements FabricClientGameTest {
 			context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
 			context.runOnClient(client -> Samp.session().requestSpawn());
 			context.waitFor(client -> server.log.contains("spawned"), 200);
+			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.waitTicks(60);
 			server.push(44, FakeServer.vector(FakeServer.vector(new Bits().u16(BARREL).u32(MODEL), X, Y, Z), 0, 0, 0).f32(300).u8(0).u16(0xFFFF)
 					.u16(0xFFFF).u8(0));

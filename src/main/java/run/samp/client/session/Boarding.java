@@ -38,6 +38,8 @@ final class Boarding {
 	private int seat;
 	private int ticks;
 	private boolean jump;
+	/** The keys held at the start do not count as a change of mind. */
+	private boolean steady;
 	private boolean taken;
 	private Vec3 speed = Vec3.ZERO;
 
@@ -47,6 +49,11 @@ final class Boarding {
 
 	boolean idle() {
 		return stage == Stage.NONE;
+	}
+
+	/** On the way to the door. */
+	boolean walking() {
+		return stage == Stage.WALKING;
 	}
 
 	/** The player stands at the door and does not walk. */
@@ -61,6 +68,7 @@ final class Boarding {
 		seat = place;
 		stage = Stage.WALKING;
 		ticks = WALK_TICKS;
+		steady = false;
 	}
 
 	void leave() {
@@ -153,7 +161,9 @@ final class Boarding {
 	}
 
 	private void walk(Minecraft client, LocalPlayer player, Acting acting) {
-		boolean changedMind = client.options.keyDown.isDown() || client.options.keyLeft.isDown() || client.options.keyRight.isDown();
+		boolean steering = client.options.keyDown.isDown() || client.options.keyLeft.isDown() || client.options.keyRight.isDown();
+		steady |= !steering;
+		boolean changedMind = steady && steering;
 		if (--ticks <= 0 || changedMind || client.gui.screen() != null) {
 			client.options.keyUp.setDown(false);
 			cancel();

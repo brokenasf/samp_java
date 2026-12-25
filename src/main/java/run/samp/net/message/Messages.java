@@ -25,7 +25,7 @@ public final class Messages {
 	 * Rules of the game mode. Rates are milliseconds between movement packets; markers: 0 hides the players on the radar, 1 shows
 	 * everyone, 2 only those nearby; compensation: 1 and 2 let the client report its hits, 1 also in the old way of aiming.
 	 */
-	public record Init(boolean zoneNames, boolean allowWeapons, float chatRadius, boolean stunts, float tagDistance, boolean noEntrances,
+	public record Init(boolean zoneNames, boolean cjWalk, boolean allowWeapons, float chatRadius, boolean stunts, float tagDistance, boolean noEntrances,
 			boolean manualVehicles, int classes, int player, boolean tags, int markers, int hour, int weather, float gravity, boolean lan,
 			int deathMoney, boolean instantKill, int footRate, int carRate, int aimRate, int compensation, String name, int friendlyFire) {
 	}
@@ -71,7 +71,7 @@ public final class Messages {
 
 	public static Init init(Bits in) {
 		boolean zoneNames = in.bit();
-		in.bit(); // the walk of CJ
+		boolean cjWalk = in.bit();
 		boolean allowWeapons = in.bit();
 		boolean limited = in.bit();
 		float chatRadius = in.f32();
@@ -97,7 +97,7 @@ public final class Messages {
 		int compensation = in.u32();
 		String name = in.string8();
 		in.raw(VEHICLE_MODELS);
-		return new Init(zoneNames, allowWeapons, limited ? chatRadius : 0, stunts, tagDistance, noEntrances, manualVehicles, classes, player,
+		return new Init(zoneNames, cjWalk, allowWeapons, limited ? chatRadius : 0, stunts, tagDistance, noEntrances, manualVehicles, classes, player,
 				tags, markers, hour, weather, gravity, lan, deathMoney, instantKill, footRate, carRate, aimRate, compensation, name, in.u32());
 	}
 

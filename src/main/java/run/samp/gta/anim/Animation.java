@@ -126,6 +126,17 @@ public final class Animation {
 		return tracks.stream().anyMatch(track -> track.bone == 41 || track.bone == 51);
 	}
 
+	/** Metres per second that the body goes forward in the clip. */
+	double speed() {
+		for (Track track : tracks) {
+			if (track.moving && track.bone == 0) {
+				int last = track.keys.length - track.stride();
+				return duration <= 0 ? 0 : (track.keys[last + 6] - track.keys[6]) / 1024.0 / duration;
+			}
+		}
+		return 0;
+	}
+
 	/** Writes the bones this clip moves and leaves the others as they are. */
 	public void sample(float time, boolean loop, Pose pose) {
 		if (loop && duration > 0) {

@@ -23,7 +23,6 @@ import javazoom.jl.decoder.JavaLayerException;
 import javazoom.jl.decoder.SampleBuffer;
 
 import net.minecraft.client.sounds.AudioStream;
-import net.minecraft.client.sounds.JOrbisAudioStream;
 
 import org.lwjgl.BufferUtils;
 
@@ -111,17 +110,16 @@ final class WebStream implements AudioStream {
 	}
 
 	private void ogg(InputStream in) throws IOException, InterruptedException {
-		try (JOrbisAudioStream music = new JOrbisAudioStream(in)) {
-			format = music.getFormat();
-			while (!closed) {
-				ByteBuffer part = music.read(1 << 14);
-				if (part == null || !part.hasRemaining()) {
-					return;
-				}
-				byte[] bytes = new byte[part.remaining()];
-				part.get(bytes);
-				add(bytes);
+		OggMusic music = new OggMusic(in);
+		int channels = 0;
+		for (byte[] part = music.read(); part != null && !closed; part = music.read()) {
+			if (channels == 0) {
+				channels = music.channels;
+				format = new AudioFormat(music.rate, 16, channels, true, false);
+			} else if (channels != music.channels || format.getSampleRate() != music.rate) {
+				throw new IOException("The next song has another format");
 			}
+			add(part);
 		}
 	}
 

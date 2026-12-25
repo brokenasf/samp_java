@@ -31,6 +31,7 @@ public final class SampPlayer extends RemotePlayer {
 	/** Speeds on the wire are metres per fiftieth of a second. */
 	public static final double WIRE_SPEED = 50 / 20.0;
 	public static final int TICKS = 20;
+	private static final double SEEN = 300;
 	/** Farther than this from the reported place, along the ground and in height, the body jumps there. */
 	private static final double FAR = 2;
 	private static final double HIGH = 1;
@@ -271,6 +272,12 @@ public final class SampPlayer extends RemotePlayer {
 	}
 
 	/** A new body waits for its skin instead of flashing in the one of Minecraft. */
+	/** The server decides who is near; Minecraft would hide a body after some sixty metres. */
+	@Override
+	public boolean shouldRenderAtSqrDistance(double distance) {
+		return distance < SEEN * SEEN;
+	}
+
 	@Override
 	public boolean shouldRender(double x, double y, double z) {
 		Session session = Samp.session();

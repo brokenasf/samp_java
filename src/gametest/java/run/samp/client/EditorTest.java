@@ -10,6 +10,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.network.chat.Component;
 
 import run.samp.client.ui.ClassScreen;
@@ -181,16 +183,26 @@ public final class EditorTest implements FabricClientGameTest {
 		context.waitTicks(3);
 	}
 
+	/** Straight to the screen: Minecraft passes drags on only while its window has the focus, which a test cannot count on. */
 	private void drag(int axis, int dx, int dy) {
 		cursor(context.computeOnClient(client -> editor().handle(axis)));
-		context.getInput().holdMouse(0);
-		context.waitTicks(2);
-		for (int i = 0; i < 10; i++) {
-			context.getInput().moveCursor(dx / 10.0, dy / 10.0);
+		int steps = 10;
+		for (int i = 0; i <= steps + 1; i++) {
+			int step = i;
+			context.runOnClient(client -> {
+				double gui = client.getWindow().getGuiScale();
+				MouseButtonEvent event = new MouseButtonEvent(client.mouseHandler.getScaledXPos(client.getWindow()),
+						client.mouseHandler.getScaledYPos(client.getWindow()), new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+				if (step == 0) {
+					check(client.gui.screen().mouseClicked(event, false), "the handle was not caught");
+				} else if (step <= steps) {
+					client.gui.screen().mouseDragged(event, dx / gui / steps, dy / gui / steps);
+				} else {
+					client.gui.screen().mouseReleased(event);
+				}
+			});
 			context.waitTicks(1);
 		}
-		context.waitTicks(3);
-		context.getInput().releaseMouse(0);
 		context.waitTicks(3);
 	}
 

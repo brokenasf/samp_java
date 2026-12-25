@@ -44,6 +44,7 @@ public final class DoorsTest implements FabricClientGameTest {
 			ofServer();
 			ofMap();
 			car();
+			spray();
 		} catch (IOException error) {
 			throw new IllegalStateException(error);
 		}
@@ -110,6 +111,29 @@ public final class DoorsTest implements FabricClientGameTest {
 		context.getInput().releaseKey(options -> options.keyUp);
 		check(past && widest > 0.8, "the car and the door: past " + past + ", opened by " + widest + ", at " + context.computeOnClient(
 				client -> java.util.Arrays.toString(Samp.session().traffic().ridden().position()) + ", speed " + Samp.session().traffic().ridden().speed()));
+	}
+
+	private void spray() {
+		server.push(20, new Bits());
+		server.push(18, new Bits().u32(500));
+		server.push(164, FakeServer.vector(new Bits().u16(CAR + 1).u32(560), 2064, -1831.4f, 13.3f).f32(90).u8(1).u8(1).f32(600).raw(new byte[27])
+				.u32(-1).u32(-1));
+		Placement gate = context.computeOnClient(client -> Samp.session().map().placements.stream().filter(p -> p.model.id() == 5422).findFirst().orElseThrow());
+		check(context.computeOnClient(client -> gate.removed), "the gate of the spray is shut");
+		server.push(70, new Bits().u16(CAR + 1).u8(0));
+		context.waitFor(client -> Samp.session().riding() && Samp.session().traffic().ridden().id == CAR + 1, 200);
+		context.waitFor(client -> !gate.removed, 200);
+		context.takeScreenshot("spray-shut");
+		context.waitFor(client -> gate.removed, 100);
+		check(context.computeOnClient(client -> Samp.session().traffic().ridden().health()) == 1000, "the car is not repaired");
+		context.waitTicks(40);
+		check(context.computeOnClient(client -> gate.removed), "the gate shut again");
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		context.takeScreenshot("spray-open");
+		Bits report = new Bits(server.received.get(205).getLast());
+		report.u8();
+		int money = report.u32();
+		check(money == 400, "money " + money);
 	}
 
 	private void through(Placement door, int side, String name) {

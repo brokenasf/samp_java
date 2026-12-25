@@ -55,6 +55,7 @@ import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Combat;
+import run.samp.client.world.tuning.Sprays;
 import run.samp.client.world.tuning.Tuning;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
@@ -122,6 +123,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Sounds sounds;
 	private final Tuning tuning;
 	private final Doors doors;
+	private final Sprays sprays;
 	private final List<SampObject.Custom> visible = new ArrayList<>();
 	private @Nullable MapRenderer renderer;
 	private @Nullable Link link;
@@ -186,6 +188,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			body = new OwnPlayer(people, traffic, objects, physics);
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
+			sprays = new Sprays(map, traffic, new Shopping());
 			doors = new Doors(map, physics, objects, people, traffic);
 		} catch (IOException error) {
 			throw new java.io.UncheckedIOException(error);
@@ -627,6 +630,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			requestClass(selected);
 		}
 		tuning.tick();
+		sprays.tick();
 		doors.tick(spectating ? null : player);
 		combat.tick(player);
 		overlay.tick();
@@ -1148,6 +1152,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		objects.clear();
 		pickups.clear();
 		tuning.reset();
+		sprays.reset();
 		traffic.clear();
 		body.clear();
 		gaze.want(false);

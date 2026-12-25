@@ -43,3 +43,7 @@ Q и E — взгляд в стороны, 2 или Num + — задание и 
 
 `./gradlew runClientGameTest` запускает игру, входит на локальный сервер-заглушку
 и сохраняет скриншоты в `build/run/clientGameTest/screenshots`.
+
+## Чужой код
+
+MP3 в аудиопотоках разбирает [JLayer](http://www.javazoom.net) (LGPL), тексты лицензий — в `META-INF/licenses`.

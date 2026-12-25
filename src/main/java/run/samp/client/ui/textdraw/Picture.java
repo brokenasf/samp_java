@@ -37,6 +37,10 @@ public final class Picture implements AutoCloseable {
 		setup = TextureSetup.singleTexture(view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
 	}
 
+	public TextureSetup setup() {
+		return setup;
+	}
+
 	@Override
 	public void close() {
 		view.close();

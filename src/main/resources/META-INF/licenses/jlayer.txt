@@ -1,0 +1,3 @@
+JLayer 1.0.1, MP3 decoder by JavaZoom (http://www.javazoom.net), used unchanged.
+Licensed under the GNU Lesser General Public License, see LGPL-2.1.txt.
+It lies as a separate jar in META-INF/jars and may be replaced with another build.

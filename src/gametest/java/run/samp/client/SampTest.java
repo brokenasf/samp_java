@@ -61,6 +61,8 @@ public final class SampTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		context.takeScreenshot("nick");
 		context.runOnClient(client -> ((NickScreen) client.gui.screen()).enter("Carl_Tester"));
+		context.waitTicks(1);
+		context.takeScreenshot("loading");
 		context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
 		context.takeScreenshot("class-selection");
 		context.runOnClient(client -> Samp.session().requestSpawn());

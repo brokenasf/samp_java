@@ -26,6 +26,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.AlertScreen;
+import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -44,6 +45,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import run.samp.client.session.Session;
+import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.hud.Hud;
 import run.samp.gta.map.GtaMap;
 import run.samp.net.query.Query;
@@ -67,6 +69,8 @@ public final class Samp implements ClientModInitializer {
 			VanillaHudElements.HELD_ITEM_TOOLTIP);
 
 	private static @Nullable Session session;
+	/** From the choice of a server to the end of its session. */
+	private static boolean joining;
 	private static @Nullable CompletableFuture<GtaMap> map;
 
 	public static Identifier id(String path) {
@@ -78,8 +82,17 @@ public final class Samp implements ClientModInitializer {
 		return session;
 	}
 
+	/** While a server is being joined or left, the loading screens show the pictures of the game. */
+	public static boolean joining() {
+		return joining;
+	}
+
 	@Override
 	public void onInitializeClient() {
+		Path game = gamePath();
+		if (game != null) {
+			LoadingArt.load(game);
+		}
 		KeyMappingHelper.registerKeyMapping(PASSENGER);
 		KeyMappingHelper.registerKeyMapping(MAP);
 		ClientTickEvents.START_CLIENT_TICK.register(client -> {
@@ -138,6 +151,7 @@ public final class Samp implements ClientModInitializer {
 		if (session != null) {
 			session.close();
 			session = null;
+			joining = false;
 		}
 	}
 
@@ -167,6 +181,8 @@ public final class Samp implements ClientModInitializer {
 		}
 		store(NICK + address, nick);
 		store(NICK + "last", nick);
+		joining = true;
+		client.gui.setScreen(new GenericMessageScreen(Component.literal("Загрузка San Andreas...")));
 		map(root).thenApplyAsync(loaded -> {
 			try {
 				return new Session(loaded, Query.resolve(target), nick, key());
@@ -180,6 +196,7 @@ public final class Samp implements ClientModInitializer {
 				return;
 			}
 			end();
+			joining = true;
 			session = created;
 			open(client, parent);
 		}, client);
@@ -201,6 +218,7 @@ public final class Samp implements ClientModInitializer {
 	}
 
 	public static void fail(Screen parent, String reason) {
+		joining = false;
 		Minecraft client = Minecraft.getInstance();
 		client.gui.setScreen(new AlertScreen(() -> client.gui.setScreen(parent), Component.literal("SA-MP"), Component.literal(reason)));
 	}

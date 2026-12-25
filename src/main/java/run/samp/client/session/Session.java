@@ -35,6 +35,7 @@ import run.samp.client.Samp;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.render.Weather;
 import run.samp.client.sound.Sounds;
+import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.hud.Hud;
@@ -112,6 +113,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private @Nullable MapRenderer renderer;
 	private @Nullable Link link;
 	private @Nullable Reports reports;
+	/** The server has let the player in at least once. */
+	private boolean entered;
 	private Stage stage = Stage.JOINING;
 	private Messages.@Nullable Spawn spawn;
 	private int classes;
@@ -263,6 +266,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	public void draw(GuiGraphicsExtractor graphics) {
+		if (!entered && LoadingArt.wanted()) {
+			// The empty world behind is covered until the server has answered.
+			LoadingArt.draw(graphics, 1, -1, null);
+			return;
+		}
 		if (overlay != null) {
 			overlay.draw(graphics, bare() || client.player == null ? null : new Hud.Status(health, armour, money, hour, minute, combat));
 		}
@@ -788,6 +796,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			case 139 -> {
 				Messages.Init init = Messages.init(in);
 				people.own(init.player());
+				entered = true;
 				combat.begin(init.player(), init.compensation(), init.friendlyFire() != 0);
 				traffic.manual(init.manualVehicles());
 				classes = init.classes();

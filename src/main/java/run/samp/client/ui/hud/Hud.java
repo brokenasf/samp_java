@@ -36,6 +36,8 @@ public final class Hud implements AutoCloseable {
 	}
 
 	private static final float GRID = 448;
+	private static final int GOTHIC = 0;
+	private static final int PLAIN = 1;
 	private static final int PRICEDOWN = 3;
 	private static final int DEATHS = 5;
 	private static final int NOBODY = 0xFFFF;
@@ -197,8 +199,8 @@ public final class Hud implements AutoCloseable {
 				status.money < 0 ? 0xFFB4191D : 0xFF36682C);
 		float y = 114 * unit;
 		if (wanted > 0) {
-			// The bracket of this font is a star.
-			write(graphics, "]".repeat(wanted), right, y, 0.95f * unit, 0xFFBD9A27);
+			// The bracket of the first style is a star.
+			write(graphics, "]".repeat(wanted), GOTHIC, right, y, 0.52f * unit, 0.95f * unit, 0xFFBD9A27);
 			y += 22 * unit;
 		}
 		drawDeaths(graphics, Math.round(right / gui), Math.round((y + 10 * unit) / gui));
@@ -242,13 +244,13 @@ public final class Hud implements AutoCloseable {
 			quads.add(left, y, left + wide, y + high, 0, 0, 1, 1, -1);
 			quads.draw(graphics);
 		}
-		float gui = client.getWindow().getGuiScale();
-		int middle = Math.round((left + wide / 2) / gui);
 		if (Guns.counted(weapon)) {
 			int clip = combat.arsenal.clip();
 			int rest = combat.arsenal.total();
-			graphics.centeredText(client.font, combat.arsenal.clips() ? rest - clip + "-" + clip : String.valueOf(rest), middle,
-					Math.round((y + high - 8 * unit) / gui), 0xFFAFC7E1);
+			String text = combat.arsenal.clips() ? rest - clip + "-" + clip : String.valueOf(rest);
+			float cell = 0.285f * unit;
+			float rise = 0.6f * unit;
+			write(graphics, text, PLAIN, left + (wide + width(text, PLAIN, cell, rise)) / 2, y + 43 * unit, cell, rise, 0xFFAFC7E1);
 		}
 	}
 
@@ -284,14 +286,25 @@ public final class Hud implements AutoCloseable {
 
 	/** Right-aligned text in the font of the money counter. */
 	private void write(GuiGraphicsExtractor graphics, String text, float right, float y, float scale, int argb) {
-		Lettering.Layout layout = letters.layout(List.of(List.of(new Lettering.Run(text, Lettering.BASE))), PRICEDOWN, scale * 0.55f, scale, true, 0,
+		write(graphics, text, PRICEDOWN, right, y, scale * 0.55f, scale, argb);
+	}
+
+	/** Returns the width of the text. */
+	private float width(String text, int style, float cell, float rise) {
+		return letters.layout(List.of(List.of(new Lettering.Run(text, Lettering.BASE))), style, cell, rise, true, 0, Float.MAX_VALUE).lines()
+				.getFirst().width;
+	}
+
+	/** Right-aligned text with a dark edge; cell and rise are the sizes of a letter. */
+	private void write(GuiGraphicsExtractor graphics, String text, int style, float right, float y, float cell, float rise, int argb) {
+		Lettering.Layout layout = letters.layout(List.of(List.of(new Lettering.Run(text, Lettering.BASE))), style, cell, rise, true, 0,
 				Float.MAX_VALUE);
 		Lettering.Line line = layout.lines().getFirst();
 		float x = right - line.width;
 		Quads quads = Lettering.batch(layout);
 		for (int dx = -1; dx <= 1; dx++) {
 			for (int dy = -1; dy <= 1; dy++) {
-				Lettering.paint(quads, layout, line, x + dx * scale, y + dy * scale, 0xFF000000, true);
+				Lettering.paint(quads, layout, line, x + dx * rise, y + dy * rise, 0xFF000000, true);
 			}
 		}
 		Lettering.paint(quads, layout, line, x, y, argb, true);

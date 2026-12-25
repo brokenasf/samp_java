@@ -25,6 +25,12 @@ public final class Motion {
 	private static final float CORRECTION = 0.25f;
 	/** Ticks without a report after which a vehicle is no longer carried by its last speed. */
 	private static final int SILENCE = 20;
+	/** The same for turning. */
+	private static final int TURN_SILENCE = 4;
+	/** Seconds between two reports from which the speed of turning can be told, and the fastest turn that is no tumble. */
+	private static final float SHORT = 0.03f;
+	private static final float LONG = 0.5f;
+	private static final float TUMBLE = 6;
 
 	private static final float REVERSE = 10;
 	/** Acceleration that tyres with a traction of 1 can pass to the road. */
@@ -61,6 +67,10 @@ public final class Motion {
 	private final Quaternionf fromTurn;
 	private final Vector3f target;
 	private final Quaternionf targetTurn;
+	/** Turning between the last two reports, in radians per second about the axes of the world. */
+	private final Vector3f rate = new Vector3f();
+	private final Quaternionf told = new Quaternionf();
+	private long heard;
 	private int silent = SILENCE;
 	private final Rails rails;
 	/** Place on the railway; null for everything else and while the reports of others move the train. */
@@ -96,12 +106,26 @@ public final class Motion {
 
 	// ---------- reports of others ----------
 
-	public void report(float[] position, Quaternionf rotation, float @Nullable [] speed) {
-		target.set(position);
+	/**
+	 * A report tells the place at the moment it arrived, and the last tick stood for another one: the vehicle has gone on since then.
+	 * Taken as the place of the tick, it would throw a fast vehicle back or forth by up to a tick of its way.
+	 */
+	public void report(float[] position, Quaternionf rotation, float[] speed, long arrived, long clock) {
+		float late = Math.clamp((clock - arrived) * 1e-9f, -LONG, LONG);
+		velocity.set(speed).mul(WIRE);
+		target.set(position).fma(late, velocity);
 		targetTurn.set(rotation).normalize();
-		if (speed != null) {
-			velocity.set(speed).mul(WIRE);
+		float since = (arrived - heard) * 1e-9f;
+		rate.zero();
+		if (silent < SILENCE && since < LONG) {
+			rate.set(between(told, targetTurn)).div(Math.max(SHORT, since));
+			if (rate.length() > TUMBLE) {
+				rate.zero();
+			}
 		}
+		told.set(targetTurn);
+		heard = arrived;
+		advance(targetTurn, late);
 		silent = 0;
 		ground = null;
 		spot = null;
@@ -110,6 +134,20 @@ public final class Motion {
 			turn.set(targetTurn);
 			from.set(at);
 			fromTurn.set(turn);
+		}
+	}
+
+	/** The turn from one pose to another: its axis in the world, as long as the angle. */
+	private static Vector3f between(Quaternionf before, Quaternionf after) {
+		Quaternionf change = new Quaternionf(after).mul(new Quaternionf(before).conjugate());
+		float sign = change.w < 0 ? -2 : 2;
+		return new Vector3f(change.x, change.y, change.z).mul(sign);
+	}
+
+	private void advance(Quaternionf pose, float seconds) {
+		float speed = rate.length();
+		if (speed > 1e-4f) {
+			pose.premul(new Quaternionf().rotateAxis(speed * seconds, rate.x / speed, rate.y / speed, rate.z / speed));
 		}
 	}
 
@@ -182,6 +220,10 @@ public final class Motion {
 		at.lerp(target, CORRECTION).fma(silent < SILENCE ? TICK * (1 - CORRECTION) : 0, velocity);
 		if (at.distanceSquared(target) < 1e-6f) {
 			at.set(target);
+		}
+		if (silent < TURN_SILENCE) {
+			advance(turn, TICK);
+			advance(targetTurn, TICK);
 		}
 		turn.slerp(targetTurn, 0.4f);
 		steer += (steering * -type.handling.steeringLock() * 0.6f - steer) * 0.3f;
@@ -576,9 +618,7 @@ public final class Motion {
 
 	/** Turning speed of the last tick, in radians per step of the original game. */
 	public Vector3f turning() {
-		Quaternionf change = new Quaternionf(turn).mul(new Quaternionf(fromTurn).conjugate());
-		float sign = change.w < 0 ? -2 : 2;
-		return new Vector3f(change.x, change.y, change.z).mul(sign / (TICK * WIRE));
+		return between(fromTurn, turn).div(TICK * WIRE);
 	}
 
 	public float distance() {

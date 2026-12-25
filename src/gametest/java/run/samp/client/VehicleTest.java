@@ -1,12 +1,20 @@
 package run.samp.client;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Random;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.Consumer;
 
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 
@@ -37,6 +45,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
 			objects();
+			smooth();
 			looks();
 			driving();
 			others();
@@ -540,6 +549,196 @@ public final class VehicleTest implements FabricClientGameTest {
 		check(new Bits(server.received.get(1136).getFirst()).u16() == 60, "another vehicle was lost");
 	}
 
+	// ---------- smoothness ----------
+
+	/** Called at the end of every client tick: the test itself may miss one. */
+	private static volatile Consumer<Traffic> watcher = traffic -> {
+	};
+
+	/** The largest change from one tick to the next of the step along the nose, the height, the pitch and the turn, and the distance of a body from its seat. */
+	private static final class Jitter {
+		private final int vehicle;
+		private final int person;
+		private Vec3 at;
+		private double[] before;
+		private int ticks;
+		private double step;
+		private double height;
+		private double pitch;
+		private double turn;
+		private double seat;
+		private double squares;
+		private double travelled;
+
+		Jitter(int vehicle, int person) {
+			this.vehicle = vehicle;
+			this.person = person;
+		}
+
+		void tick(Traffic traffic) {
+			Traffic.Vehicle v = traffic.vehicle(vehicle);
+			Vec3 now = v.centre(1);
+			Vec3 nose = v.point(new float[] {0, 1, 0}).subtract(now);
+			double yaw = v.yaw(1);
+			if (at != null) {
+				Vec3 way = now.subtract(at);
+				double[] next = {way.dot(nose), now.y, nose.y, yaw, before == null ? 0 : Mth.wrapDegrees(yaw - before[3])};
+				if (ticks++ > 10) {
+					double change = next[0] - before[0];
+					step = Math.max(step, Math.abs(change));
+					squares += change * change;
+					height = Math.max(height, Math.abs(next[1] - before[1]));
+					pitch = Math.max(pitch, Math.toDegrees(Math.abs(next[2] - before[2])));
+					turn = Math.max(turn, Math.abs(next[4] - before[4]));
+					if (person >= 0) {
+						seat = Math.max(seat, loose(traffic, v, 0, Samp.session().people().player(person).body));
+					}
+					if (traffic.ridden() == v) {
+						seat = Math.max(seat, loose(traffic, v, traffic.seat(), Minecraft.getInstance().player));
+					}
+					travelled += next[0];
+				}
+				before = next;
+			}
+			at = now;
+		}
+
+		void check(String what, double limit) {
+			Samp.LOG.info(String.format(java.util.Locale.ROOT, "jitter %s: step %.3f m (rms %.3f), height %.4f m, pitch %.3f deg, turn %.2f deg, seat %.4f m, went %.1f m in %d ticks",
+					what, step, Math.sqrt(squares / Math.max(1, ticks - 11)), height, pitch, turn, seat, travelled, ticks));
+			// The railway climbs a little, and a turn starts at once.
+			VehicleTest.check(ticks > 20 && step < limit && height < 0.04 && pitch < 0.5 && turn < 1.2 && seat < 0.05, what + " shakes");
+		}
+	}
+
+	/** Another car and the own one go straight, turn and brake, backwards and forwards. */
+	private void smooth() {
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			if (Samp.session() != null) {
+				watcher.accept(Samp.session().traffic());
+			}
+		});
+		server.push(162, new Bits());
+		server.push(137, new Bits().u16(6).u32(0x00FF00FF).u8(0).string8("Driver"));
+		server.push(32, FakeServer.vector(new Bits().u16(6).u8(255).u32(0), 1850, LANE, RUNWAY + 1).f32(270).u32(0xFF8800FF).u8(4).raw(new byte[22]));
+		for (int way : new int[] {-1, 1}) {
+			server.push(164, vehicle(72, 596, 1850, LANE, 270, 0, 1, 0, 0, 0, 0, true, new int[0], 0));
+			context.waitTicks(5);
+			server.push(70, new Bits().u16(72).u8(1));
+			context.waitTicks(5);
+			report(way);
+			server.push(165, new Bits().u16(72));
+			context.waitTicks(5);
+		}
+		server.push(163, new Bits().u16(6));
+		server.push(164, vehicle(75, 435, 1880, -2494, 270, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+		take(74, 403, 1900, -2494, RUNWAY + 1.3f, 270);
+		server.push(148, new Bits().u16(75).u16(74));
+		context.waitTicks(10);
+		back("truck", 74, 75);
+		server.push(165, new Bits().u16(74));
+		server.push(165, new Bits().u16(75));
+		take(76, 537, 2555.46f, 2292.25f, 3.5f, 194);
+		back("train", 76, 77);
+		server.push(165, new Bits().u16(76));
+		for (int way : new int[] {-1, 1}) {
+			take(73, 411, 1850, -2494, RUNWAY + 0.7f, 270);
+			Jitter jitter = new Jitter(73, -1);
+			watcher = jitter::tick;
+			context.getInput().holdKey(options -> way < 0 ? options.keyDown : options.keyUp);
+			context.waitTicks(40);
+			context.getInput().holdKeyFor(options -> options.keyRight, 40);
+			context.getInput().releaseKey(options -> way < 0 ? options.keyDown : options.keyUp);
+			context.getInput().holdKeyFor(options -> way < 0 ? options.keyUp : options.keyDown, 12);
+			watcher = traffic -> {
+			};
+			// The motor and the brakes of this car change the step by up to 0.03 m in every tick.
+			jitter.check("own " + (way < 0 ? "backwards" : "forwards"), 0.05);
+			server.push(165, new Bits().u16(73));
+			context.waitTicks(5);
+		}
+	}
+
+	/** The own truck and train push what hangs behind them. */
+	private void back(String what, int first, int second) {
+		Jitter front = new Jitter(first, -1);
+		Jitter behind = new Jitter(second, -1);
+		watcher = traffic -> {
+			front.tick(traffic);
+			behind.tick(traffic);
+		};
+		context.getInput().holdKeyFor(options -> options.keyDown, 60);
+		watcher = traffic -> {
+		};
+		front.check("own " + what + " backwards", 0.05);
+		behind.check("behind the " + what, 0.05);
+	}
+
+	private record Sent(long at, Bits packet) {
+	}
+
+	/** The way of a driver on the clock, told in packets that leave every 30 to 120 ms and are up to 15 ms late. */
+	private void report(int way) {
+		Random random = new Random(7);
+		List<Sent> packets = new ArrayList<>();
+		double x = 1850;
+		double y = LANE;
+		double heading = Math.toRadians(270);
+		double speed = 10 * way;
+		int next = 0;
+		for (int ms = 0; ms < 5500; ms++) {
+			heading += ms >= 2500 && ms < 4000 ? 0.0006 : 0;
+			speed = ms >= 4000 ? way * Math.max(0, Math.abs(speed) - 0.008) : speed;
+			x -= Math.sin(heading) * speed / 1000;
+			y += Math.cos(heading) * speed / 1000;
+			if (ms == next) {
+				packets.add(new Sent((ms + random.nextInt(16)) * 1_000_000L, remote(6, 72, (float) x, (float) y, heading, speed)));
+				next += 30 + random.nextInt(91);
+			}
+		}
+		String[] names = {"straight", "turning", "braking"};
+		Jitter[] parts = new Jitter[names.length];
+		for (int i = 0; i < parts.length; i++) {
+			parts[i] = new Jitter(72, 6);
+		}
+		long start = System.nanoTime();
+		watcher = traffic -> {
+			long ms = (System.nanoTime() - start) / 1_000_000;
+			parts[ms < 2600 ? 0 : ms < 4100 ? 1 : 2].tick(traffic);
+		};
+		Thread sender = new Thread(() -> {
+			for (Sent sent : packets) {
+				LockSupport.parkNanos(sent.at - (System.nanoTime() - start));
+				server.packet(sent.packet);
+			}
+		}, "Driver");
+		sender.setDaemon(true);
+		sender.start();
+		while (System.nanoTime() - start < 5_600_000_000L) {
+			context.waitTick();
+		}
+		watcher = traffic -> {
+		};
+		for (int i = 0; i < parts.length; i++) {
+			parts[i].check("other " + (way < 0 ? "backwards " : "forwards ") + names[i], LIMITS[i]);
+		}
+	}
+
+	private static final double[] LIMITS = {0.08, 0.08, 0.1};
+
+	/** Server form of the packet of a driver with any heading, in radians, and speed along the nose. */
+	private static Bits remote(int player, int vehicle, float x, float y, double heading, double speed) {
+		Bits out = new Bits().u8(200).u16(player).u16(vehicle).u16(0).u16(0).u16(speed < 0 ? 32 : 8);
+		double z = -Math.sin(heading / 2);
+		out.bit(Math.cos(heading / 2) < 0).bit(false).bit(false).bit(z < 0).u16(0).u16(0).u16((int) Math.round(Math.abs(z) * 65535));
+		FakeServer.vector(out, x, y, RUNWAY + 0.72f).f32((float) Math.abs(speed / 50));
+		if (speed != 0) {
+			double sign = Math.signum(speed);
+			out.u16((int) Math.round((1 - Math.sin(heading) * sign) * 32767.5)).u16((int) Math.round((1 + Math.cos(heading) * sign) * 32767.5)).u16(32768);
+		}
+		return out.u16(1000).u8(0xF0).u8(0).bit(true).bit(false).bit(false).bit(false);
+	}
+
 	// ---------- another driver ----------
 
 	private static final float LANE = -2486;
@@ -547,8 +746,8 @@ public final class VehicleTest implements FabricClientGameTest {
 	/** Server form of a driver packet for a vehicle that goes east. */
 	private static Bits remote(int player, int vehicle, float x, float y, float speed, int health, boolean siren, int trailer) {
 		Bits out = new Bits().u8(200).u16(player).u16(vehicle).u16(0).u16(0).u16(8);
-		// w is negative and x and y are zero: the quaternion of the protocol is inverted.
-		out.bit(true).bit(false).bit(false).bit(false).u16(0).u16(0).u16(46340);
+		// w and z are negative, x and y are zero: the quaternion of the protocol is inverted.
+		out.bit(true).bit(false).bit(false).bit(true).u16(0).u16(0).u16(46340);
 		FakeServer.vector(out, x, y, RUNWAY + 0.72f).f32(speed / 50).u16(65535).u16(32767).u16(32767);
 		out.u16(health).u8(0xF0).u8(0).bit(siren).bit(false).bit(false).bit(trailer != 0);
 		return trailer == 0 ? out : out.u16(trailer);

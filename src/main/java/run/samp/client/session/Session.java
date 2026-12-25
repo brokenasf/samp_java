@@ -200,12 +200,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	@Override
 	public void packet(int id, Bits body) {
+		long arrived = System.nanoTime();
 		events.add(() -> guarded("packet " + id, () -> {
 			int kind = body.u8();
 			if (kind == BULLET) {
 				combat.bullet(body);
 			} else {
-				people.sync(kind, body);
+				people.sync(kind, body, arrived);
 			}
 		}));
 	}

@@ -377,15 +377,15 @@ public final class People {
 		}
 	}
 
-	/** Movement packets; the packet id has been read. */
-	public void sync(int id, Bits in) {
+	/** Movement packets; the packet id has been read. arrived is the moment of the network thread, by the clock of nanoTime. */
+	public void sync(int id, Bits in, long arrived) {
 		if (id == 208) {
 			markers(in);
 			return;
 		}
 		if (id == 209 || id == 210) {
 			in.u16();
-			traffic.sync(id, in);
+			traffic.sync(id, in, arrived);
 			return;
 		}
 		if (id != 207 && id != 200 && id != 211 && id != 203) {
@@ -420,7 +420,7 @@ public final class People {
 				person.vehicle = in.u16();
 				person.seat = 0;
 				person.leaning = false;
-				traffic.driven(person.vehicle, in);
+				traffic.driven(person.vehicle, in, arrived);
 				Traffic.Vehicle driven = traffic.vehicle(person.vehicle);
 				if (driven != null) {
 					person.keys = driven.keys();

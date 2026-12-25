@@ -46,6 +46,11 @@ public final class Traffic {
 	private static final int LIMIT = 2000;
 	private static final int NOBODY = 0xFFFF;
 
+	private static final long TICK_NANOS = 50_000_000;
+	/** A clock farther off than this is set anew, otherwise it comes nearer by one part in so many each tick. */
+	private static final long CLOCK_LIMIT = 250_000_000;
+	private static final int CLOCK_SHARE = 10;
+
 	private static final int ALARM = 400;
 	private static final int DOOR_TIME = 25;
 	private static final int BONNET = 0;
@@ -304,6 +309,8 @@ public final class Traffic {
 	private boolean ghosts;
 	private int area;
 	private int ticks;
+	/** The moment the last tick stands for, by nanoTime. Ticks come unevenly or two at once, but each moves the world by the same time. */
+	private long clock = System.nanoTime();
 	/** The vehicle this player was the last to drive; its loss is reported to the server. */
 	private int last = NOBODY;
 	private int inspected = NOBODY;
@@ -549,7 +556,7 @@ public final class Traffic {
 	}
 
 	/** Packets about vehicles without a driver; the vehicle comes first. */
-	void sync(int id, Bits in) {
+	void sync(int id, Bits in, long arrived) {
 		Vehicle vehicle = vehicles.get(in.u16());
 		if (vehicle == null || vehicle == ridden && seat == 0) {
 			return;
@@ -557,7 +564,7 @@ public final class Traffic {
 		if (id == 210) {
 			float[] position = in.vector();
 			float w = in.real();
-			vehicle.motion.report(position, new Quaternionf(-in.real(), -in.real(), -in.real(), w), in.vector());
+			vehicle.motion.report(position, new Quaternionf(-in.real(), -in.real(), -in.real(), w), in.vector(), arrived, clock);
 			vehicle.freed = 0;
 			return;
 		}
@@ -571,12 +578,12 @@ public final class Traffic {
 		float[] velocity = in.vector();
 		in.vector();
 		vehicle.loose = false;
-		vehicle.motion.report(position, new Quaternionf().setFromNormalized(new Matrix3f(right, nose, right.cross(nose, new Vector3f()))), velocity);
+		vehicle.motion.report(position, new Quaternionf().setFromNormalized(new Matrix3f(right, nose, right.cross(nose, new Vector3f()))), velocity, arrived, clock);
 		health(vehicle, in.real());
 	}
 
 	/** The rest of a driver packet after the number of the vehicle. */
-	void driven(int id, Bits in) {
+	void driven(int id, Bits in, long arrived) {
 		int leftRight = in.i16();
 		in.u16();
 		int keys = in.u16();
@@ -601,7 +608,7 @@ public final class Traffic {
 			return;
 		}
 		// The quaternion of the protocol is inverted.
-		vehicle.motion.report(position, new Quaternionf(-q[1], -q[2], -q[3], q[0]), velocity);
+		vehicle.motion.report(position, new Quaternionf(-q[1], -q[2], -q[3], q[0]), velocity, arrived, clock);
 		vehicle.loose = false;
 		vehicle.keys = keys;
 		vehicle.weapon = weapon;
@@ -765,6 +772,8 @@ public final class Traffic {
 	/** Moves every vehicle except the one this player drives. */
 	public void tick() {
 		ticks++;
+		long ahead = System.nanoTime() - clock - TICK_NANOS;
+		clock += TICK_NANOS + (Math.abs(ahead) > CLOCK_LIMIT ? ahead : ahead / CLOCK_SHARE);
 		for (Vehicle vehicle : vehicles.values()) {
 			vehicle.motion.begin();
 			vehicle.shell.tick();

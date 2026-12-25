@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
@@ -22,6 +24,7 @@ public final class WeaponTest implements FabricClientGameTest {
 	private static final int DEAGLE = 24;
 	private static final int SHOTGUN = 25;
 	private static final int NOBODY = 0xFFFF;
+	private static final int CAR = 20;
 	private static final float X = 2495.3f;
 	private static final float Y = -1687.2f;
 	private static final float Z = 13.4f;
@@ -78,6 +81,8 @@ public final class WeaponTest implements FabricClientGameTest {
 		shotgun(context, server);
 		melee(context, server);
 		blasts(context, server);
+		fires(context, server);
+		vehicles(context, server);
 		hands(context, server);
 		wounds(context, server);
 
@@ -270,6 +275,104 @@ public final class WeaponTest implements FabricClientGameTest {
 		check(server.damage.size() == 1 && server.damage.get(0).startsWith("take 65535 "), "explosion " + server.damage);
 		server.push(14, new Bits().f32(100));
 		context.waitTicks(2);
+	}
+
+	private static void heal(ClientGameTestContext context, FakeServer server) {
+		server.push(14, new Bits().f32(100));
+		server.push(66, new Bits().f32(100));
+		server.push(147, new Bits().u16(CAR).f32(1000));
+		context.waitTicks(3);
+	}
+
+	/** Fire and jets hurt little by little, tear gas is a cloud. */
+	private static void fires(ClientGameTestContext context, FakeServer server) {
+		for (int weapon : new int[] {37, 42, 41}) {
+			heal(context, server);
+			server.push(21, new Bits());
+			give(context, server, weapon, 500);
+			stand(context, server, 0, 0, X, Y + 3);
+			face(context, server, X, Y + 3, Z);
+			server.damage.clear();
+			context.getInput().holdKey(options -> options.keyUse);
+			context.getInput().holdKeyFor(options -> options.keyAttack, 12);
+			context.takeScreenshot("weapon-jet-" + weapon);
+			context.getInput().releaseKey(options -> options.keyUse);
+			Samp.LOG.info("jet {} {}", weapon, server.damage);
+			String wound = weapon == 37 ? "give 5 0.41 37 3" : "give 5 0.33 " + weapon + " 3";
+			check(server.damage.contains(wound), "jet " + weapon + " " + server.damage);
+			check(context.computeOnClient(client -> Samp.session().combat().arsenal.total()) < 500, "the jet takes ammunition");
+			context.waitTicks(50);
+		}
+		heal(context, server);
+		stand(context, server, 0, 0, X + 30, Y);
+		face(context, server, X, Y + 8, Z);
+		server.damage.clear();
+		server.push(79, FakeServer.vector(new Bits(), X, Y, Z - 0.8f).u32(1).f32(5));
+		context.waitTicks(20);
+		context.takeScreenshot("weapon-fire");
+		check(server.damage.contains("take 65535 0.41 37 3"), "fire " + server.damage);
+		context.waitTicks(190);
+		heal(context, server);
+		server.push(21, new Bits());
+		give(context, server, 17, 1);
+		context.getInput().holdKeyFor(options -> options.keyAttack, 2);
+		context.waitTicks(100);
+		context.takeScreenshot("weapon-gas");
+		Samp.LOG.info("gas {}", server.damage);
+		context.waitTicks(330);
+	}
+
+	private static float health(ClientGameTestContext context) {
+		return context.computeOnClient(client -> Samp.session().traffic().vehicle(CAR).health());
+	}
+
+	/** Bullets and rockets spoil a car; a passenger leans out of it and a driver shoots aside. */
+	private static void vehicles(ClientGameTestContext context, FakeServer server) {
+		heal(context, server);
+		server.push(21, new Bits());
+		give(context, server, M4, 200);
+		shoot(context, server, 2489, -1684, 13.1f);
+		float lost = 1000 - health(context);
+		check(lost > 0 && Math.abs(lost / 30 - Math.round(lost / 30)) < 0.01, "bullets take " + lost);
+		check(server.damage.isEmpty(), "nothing is told about the car " + server.damage);
+		heal(context, server);
+		give(context, server, 36, 1);
+		face(context, server, 2489, -1684, 15);
+		context.getInput().holdKey(options -> options.keyUse);
+		context.waitTicks(6);
+		context.getInput().holdKeyFor(options -> options.keyAttack, 2);
+		context.waitTicks(25);
+		context.getInput().releaseKey(options -> options.keyUse);
+		Samp.LOG.info("homing rocket: {}", health(context));
+		check(health(context) < 1000, "the rocket has missed the car");
+
+		heal(context, server);
+		server.push(21, new Bits());
+		give(context, server, 28, 200);
+		server.push(70, new Bits().u16(CAR).u8(1));
+		context.waitTicks(10);
+		context.getInput().holdKeyFor(InputConstants.KEY_H, 3);
+		server.bullets.clear();
+		context.getInput().holdKeyFor(options -> options.keyAttack, 10);
+		context.takeScreenshot("weapon-passenger");
+		byte[] seated = server.received.get(211).getLast();
+		check((seated[3] & 64) != 0 && (seated[3] & 63) == 1 && (seated[4] & 63) == 28, "passenger packet " + Arrays.toString(seated));
+		check(!server.bullets.isEmpty() && Bullet.read(server.bullets.get(0)).weapon == 28, "no bullets of the passenger");
+		check(server.aims.getLast()[1] == 55, "camera mode of the passenger");
+
+		server.push(70, new Bits().u16(CAR).u8(0));
+		context.waitTicks(10);
+		int before = context.computeOnClient(client -> Samp.session().combat().arsenal.total());
+		server.bullets.clear();
+		context.getInput().holdKey(InputConstants.KEY_E);
+		context.getInput().holdKeyFor(InputConstants.KEY_LCONTROL, 10);
+		context.takeScreenshot("weapon-driver");
+		context.getInput().releaseKey(InputConstants.KEY_E);
+		check(context.computeOnClient(client -> Samp.session().combat().arsenal.total()) < before, "the driver does not shoot");
+		check(server.bullets.isEmpty(), "the original tells nothing about the shots of a driver");
+		server.push(71, new Bits());
+		context.waitTicks(60);
+		heal(context, server);
 	}
 
 	/** The arms hold every kind of weapon before the eyes. */

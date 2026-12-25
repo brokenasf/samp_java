@@ -6,6 +6,10 @@ import java.util.List;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.phys.Vec3;
 
+import org.jspecify.annotations.Nullable;
+
+import run.samp.client.world.Traffic;
+
 /** Grenades, bottles and rockets on their way. Speeds are metres per tick. */
 final class Projectiles {
 	/** Owner is a player number of the protocol. */
@@ -19,6 +23,10 @@ final class Projectiles {
 	private static final double GRAVITY = 0.0245;
 	private static final double BOUNCE = 0.35;
 	private static final int GRENADE_TICKS = 40;
+	private static final int GAS_TICKS = 50;
+	/** Part of its way that a homing rocket turns to the target every tick, and the distance at which it goes off. */
+	private static final double TURN = 0.2;
+	private static final double NEAR = 2;
 	private static final int ROCKET_TICKS = 70;
 
 	private static final class Shell {
@@ -27,6 +35,8 @@ final class Projectiles {
 		Vec3 at;
 		Vec3 speed;
 		int age;
+		/** Followed by a homing rocket. */
+		Traffic.@Nullable Vehicle target;
 
 		Shell(int weapon, int owner, Vec3 at, Vec3 speed) {
 			this.weapon = weapon;
@@ -51,13 +61,21 @@ final class Projectiles {
 		return weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET;
 	}
 
-	void launch(int weapon, int owner, Vec3 from, Vec3 way) {
-		shells.add(new Shell(weapon, owner, from, rocket(weapon) ? way.scale(ROCKET) : way.scale(THROW).add(0, LIFT, 0)));
+	void launch(int weapon, int owner, Vec3 from, Vec3 way, Traffic.@Nullable Vehicle target) {
+		Shell shell = new Shell(weapon, owner, from, rocket(weapon) ? way.scale(ROCKET) : way.scale(THROW).add(0, LIFT, 0));
+		shell.target = target;
+		shells.add(shell);
 	}
 
 	void tick() {
 		for (Shell shell : List.copyOf(shells)) {
 			boolean flies = rocket(shell.weapon);
+			boolean reached = false;
+			if (shell.target != null) {
+				Vec3 rest = shell.target.centre(1).subtract(shell.at);
+				reached = rest.length() < NEAR;
+				shell.speed = shell.speed.normalize().lerp(rest.normalize(), TURN).normalize().scale(ROCKET);
+			}
 			if (!flies) {
 				shell.speed = shell.speed.add(0, -GRAVITY, 0);
 			}
@@ -71,8 +89,9 @@ final class Projectiles {
 				shell.speed = new Vec3(shell.speed.x * BOUNCE, Math.abs(shell.speed.y) * BOUNCE, shell.speed.z * BOUNCE);
 			}
 			shell.age++;
-			boolean burns = hit && (flies || shell.weapon == Guns.MOLOTOV) || flies && shell.age >= ROCKET_TICKS
-					|| shell.weapon != Guns.SATCHEL && shell.age >= (shell.weapon == Guns.MOLOTOV ? ROCKET_TICKS * 2 : GRENADE_TICKS);
+			int fuseTicks = shell.weapon == Guns.MOLOTOV ? ROCKET_TICKS * 2 : shell.weapon == Guns.TEARGAS ? GAS_TICKS : GRENADE_TICKS;
+			boolean burns = reached || hit && (flies || shell.weapon == Guns.MOLOTOV) || flies && shell.age >= ROCKET_TICKS
+					|| shell.weapon != Guns.SATCHEL && !flies && shell.age >= fuseTicks;
 			if (burns) {
 				shells.remove(shell);
 				fuse.burn(shell.at, shell.weapon, shell.owner);

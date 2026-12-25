@@ -74,6 +74,30 @@ final class Effects {
 		level().playLocalSound(at.x, at.y, at.z, fire ? SoundEvents.FIRECHARGE_USE : SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4, 1, false);
 	}
 
+	void fire(Vec3 at) {
+		spray(ParticleTypes.FLAME, at.add((Math.random() - 0.5) * 0.8, Math.random() * 0.6, (Math.random() - 0.5) * 0.8), 0.02);
+		if (Math.random() < 0.3) {
+			spray(ParticleTypes.LARGE_SMOKE, at.add(0, 1, 0), 0.02);
+		}
+	}
+
+	/** Puffs of tear gas around the shell. */
+	void gas(Vec3 at, double reach) {
+		for (int i = 0; i < 3; i++) {
+			var random = level().getRandom();
+			spray(ParticleTypes.CLOUD, at.add(random.nextGaussian() * reach / 2, random.nextDouble() * 2, random.nextGaussian() * reach / 2), 0.02);
+		}
+	}
+
+	/** The jet of a flamethrower, a spray can or an extinguisher. */
+	void jet(int weapon, Vec3 from, Vec3 way, double length) {
+		SimpleParticleType type = weapon == Guns.FLAMETHROWER ? ParticleTypes.FLAME : weapon == Guns.SPRAYCAN ? ParticleTypes.WITCH : ParticleTypes.CLOUD;
+		for (int i = 0; i < 6; i++) {
+			double far = Math.random() * length;
+			spray(type, from.add(way.scale(far)), 0.01 + far * 0.01);
+		}
+	}
+
 	private static void spray(SimpleParticleType type, Vec3 at, double speed) {
 		var random = level().getRandom();
 		level().addParticle(type, at.x, at.y, at.z, random.nextGaussian() * speed, random.nextGaussian() * speed, random.nextGaussian() * speed);

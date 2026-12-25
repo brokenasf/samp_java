@@ -1,8 +1,10 @@
 package run.samp.client.world.combat;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -109,6 +111,10 @@ public final class Combat {
 	private static final int WHEEL_REST = 4;
 	/** The throwing clip lasts this long, and nothing else can be thrown meanwhile. */
 	private static final int THROW_TIME = 1000;
+	/** How far and how wide a homing rocket looks for a vehicle. */
+	private static final double HOMING_REACH = 150;
+	private static final double HOMING_CONE = 0.95;
+	private static final float VEHICLE_BLAST = 1100;
 	/** Raw damage in the middle of an explosion and its radius by kind. */
 	private static final float BLAST = 250;
 	private static final int[] BLAST_RADII = {9, 6, 10, 10, 9, 9, 25, 25, 10, 3, 10, 3, 3};
@@ -122,6 +128,7 @@ public final class Combat {
 	private final Ballistics ballistics;
 	private final Effects effects;
 	private final Projectiles projectiles;
+	private final Hazards hazards;
 	public final Arsenal arsenal;
 	private final Map<Integer, Fighter> fighters = new HashMap<>();
 	private final Fighter self = new Fighter();
@@ -175,7 +182,8 @@ public final class Combat {
 		guns = new Guns(map.root);
 		ballistics = new Ballistics(map, physics, objects, people, traffic);
 		effects = new Effects(map.root);
-		projectiles = new Projectiles(ballistics, effects, (at, weapon, owner) -> explode(at, weapon == Guns.MOLOTOV ? 1 : weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET ? 2 : 0, owner));
+		projectiles = new Projectiles(ballistics, effects, this::burst);
+		hazards = new Hazards(ballistics, physics, traffic, effects, this::burn);
 		arsenal = new Arsenal(guns, self::skill);
 	}
 
@@ -225,6 +233,7 @@ public final class Combat {
 	/** Weapons of the class, given in the order of the original: the first one ends in the hand. */
 	public void spawn(int[] weapons, int[] ammo) {
 		arsenal.clear();
+		hazards.quench(people.own);
 		death = new Death(UNKNOWN, Arsenal.NOBODY);
 		for (int i = weapons.length - 1; i >= 0; i--) {
 			if (weapons[i] != -1) {
@@ -439,6 +448,7 @@ public final class Combat {
 			}
 		}
 		projectiles.tick();
+		hazards.tick(targets());
 		people.byId().forEach((id, person) -> {
 			if (person.body != null && !person.body.isDeadOrDying()) {
 				follow(id, person, now);
@@ -467,6 +477,19 @@ public final class Combat {
 			self.next = 0;
 			self.chainAt = 0;
 			self.pending = false;
+		}
+		if (Guns.jet(weapon)) {
+			if (!trigger || !arsenal.loaded()) {
+				self.next = 0;
+				return;
+			}
+			self.next = self.next == 0 ? now : self.next;
+			while (now >= self.next && arsenal.fire(now)) {
+				self.next += arsenal.gun().standing().period();
+			}
+			Vec3 way = aiming() ? sight(host.look()) : Vec3.directionFromRotation(0, player.getYRot());
+			jet(ownId, people.own, arsenal.gun(), muzzle(player, client.options.getCameraType().isFirstPerson()), way);
+			return;
 		}
 		if (Guns.thrown(weapon) || weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET || weapon == Guns.DETONATOR) {
 			launch(player, weapon, now);
@@ -507,13 +530,29 @@ public final class Combat {
 		}
 	}
 
+	/** The vehicle that a homing rocket follows: the one closest to the line of the shot. */
+	private Traffic.@Nullable Vehicle prey(int weapon, Vec3 from, Vec3 way, Traffic.@Nullable Vehicle around) {
+		Traffic.Vehicle best = null;
+		double closest = HOMING_CONE;
+		for (Traffic.Vehicle vehicle : weapon == Guns.HEAT_ROCKET ? traffic.all() : List.<Traffic.Vehicle>of()) {
+			Vec3 rest = vehicle.centre(1).subtract(from);
+			double match = rest.normalize().dot(way);
+			if (vehicle != around && vehicle.health() > 0 && rest.length() < HOMING_REACH && match > closest) {
+				closest = match;
+				best = vehicle;
+			}
+		}
+		return best;
+	}
+
 	/** Grenades, bottles, charges and rockets. */
 	private void launch(LocalPlayer player, int weapon, long now) {
 		if (self.pending && now >= self.next) {
 			self.pending = false;
 			if (arsenal.fire(now)) {
 				Look look = host.look();
-				projectiles.launch(weapon, ownId, muzzle(player, false), sight(look));
+				Vec3 from = muzzle(player, false);
+				projectiles.launch(weapon, ownId, from, sight(look), prey(weapon, from, sight(look), traffic.ridden()));
 			}
 			return;
 		}
@@ -642,6 +681,10 @@ public final class Combat {
 	/** The own player has hit somebody; damage is raw. */
 	private void harm(Kind kind, int id, People.Person victim, float damage, int weapon, int part, Vec3 from) {
 		stance(victim).flinch(part, behind(victim.body, from));
+		report(kind, id, damage, weapon, part);
+	}
+
+	private void report(Kind kind, int id, float damage, int weapon, int part) {
 		if (kind == Kind.ACTOR) {
 			host.send(ACTOR, damage(false, id, damage, weapon, part));
 		} else {
@@ -675,7 +718,9 @@ public final class Combat {
 		if (by != null && by.body != null) {
 			stance(people.own).flinch(part, behind(client.player, by.body.position()));
 		}
-		client.player.animateHurt(0);
+		if (weapon != Guns.FLAMETHROWER) {
+			client.player.animateHurt(0); // Fire hurts every tick, and the view would never rest.
+		}
 		host.wound(damage);
 	}
 
@@ -828,6 +873,9 @@ public final class Combat {
 			aside(id, person, fighter, vehicle, vehicle.keys(), now);
 			return;
 		}
+		if (fire && Guns.jet(weapon)) {
+			jet(id, person, gun, muzzle(body, false), body.getViewVector(1));
+		}
 		if (compensation == 0) {
 			spray(id, person, fighter, gun, fire && Guns.bullets(weapon), now);
 		}
@@ -842,7 +890,9 @@ public final class Combat {
 	private void launch(int id, People.Person person, Fighter fighter, int weapon, boolean fire, long now) {
 		if (fighter.pending && now >= fighter.next) {
 			fighter.pending = false;
-			projectiles.launch(weapon, id, muzzle(person.body, false), person.body.getViewVector(1));
+			Vec3 from = muzzle(person.body, false);
+			Vec3 way = person.body.getViewVector(1);
+			projectiles.launch(weapon, id, from, way, prey(weapon, from, way, person.vehicle < 0 ? null : traffic.vehicle(person.vehicle)));
 		} else if (fire && !fighter.pending && now >= fighter.chainAt) {
 			fighter.pending = true;
 			fighter.next = now + guns.get(weapon, Guns.MASTER).standing().fire();
@@ -953,18 +1003,64 @@ public final class Combat {
 				&& ballistics.wall(attacker.getEyePosition(), victim.getEyePosition()) >= 1;
 	}
 
+	// ---------- fire and gas ----------
+
+	/** Everybody alive who can burn or choke. */
+	private List<Hazards.Target> targets() {
+		List<Hazards.Target> all = new ArrayList<>();
+		if (active) {
+			all.add(new Hazards.Target(null, ownId, people.own, client.player.position()));
+		}
+		for (Kind kind : new Kind[] {Kind.PLAYER, Kind.ACTOR}) {
+			(kind == Kind.PLAYER ? people.byId() : people.actorsById()).forEach((id, person) -> {
+				if (person != people.own && person.body != null && !person.body.isDeadOrDying()) {
+					all.add(new Hazards.Target(kind, id, person, person.body.position()));
+				}
+			});
+		}
+		return all;
+	}
+
+	private void jet(int id, People.Person person, Guns.Gun gun, Vec3 from, Vec3 way) {
+		hazards.jet(gun.id(), id, person, from, way, gun.range(), gun.damage(), targets());
+	}
+
+	/** Damage of fire and gas: every client reports its own losses and those that it has caused itself. */
+	private void burn(Hazards.Target target, int owner, float raw, int weapon) {
+		if (target.kind() == null) {
+			suffer(owner, owner == ownId ? null : people.byId().get(owner), raw, weapon, TORSO);
+		} else if (owner == ownId) {
+			report(target.kind(), target.id(), raw, weapon, TORSO);
+		}
+	}
+
+	private void burst(Vec3 at, int weapon, int owner) {
+		if (weapon == Guns.TEARGAS) {
+			hazards.gas(at, owner);
+		} else {
+			explode(at, weapon == Guns.MOLOTOV ? 1 : weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET ? 2 : 0, owner);
+		}
+	}
+
 	// ---------- explosions ----------
 
 	/** The original lets every client work out its own losses; the owner also reports what the others have got. */
 	private void explode(Vec3 at, int kind, int owner) {
 		effects.explosion(at, kind);
 		if (kind == 1) {
-			return; // Fire is not simulated.
+			hazards.ignite(at, owner);
+			return;
 		}
 		double radius = kind >= 0 && kind < BLAST_RADII.length ? BLAST_RADII[kind] : BLAST_RADII[0];
 		float own = blast(at, radius, client.player);
 		if (own > 0) {
 			suffer(owner, people.byId().get(owner), own, Guns.EXPLOSION, TORSO);
+		}
+		for (Traffic.Vehicle vehicle : List.copyOf(traffic.all())) {
+			double distance = vehicle.centre(1).distanceTo(at);
+			if (distance < radius) {
+				traffic.hit(vehicle, at, (float) (VEHICLE_BLAST * Math.min(1, 2 * (radius - distance) / radius)), true);
+			}
 		}
 		if (owner != ownId) {
 			return;
@@ -1025,6 +1121,7 @@ public final class Combat {
 		arsenal.clear();
 		fighters.clear();
 		projectiles.clear();
+		hazards.clear();
 		self.skills.clear();
 		self.style = DEFAULT_STYLE;
 		aiming = false;

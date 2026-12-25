@@ -10,9 +10,12 @@ import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.rendering.v1.level.LevelExtractionEvents;
 
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
@@ -45,6 +48,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
 			objects();
+			camera();
 			smooth();
 			looks();
 			driving();
@@ -547,6 +551,91 @@ public final class VehicleTest implements FabricClientGameTest {
 		context.takeScreenshot("wreck");
 		check(server.received.containsKey(1053) && server.received.containsKey(1136), "the loss was not reported: " + server.log);
 		check(new Bits(server.received.get(1136).getFirst()).u16() == 60, "another vehicle was lost");
+	}
+
+	// ---------- camera ----------
+
+	private static volatile Consumer<CameraRenderState> frames = camera -> {
+	};
+
+	/** How far the camera moves and turns from frame to frame against what it follows, while the mouse lies still. */
+	private static final class Shake implements Consumer<CameraRenderState> {
+		private Vec3 before;
+		private float turned;
+		private int count;
+		private double move;
+		private double turn;
+		private double head;
+		private float headed;
+
+		@Override
+		public void accept(CameraRenderState camera) {
+			Minecraft client = Minecraft.getInstance();
+			float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+			Traffic.Vehicle own = Samp.session().traffic().ridden();
+			float yaw = own == null ? 0 : own.yaw(partial);
+			Vec3 at = camera.pos.subtract(own == null ? client.player.getEyePosition(partial) : own.centre(partial)).yRot((float) Math.toRadians(yaw));
+			float side = Mth.wrapDegrees(camera.yRot - yaw);
+			float neck = Mth.wrapDegrees(Mth.rotLerp(partial, client.player.yHeadRotO, client.player.yHeadRot) - yaw);
+			if (count++ > 0) {
+				head = Math.max(head, Math.abs(Mth.wrapDegrees(neck - headed)));
+				move = Math.max(move, at.distanceTo(before));
+				turn = Math.max(turn, Math.abs(Mth.wrapDegrees(side - turned)));
+			}
+			before = at;
+			turned = side;
+			headed = neck;
+		}
+	}
+
+	private void shaken(String what, boolean back, CameraType type, Runnable drive) {
+		context.runOnClient(client -> {
+			client.options.setCameraType(type);
+			client.player.turn(back ? 180 / 0.15 : 0, 0);
+		});
+		context.waitTicks(12);
+		Shake shake = new Shake();
+		frames = shake;
+		drive.run();
+		frames = camera -> {
+		};
+		context.takeScreenshot("camera-" + what.replace(' ', '-') + (back ? "-back" : "-ahead") + "-" + type.name().toLowerCase(java.util.Locale.ROOT));
+		context.runOnClient(client -> client.player.turn(back ? 180 / 0.15 : 0, 0));
+		Samp.LOG.info(String.format(java.util.Locale.ROOT, "camera %s, looks %s, %s: moves %.4f m, turns %.3f deg, the head %.2f deg in %d frames", what, back ? "back" : "ahead", type,
+				shake.move, shake.turn, shake.head, shake.count));
+		check(shake.count > 20 && shake.move < 0.02 && shake.turn < 0.1 && shake.head < 3, "the camera shakes " + what + (back ? " back " : " ahead ") + type);
+	}
+
+	/** The camera stays where it is against the car or the walker, wherever the player looks. */
+	private void camera() {
+		LevelExtractionEvents.END_EXTRACTION.register(level -> frames.accept(level.levelState().cameraRenderState));
+		server.push(162, new Bits());
+		CameraType old = context.computeOnClient(client -> client.options.getCameraType());
+		for (CameraType type : new CameraType[] {CameraType.FIRST_PERSON, CameraType.THIRD_PERSON_BACK}) {
+			for (boolean back : new boolean[] {false, true}) {
+				take(79, 411, 1850, -2494, RUNWAY + 0.7f, 270);
+				context.getInput().holdKeyFor(options -> options.keyUp, 20);
+				shaken("driving straight", back, type, () -> context.getInput().holdKeyFor(options -> options.keyUp, 20));
+				shaken("driving round", back, type, () -> {
+					context.getInput().holdKey(options -> options.keyUp);
+					context.getInput().holdKeyFor(options -> options.keyRight, 20);
+					context.getInput().releaseKey(options -> options.keyUp);
+				});
+				server.push(165, new Bits().u16(79));
+				context.waitTicks(5);
+				take(79, 411, 2430, -1660, 13.5f, 270);
+				context.getInput().holdKeyFor(options -> options.keyUp, 10);
+				shaken("driving in a street", back, type, () -> context.getInput().holdKeyFor(options -> options.keyUp, 30));
+				server.push(165, new Bits().u16(79));
+				context.waitTicks(5);
+			}
+		}
+		for (boolean back : new boolean[] {false, true}) {
+			server.push(12, FakeServer.vector(new Bits(), 1850, -2494, RUNWAY + 1));
+			context.waitTicks(20);
+			shaken("walking", back, CameraType.THIRD_PERSON_BACK, () -> context.getInput().holdKeyFor(options -> back ? options.keyDown : options.keyUp, 30));
+		}
+		context.runOnClient(client -> client.options.setCameraType(old));
 	}
 
 	// ---------- smoothness ----------

@@ -89,6 +89,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private static final double AIM_DISTANCE = 1.9;
 	private static final double AIM_SIDE = 0.45;
 	private static final float CHASE_PITCH = 8;
+	/** The head turns so far to the side and so much in a tick; it looks ahead when the camera is farther behind. */
+	private static final float NECK = 70;
+	private static final float NECK_BEHIND = 120;
+	private static final float NECK_STEP = 12;
 	private static final double GAME_GRAVITY = 0.008;
 	/** Metres per tick, every tick. */
 	private static final double GRAVITY = 0.05;
@@ -150,6 +154,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private double gravity = GRAVITY;
 	/** Yaw of the ridden vehicle at the last tick. */
 	private float course;
+	/** How far the head of the seated player is turned from the way the vehicle points. */
+	private float neck;
 	private float health = 100;
 	private float armour;
 	private int money;
@@ -315,9 +321,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return view;
 		}
 		Traffic.Vehicle own = traffic.ridden();
-		if (own != null && client.options.getCameraType().isFirstPerson()) {
+		if (own != null) {
+			// Minecraft's own camera behind the player would turn with the vehicle only once in a tick.
+			boolean front = client.options.getCameraType().isMirrored();
 			Vec3 middle = own.centre(partial).add(0, own.height(), 0);
-			float turned = Mth.wrapDegrees(own.yaw(partial) - course);
+			float turned = Mth.wrapDegrees(own.yaw(partial) - course) + (front ? 180 : 0);
 			return outside(ServerCamera.View.behind(middle, player.getYRot() + turned, player.getViewXRot(partial) + CHASE_PITCH, own.back()), middle);
 		}
 		if (own == null && stage == Stage.PLAYING && !spectating && !client.options.getCameraType().isFirstPerson()) {
@@ -486,7 +494,6 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			player.setYRot(player.getYRot() + Mth.wrapDegrees(yaw - course));
 			course = yaw;
 			player.setYBodyRot(combat.leaning() ? player.getYRot() : yaw);
-			player.setYHeadRot(combat.leaning() ? player.getYRot() : yaw);
 		}
 		if (own != null && traffic.jacked()) {
 			teleport(traffic.leave());
@@ -590,6 +597,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		if (traffic.ridden() != null) {
 			traffic.fasten(player, traffic.ridden(), traffic.seat());
+			look(player);
 		}
 		people.fasten();
 		hurt(body.after(player, !frozen()));
@@ -625,6 +633,15 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			health = 0;
 			die(UNKNOWN, NOBODY);
 		}
+	}
+
+	/** The head of a seated player follows the view as far as a neck goes; Minecraft would turn it to the camera anew in every tick. */
+	private void look(LocalPlayer player) {
+		float aside = Mth.wrapDegrees(player.getYRot() - player.yBodyRot);
+		float wanted = combat.leaning() ? aside : Math.abs(aside) > NECK_BEHIND ? 0 : Math.clamp(aside, -NECK, NECK);
+		player.yHeadRotO = player.yBodyRotO + neck;
+		neck = combat.leaning() ? wanted : neck + Math.clamp(wanted - neck, -NECK_STEP, NECK_STEP);
+		player.yHeadRot = player.yBodyRot + neck;
 	}
 
 	private void start(LocalPlayer player) {

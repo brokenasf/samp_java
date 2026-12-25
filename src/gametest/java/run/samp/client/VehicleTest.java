@@ -1,0 +1,368 @@
+package run.samp.client;
+
+import java.io.IOException;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.network.chat.Component;
+
+import run.samp.client.ui.ClassScreen;
+import run.samp.net.Bits;
+import run.samp.net.FakeServer;
+
+/** Materials of objects, then vehicles: how they look, drive and what the server hears about them. */
+public final class VehicleTest implements FabricClientGameTest {
+	private static final int NOTHING = 0xFFFF;
+
+	private ClientGameTestContext context;
+	private FakeServer server;
+
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		if (System.getenv("SAMP_QUICK") != null) {
+			return;
+		}
+		this.context = context;
+		try (FakeServer server = new FakeServer()) {
+			this.server = server;
+			context.runOnClient(client -> Samp.connect(new TitleScreen(), "samp://127.0.0.1:" + server.port(), "Carl_Tester"));
+			context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
+			context.runOnClient(client -> Samp.session().requestSpawn());
+			context.waitFor(client -> server.log.contains("spawned"), 200);
+			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
+			objects();
+			looks();
+			driving();
+			others();
+			context.runOnClient(client -> client.disconnectFromWorld(Component.literal("done")));
+			context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null && Samp.session() == null, 400);
+			// The test runner postpones the disconnect, so the title screen set by the game is already gone.
+			context.setScreen(TitleScreen::new);
+		} catch (IOException error) {
+			throw new IllegalStateException(error);
+		}
+	}
+
+	private static void check(boolean condition, String what) {
+		if (!condition) {
+			throw new AssertionError(what);
+		}
+	}
+
+	/** Shows the scene from a point of the game world once everything has loaded. */
+	private void shot(String name, float x, float y, float z, float toX, float toY, float toZ) {
+		server.push(157, FakeServer.vector(new Bits(), x, y, z));
+		server.push(158, FakeServer.vector(new Bits(), toX, toY, toZ).u8(2));
+		context.waitTicks(10);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		context.waitTicks(3);
+		context.takeScreenshot(name);
+	}
+
+	// ---------- vehicles ----------
+
+	/** Flat ground without traffic: a runway of the airport. */
+	private static final float RUNWAY_X = 1950;
+	private static final float RUNWAY_Y = -2494;
+	private static final float RUNWAY = 13.55f;
+
+	private Bits vehicle(int id, int model, float x, float y, float angle, int first, int second, int panels, int doors, int lights, int tyres,
+			boolean siren, int[] parts, int paintjob) {
+		Bits out = FakeServer.vector(new Bits().u16(id).u32(model), x, y, RUNWAY + 0.7f).f32(angle).u8(first).u8(second).f32(1000).u8(0)
+				.u32(doors).u32(panels).u8(lights).u8(tyres).u8(siren ? 1 : 0);
+		for (int i = 0; i < 14; i++) {
+			out.u8(i < parts.length ? parts[i] - 999 : 0);
+		}
+		return out.u8(paintjob).u32(-1).u32(-1);
+	}
+
+	private void looks() {
+		context.runOnClient(client -> client.player.setPos(RUNWAY_X, RUNWAY + 0.5, -RUNWAY_Y + 12));
+		int[] none = {};
+		server.push(164, vehicle(1, 411, 1938, -2494, 200, 3, 1, 0, 0, 0, 0, false, none, 0));
+		server.push(123, new Bits().u16(1).u8(8).raw("SAMP 26".getBytes(Bits.TEXT)).u8(32));
+		server.push(164, vehicle(2, 562, 1943, -2494, 200, 1, 1, 0, 0, 0, 0, false, new int[] {1171, 1149, 1147, 1034, 1036, 1038, 1080}, 1));
+		server.push(164, vehicle(3, 483, 1948, -2494, 200, 1, 31, 0, 0, 0, 0, false, none, 0));
+		server.push(164, vehicle(4, 596, 1953, -2494, 200, 0, 1, 0, 0, 0, 0, true, none, 0));
+		server.push(164, vehicle(5, 522, 1957, -2494, 200, 3, 8, 0, 0, 0, 0, false, none, 0));
+		server.push(164, vehicle(6, 560, 1961, -2494, 200, 211, 1, 0x3111111, 0x04020202, 0x45, 15, false, none, 0));
+		byte[] parameters = new byte[16];
+		java.util.Arrays.fill(parameters, (byte) -1);
+		parameters[1] = 1;
+		parameters[4] = 1;
+		parameters[8] = 1;
+		server.push(24, new Bits().u16(1).raw(parameters));
+		server.push(164, vehicle(7, 487, 1935, -2510, 200, 3, 1, 0, 0, 0, 0, false, none, 0));
+		server.push(164, vehicle(8, 476, 1950, -2512, 200, 7, 6, 0, 0, 0, 0, false, none, 0));
+		server.push(164, vehicle(9, 403, 1965, -2510, 200, 36, 1, 0, 0, 0, 0, false, none, 0));
+		server.push(164, vehicle(10, 435, 1968, -2502, 200, 1, 1, 0, 0, 0, 0, false, none, 0));
+		server.push(148, new Bits().u16(10).u16(9));
+		shot("vehicles", 1950, -2480, 18, 1950, -2500, 13);
+		shot("vehicles-left", 1941, -2486, 15.5f, 1941, -2495, 14);
+		shot("vehicles-right", 1957, -2486, 15.5f, 1957, -2495, 14);
+		shot("vehicles-rear", 1941, -2503, 16, 1941, -2494, 14);
+		server.push(96, new Bits().u16(0).u32(3).u32(1).u32(130).u32(1));
+		server.push(96, new Bits().u16(0).u32(1).u32(3).u32(0).u32(0));
+		server.push(57, new Bits().u16(2).u16(1147));
+		shot("vehicles-changed", 1944, -2486, 15.5f, 1944, -2495, 14);
+	}
+
+	/** Sits down at the wheel and drives; every packet has to fit the one before. */
+	private void driving() {
+		server.push(162, new Bits());
+		for (int id = 1; id <= 10; id++) {
+			server.push(165, new Bits().u16(id));
+		}
+		server.push(164, vehicle(20, 411, 1900, -2494, 270, 6, 1, 0, 0, 0, 0, false, new int[0], 0));
+		server.push(70, new Bits().u16(20).u8(0));
+		context.waitTicks(20);
+		context.runOnClient(client -> client.player.setXRot(10));
+		context.waitTicks(5);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		context.takeScreenshot("driver");
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 80);
+		context.takeScreenshot("fast");
+		float fast = follow(200);
+		Samp.LOG.info("speed after four seconds {} km/h", fast * 3.6f);
+		check(fast > 25 && fast < 61, "speed " + fast);
+		context.getInput().holdKeyFor(options -> options.keyJump, 120);
+		check(follow(200) < 5, "the hand brake does not hold");
+		server.push(24, new Bits().u16(20).raw(new byte[] {0, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}));
+		context.waitTicks(20);
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 20);
+		check(!server.received.containsKey(200) || follow(200) < 0.5, "moves with the engine off");
+		server.push(24, new Bits().u16(20).raw(new byte[] {1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1}));
+
+		server.push(164, vehicle(21, 401, 2130, -2494, 0, 7, 1, 0, 0, 0, 0, false, new int[0], 0));
+		context.waitTicks(5);
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 90);
+		context.takeScreenshot("crash");
+		check(server.received.containsKey(1106), "damage was not reported");
+		check(server.received.containsKey(209), "the pushed car was not reported");
+		Bits pushed = new Bits(server.received.get(209).getLast());
+		check(pushed.u8() == 209 && pushed.u16() == 21 && pushed.u8() == 0 && pushed.bits() == 68 * 8, "unoccupied packet");
+		context.waitTicks(60);
+
+		server.log.clear();
+		server.received.clear();
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitTicks(60);
+		check(server.log.contains("exit 20"), "did not leave: " + server.log);
+		check(!server.received.containsKey(209), "a standing vehicle was reported");
+		context.takeScreenshot("out");
+		float[] beside = server.lastPosition;
+		check(Math.abs(beside[1] + 2494) < 4, "left far from the door: " + beside[1]);
+
+		trailer();
+		aircraft();
+		boat();
+		bike();
+		explosion();
+	}
+
+	private void take(int id, int model, float x, float y, float z, float angle) {
+		server.push(164, FakeServer.vector(new Bits().u16(id).u32(model), x, y, z).f32(angle).u8(1).u8(3).f32(1000).raw(new byte[27]).u32(-1).u32(-1));
+		server.push(70, new Bits().u16(id).u8(0));
+		context.waitTicks(20);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+	}
+
+	private void trailer() {
+		server.push(164, vehicle(31, 435, 1880, -2494, 270, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+		take(30, 403, 1900, -2494, RUNWAY + 1.3f, 270);
+		server.push(148, new Bits().u16(31).u16(30));
+		context.waitTicks(5);
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 60);
+		float speed = follow(200);
+		context.takeScreenshot("trailer");
+		Bits driver = new Bits(server.received.get(200).getLast());
+		driver.raw(58);
+		check(driver.u16() == 31, "no trailer in the driver packet");
+		Bits behind = new Bits(server.received.get(210).getLast());
+		check(behind.u8() == 210 && behind.u16() == 31 && behind.bits() == 55 * 8, "trailer packet");
+		Samp.LOG.info("truck {} m/s, trailer at {}", speed, behind.vector());
+	}
+
+	private void aircraft() {
+		take(40, 487, 1950, -2494, RUNWAY + 1, 270);
+		context.waitTicks(100);
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyJump, 60);
+		context.getInput().holdKeyFor(options -> options.keyUp, 40);
+		float speed = follow(200);
+		context.takeScreenshot("helicopter");
+		Bits last = new Bits(server.received.get(200).getLast());
+		last.raw(25);
+		float[] at = last.vector();
+		Samp.LOG.info("helicopter {} m/s at {}", speed, at);
+		check(at[2] > RUNWAY + 10, "did not take off: " + at[2]);
+		take(41, 476, 1750, -2494, RUNWAY + 1.2f, 270);
+		server.received.clear();
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(100);
+		context.getInput().holdKeyFor(options -> options.keyJump, 60);
+		context.getInput().releaseKey(options -> options.keyUp);
+		speed = follow(200);
+		context.takeScreenshot("plane");
+		last = new Bits(server.received.get(200).getLast());
+		last.raw(25);
+		at = last.vector();
+		Samp.LOG.info("plane {} m/s at {}", speed, at);
+		check(at[2] > RUNWAY + 5, "did not fly: " + at[2]);
+	}
+
+	private void boat() {
+		take(50, 446, 700, -2100, 0.5f, 180);
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 60);
+		float speed = follow(200);
+		context.takeScreenshot("boat");
+		Bits last = new Bits(server.received.get(200).getLast());
+		last.raw(25);
+		float[] at = last.vector();
+		Samp.LOG.info("boat {} m/s at {}", speed, at);
+		check(speed > 8 && Math.abs(at[2]) < 2, "does not float: " + at[2]);
+	}
+
+	private void bike() {
+		take(60, 522, 1900, -2494, RUNWAY + 0.5f, 270);
+		server.received.clear();
+		context.getInput().holdKey(options -> options.keyUp);
+		context.waitTicks(20);
+		context.getInput().holdKeyFor(options -> options.keyRight, 15);
+		context.takeScreenshot("bike");
+		context.getInput().releaseKey(options -> options.keyUp);
+		Samp.LOG.info("bike {} m/s", follow(200));
+	}
+
+	private void explosion() {
+		server.log.clear();
+		server.received.clear();
+		server.push(147, new Bits().u16(60).f32(200));
+		context.waitTicks(60);
+		context.takeScreenshot("fire");
+		for (int i = 0; i < 200 && !server.received.containsKey(1136); i++) {
+			context.waitTick();
+		}
+		context.takeScreenshot("wreck");
+		check(server.received.containsKey(1053) && server.received.containsKey(1136), "the loss was not reported: " + server.log);
+		check(new Bits(server.received.get(1136).getFirst()).u16() == 60, "another vehicle was lost");
+	}
+
+	// ---------- another driver ----------
+
+	private static final float LANE = -2486;
+
+	/** Server form of a driver packet for a vehicle that goes east. */
+	private static Bits remote(int player, int vehicle, float x, float y, float speed, int health, boolean siren, int trailer) {
+		Bits out = new Bits().u8(200).u16(player).u16(vehicle).u16(0).u16(0).u16(8);
+		// w is negative and x and y are zero: the quaternion of the protocol is inverted.
+		out.bit(true).bit(false).bit(false).bit(false).u16(0).u16(0).u16(46340);
+		FakeServer.vector(out, x, y, RUNWAY + 0.72f).f32(speed / 50).u16(65535).u16(32767).u16(32767);
+		out.u16(health).u8(0xF0).u8(0).bit(siren).bit(false).bit(false).bit(trailer != 0);
+		return trailer == 0 ? out : out.u16(trailer);
+	}
+
+	/** The camera of a spectator stays with the vehicle, so its way shows how smoothly the vehicle goes. */
+	private void others() {
+		server.push(137, new Bits().u16(6).u32(0x00FF00FF).u8(0).string8("Driver"));
+		server.push(32, FakeServer.vector(new Bits().u16(6).u8(255).u32(0), 1850, LANE, RUNWAY + 1).f32(270).u32(0xFF8800FF).u8(4).raw(new byte[22]));
+		server.push(164, vehicle(70, 596, 1850, LANE, 270, 0, 1, 0, 0, 0, 0, true, new int[0], 0));
+		server.push(124, new Bits().u32(1));
+		server.push(127, new Bits().u16(70).u8(1));
+		context.waitTicks(20);
+		int jerks = 0;
+		double before = 0;
+		double least = 100;
+		double most = 0;
+		for (int i = 0; i < 100; i++) {
+			if (i % 3 == 0) {
+				server.packet(remote(6, 70, 1850 + i * 1.0f, LANE, 20, 900, true, 0));
+			}
+			context.waitTick();
+			double x = context.computeOnClient(client -> Samp.session().view(1).position().x);
+			if (i > 30) {
+				jerks += Math.abs(x - before - 1) > 0.4 ? 1 : 0;
+				least = Math.min(least, x - before);
+				most = Math.max(most, x - before);
+			}
+			before = x;
+		}
+		context.takeScreenshot("other-driver");
+		Samp.LOG.info("another driver goes {} to {} metres in a tick, at {}", least, most, before);
+		// Now and then the client makes two ticks for one of the test.
+		check(jerks < 3, "another vehicle jerks: " + jerks);
+		check(Math.abs(before - 1949) < 3, "another vehicle is late: " + before);
+
+		Bits still = FakeServer.vector(FakeServer.vector(new Bits().u8(209).u16(6).u16(71).u8(0), 0, 1, 0), -1, 0, 0);
+		server.push(164, vehicle(71, 411, 1960, LANE, 0, 3, 1, 0, 0, 0, 0, false, new int[0], 0));
+		FakeServer.vector(still, 1965, LANE, RUNWAY + 0.72f);
+		FakeServer.vector(FakeServer.vector(still, 0, 0, 0), 0, 0, 0).f32(300);
+		context.waitTicks(3);
+		server.push(127, new Bits().u16(71).u8(1));
+		server.packet(still);
+		context.waitTicks(40);
+		context.takeScreenshot("unoccupied");
+		server.push(106, new Bits().u16(71).u32(0x3300000).u32(0x04040404).u8(0).u8(3));
+		server.push(26, new Bits().u16(6).u16(70).u8(0));
+		context.waitTicks(10);
+		context.takeScreenshot("damaged");
+		server.push(65, new Bits().u16(71).u8(3));
+		context.waitTicks(5);
+		context.takeScreenshot("other-interior");
+		server.push(124, new Bits().u32(0));
+		context.waitTicks(20);
+	}
+
+	/** Checks the packets of one kind and returns the last speed in metres per second. */
+	private float follow(int id) {
+		float[] before = null;
+		float speed = 0;
+		for (byte[] packet : server.received.getOrDefault(id, java.util.List.of())) {
+			Bits in = new Bits(packet);
+			in.raw(25);
+			float[] at = in.vector();
+			float[] v = in.vector();
+			speed = (float) Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) * 50;
+			if (before != null) {
+				float x = at[0] - before[0] - v[0] * 2.5f;
+				float y = at[1] - before[1] - v[1] * 2.5f;
+				check(Math.hypot(x, y) < 0.3, "the reported speed is not the real one: " + x + " " + y);
+			}
+			before = at;
+		}
+		return speed;
+	}
+
+	// ---------- materials ----------
+
+	/** Christmas balls and trees: plain, coloured, and with another texture. */
+	private void objects() {
+		int[] models = {19059, 19076};
+		for (int row = 0; row < 2; row++) {
+			for (int i = 0; i < 4; i++) {
+				Bits out = new Bits().u16(100 + row * 10 + i).u32(models[row]);
+				FakeServer.vector(out, 2488 + i * (row == 0 ? 2 : 6), row == 0 ? -1672 : -1660, row == 0 ? 14 : 12.6f);
+				FakeServer.vector(out, 0, 0, 0).f32(300).u8(0).u16(NOTHING).u16(NOTHING);
+				switch (i) {
+					case 1 -> material(material(out.u8(2), 0, 0, "none", "none", 0xFF20C0FF), 1, 0, "none", "none", 0x8000FF00);
+					case 2 -> material(out.u8(1), 1, 18646, "matcolours", "red", 0);
+					case 3 -> material(out.u8(1), 0, 0xFFFF, "none", "none", 0xFFFF4040);
+					default -> out.u8(0);
+				}
+				server.push(44, out);
+			}
+		}
+		shot("materials", 2493, -1680, 16, 2494, -1665, 15);
+	}
+
+	private static Bits material(Bits out, int slot, int model, String txd, String texture, int colour) {
+		return out.u8(1).u8(slot).u16(model).string8(txd).string8(texture).u32(colour);
+	}
+}

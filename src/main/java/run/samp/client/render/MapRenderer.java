@@ -1,0 +1,695 @@
+package run.samp.client.render;
+
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.MappableRingBuffer;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
+
+import run.samp.client.Samp;
+import run.samp.client.world.SampObject;
+import run.samp.gta.GtaMap.Model;
+import run.samp.gta.GtaMap.Placement;
+import run.samp.gta.GtaMap;
+import run.samp.gta.Mesh;
+import run.samp.gta.Texture;
+import run.samp.gta.Transform;
+
+/** Draws the original models of the game around the camera. Render thread only, except for asset parsing. */
+public final class MapRenderer implements AutoCloseable {
+	private static final VertexFormat INSTANCE = VertexFormat.builder(1)
+			.addAttribute("Row0", GpuFormat.RGBA32_FLOAT)
+			.addAttribute("Row1", GpuFormat.RGBA32_FLOAT)
+			.addAttribute("Row2", GpuFormat.RGBA32_FLOAT)
+			.addAttribute("Tint", GpuFormat.RGBA32_FLOAT)
+			.build();
+	private static final int INSTANCE_BYTES = 64;
+	/** Light the game adds to the baked vertex colours. */
+	private static final int AMBIENT = 56;
+	/** Servers address this many materials of an object. */
+	private static final int SLOTS = 16;
+	private static final int VERTEX_BYTES = 24;
+	/** Sides of a checkpoint cylinder. */
+	private static final int RING = 32;
+	private static final float MARKER_HEIGHT = 2.5f;
+	private static final RenderPipeline SOLID = pipeline("solid", ColorTargetState.DEFAULT, true);
+	private static final RenderPipeline BLENDED = pipeline("blended", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
+
+	/** Objects appear a little earlier than in the original game. */
+	private static final float DISTANCE_SCALE = 1.5f;
+	private static final float FAR = 1900;
+	/** Uploads take at most this share of a frame. */
+	private static final int UPLOAD_SHARE = 4;
+	private static final long UPLOAD_LIMIT = 12_000_000;
+	/** Frames after which an unseen model leaves video memory. */
+	private static final int KEEP = 1800;
+	private static final int[] WATER = {114, 152, 168, 200};
+
+	private static RenderPipeline pipeline(String name, ColorTargetState target, boolean depth) {
+		return RenderPipeline.builder()
+				.withLocation(Samp.id("pipeline/map_" + name))
+				.withVertexShader(Samp.id("core/map"))
+				.withFragmentShader(Samp.id("core/map"))
+				.withBindGroupLayout(BindGroupLayouts.PROJECTION)
+				.withBindGroupLayout(BindGroupLayouts.DYNAMIC_TRANSFORMS)
+				.withBindGroupLayout(BindGroupLayouts.FOG)
+				.withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+				.withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+				.withVertexBinding(1, INSTANCE)
+				.withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
+				.withCull(false)
+				.withColorTargetState(target)
+				.withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, depth))
+				.build();
+	}
+
+	/**
+	 * What the server changed in one material. Without a dictionary the texture of the model stays.
+	 * colour: 0 keeps the colour of the model, otherwise its bytes from the lowest are red, green, blue and alpha.
+	 */
+	public record Override(@Nullable String txd, @Nullable String texture, int colour) {
+		/** Name of the dictionary and of the texture that are plain white. */
+		public static final String BLANK = "#blank";
+
+		private String image() {
+			return txd + "/" + texture;
+		}
+	}
+
+	private static final class Image {
+		final GpuTexture texture;
+		final GpuTextureView view;
+		final boolean translucent;
+		int users;
+
+		Image(GpuTexture texture, boolean translucent) {
+			this.texture = texture;
+			this.translucent = translucent;
+			view = RenderSystem.getDevice().createTextureView(texture);
+		}
+
+		void close() {
+			view.close();
+			texture.close();
+		}
+	}
+
+	/** soft: the colours of the model itself are transparent. */
+	private record Part(int slot, int first, int count, String key, Image image, boolean soft) {
+		boolean blended() {
+			return soft || image.translucent;
+		}
+	}
+
+	/** Parsed on a worker, waiting for the render thread. */
+	private record Loaded(Entry entry, Mesh mesh, ByteBuffer vertices, ByteBuffer indices, Map<String, Texture> textures) {
+	}
+
+	private static final class Entry {
+		final Model model;
+		GpuBuffer vertices;
+		GpuBuffer indices;
+		List<Part> parts = List.of();
+		float radius;
+		boolean ready;
+		int used;
+		final List<Placement> visible = new ArrayList<>();
+		int offset;
+
+		Entry(Model model) {
+			this.model = model;
+		}
+	}
+
+	private record Blended(Entry entry, Part part, Placement placement, int instance, double distance) {
+	}
+
+	private final GtaMap map;
+	private final ExecutorService workers = Executors.newFixedThreadPool(4, task -> {
+		Thread thread = new Thread(task, "San Andreas loader");
+		thread.setDaemon(true);
+		thread.setPriority(Thread.MIN_PRIORITY);
+		return thread;
+	});
+	private final ConcurrentLinkedQueue<Loaded> loaded = new ConcurrentLinkedQueue<>();
+	private final Map<Model, Entry> entries = new HashMap<>();
+	private final Map<String, Image> images = new HashMap<>();
+	/** Textures of the server by dictionary and name; null for those that the game does not have. */
+	private final Map<String, @Nullable Image> overrides = new HashMap<>();
+	/** The first of the coloured copies of an instance, one for every material with a colour. */
+	private final Map<Placement, Integer> tints = new IdentityHashMap<>();
+	private int tintStart;
+	private final List<Entry> drawn = new ArrayList<>();
+	private final List<Blended> blended = new ArrayList<>();
+	private final Image white;
+	private final GpuBuffer waterVertices;
+	private final int waterCount;
+	private final GpuBuffer ringVertices;
+	private List<float[]> markers = List.of();
+	private MappableRingBuffer instances;
+	private int instanceCount;
+	private int frame;
+	private long lastFrame = System.nanoTime();
+	private float brightness = 1;
+
+	public MapRenderer(GtaMap map) {
+		this.map = map;
+		ByteBuffer pixel = MemoryUtil.memAlloc(4).putInt(-1).flip();
+		GpuDevice device = RenderSystem.getDevice();
+		GpuTexture texture = device.createTexture("San Andreas white", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+				GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
+		device.createCommandEncoder().writeToTexture(texture, pixel, 0, 0, 0, 0, 1, 1);
+		MemoryUtil.memFree(pixel);
+		white = new Image(texture, false);
+		List<float[]> sea = new ArrayList<>(map.water);
+		float far = 8000;
+		float edge = 3000;
+		sea.add(new float[] {-far, -far, 0, far, -far, 0, far, -edge, 0, -far, -edge, 0});
+		sea.add(new float[] {-far, edge, 0, far, edge, 0, far, far, 0, -far, far, 0});
+		sea.add(new float[] {-far, -edge, 0, -edge, -edge, 0, -edge, edge, 0, -far, edge, 0});
+		sea.add(new float[] {edge, -edge, 0, far, -edge, 0, far, edge, 0, edge, edge, 0});
+		waterCount = sea.stream().mapToInt(p -> p.length / 3 == 4 ? 6 : 3).sum();
+		ByteBuffer data = MemoryUtil.memAlloc(waterCount * VERTEX_BYTES);
+		for (float[] polygon : sea) {
+			for (int corner : polygon.length == 12 ? new int[] {0, 1, 2, 0, 2, 3} : new int[] {0, 1, 2}) {
+				data.putFloat(polygon[corner * 3]).putFloat(polygon[corner * 3 + 1]).putFloat(polygon[corner * 3 + 2]).putFloat(0).putFloat(0);
+				for (int channel : WATER) {
+					data.put((byte) channel);
+				}
+			}
+		}
+		ByteBuffer ring = MemoryUtil.memAlloc(RING * 6 * VERTEX_BYTES);
+		for (int i = 0; i < RING; i++) {
+			for (int corner : new int[] {0, 1, 3, 0, 3, 2}) {
+				double angle = Math.PI * 2 * (i + (corner & 1)) / RING;
+				boolean top = corner > 1;
+				ring.putFloat((float) Math.cos(angle)).putFloat((float) Math.sin(angle)).putFloat(top ? 1 : 0).putFloat(0).putFloat(0);
+				ring.put((byte) 255).put((byte) 86).put((byte) 86).put((byte) (top ? 0 : 150));
+			}
+		}
+		ringVertices = device.createBuffer(() -> "San Andreas marker", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, ring.flip());
+		MemoryUtil.memFree(ring);
+		waterVertices = device.createBuffer(() -> "San Andreas water", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, data.flip());
+		MemoryUtil.memFree(data);
+	}
+
+	/** True once everything requested so far has been drawn at least once. */
+	public boolean settled() {
+		return !entries.isEmpty() && entries.values().stream().allMatch(e -> e.ready);
+	}
+
+	public int visibleObjects() {
+		return instanceCount;
+	}
+
+	// ---------- loading ----------
+
+	private Entry request(Model model) {
+		Entry entry = entries.get(model);
+		if (entry == null) {
+			entry = new Entry(model);
+			entries.put(model, entry);
+			Entry target = entry;
+			workers.execute(() -> loaded.add(load(target)));
+		}
+		entry.used = frame;
+		return entry;
+	}
+
+	private Loaded load(Entry entry) {
+		try {
+			Mesh mesh = map.mesh(entry.model);
+			if (mesh == null || mesh.indices.length == 0) {
+				return new Loaded(entry, null, null, null, Map.of());
+			}
+			Map<String, Texture> textures = new HashMap<>();
+			// A corner shared by two materials is stored once for each of them.
+			int[] corners = new int[mesh.indices.length];
+			int[] tints = new int[mesh.indices.length];
+			int[] indexes = new int[mesh.indices.length];
+			int count = 0;
+			Map<Long, Integer> known = new HashMap<>();
+			for (Mesh.Part part : mesh.parts) {
+				Mesh.Material m = part.material();
+				if (m.texture() != null && !textures.containsKey(m.texture())) {
+					textures.put(m.texture(), map.texture(entry.model.txd(), m.texture()));
+				}
+				for (int i = part.first(); i < part.first() + part.count(); i++) {
+					int tint = m.red() | m.green() << 8 | m.blue() << 16 | m.alpha() << 24;
+					Integer index = known.putIfAbsent((long) mesh.indices[i] << 32 | tint & 0xFFFFFFFFL, count);
+					indexes[i] = index == null ? count : index;
+					if (index == null) {
+						corners[count] = mesh.indices[i];
+						tints[count++] = tint;
+					}
+				}
+			}
+			ByteBuffer vertices = MemoryUtil.memAlloc(count * VERTEX_BYTES);
+			for (int k = 0; k < count; k++) {
+				int i = corners[k];
+				vertices.putFloat(mesh.positions[i * 3]).putFloat(mesh.positions[i * 3 + 1]).putFloat(mesh.positions[i * 3 + 2]);
+				vertices.putFloat(mesh.coords[i * 2]).putFloat(mesh.coords[i * 2 + 1]);
+				for (int c = 0; c < 4; c++) {
+					int light = Math.min(255, (mesh.colours[i * 4 + c] & 255) + (c < 3 ? AMBIENT : 0));
+					vertices.put((byte) (light * (tints[k] >>> c * 8 & 255) / 255));
+				}
+			}
+			ByteBuffer indices = MemoryUtil.memAlloc(mesh.indices.length * 4);
+			for (int index : indexes) {
+				indices.putInt(index);
+			}
+			return new Loaded(entry, mesh, vertices.flip(), indices.flip(), textures);
+		} catch (RuntimeException error) {
+			Samp.LOG.warn("Cannot load {}", entry.model.name(), error);
+			return new Loaded(entry, null, null, null, Map.of());
+		}
+	}
+
+	private void upload() {
+		long now = System.nanoTime();
+		long until = now + Math.min(UPLOAD_LIMIT, (now - lastFrame) / UPLOAD_SHARE);
+		lastFrame = now;
+		while (System.nanoTime() < until) {
+			Loaded next = loaded.poll();
+			if (next == null) {
+				return;
+			}
+			finish(next);
+		}
+	}
+
+	private void finish(Loaded data) {
+		Entry entry = data.entry;
+		entry.ready = true;
+		Mesh mesh = data.mesh;
+		if (mesh == null) {
+			return;
+		}
+		GpuDevice device = RenderSystem.getDevice();
+		entry.vertices = device.createBuffer(() -> entry.model.name(), GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, data.vertices);
+		entry.indices = device.createBuffer(() -> entry.model.name(), GpuBuffer.USAGE_INDEX | GpuBuffer.USAGE_COPY_DST, data.indices);
+		MemoryUtil.memFree(data.vertices);
+		MemoryUtil.memFree(data.indices);
+		entry.radius = mesh.radius;
+		entry.parts = new ArrayList<>();
+		for (Mesh.Part part : mesh.parts) {
+			Mesh.Material material = part.material();
+			Texture texture = material.texture() == null ? null : data.textures.get(material.texture());
+			String key = texture == null ? null : entry.model.txd() + "/" + material.texture();
+			Image image = white;
+			if (texture != null) {
+				image = images.computeIfAbsent(key, k -> image(k, texture));
+				image.users++;
+			}
+			boolean soft = material.alpha() < 250 || softVertices(mesh, part);
+			entry.parts.add(new Part(part.slot(), part.first(), part.count(), key, image, soft));
+		}
+	}
+
+	private static boolean softVertices(Mesh mesh, Mesh.Part part) {
+		for (int i = part.first(); i < part.first() + part.count(); i++) {
+			if ((mesh.colours[mesh.indices[i] * 4 + 3] & 255) < 250) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static Image image(String name, Texture source) {
+		GpuDevice device = RenderSystem.getDevice();
+		int most = 32 - Integer.numberOfLeadingZeros(Math.min(source.width, source.height));
+		int levels = Math.min(source.levels.size(), most);
+		GpuTexture texture = device.createTexture(name, GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+				GpuFormat.RGBA8_UNORM, source.width, source.height, 1, levels);
+		CommandEncoder encoder = device.createCommandEncoder();
+		for (int level = 0; level < levels; level++) {
+			byte[] pixels = source.levels.get(level);
+			ByteBuffer data = MemoryUtil.memAlloc(pixels.length).put(pixels).flip();
+			encoder.writeToTexture(texture, data, level, 0, 0, 0, Math.max(1, source.width >> level), Math.max(1, source.height >> level));
+			MemoryUtil.memFree(data);
+		}
+		return new Image(texture, source.translucent);
+	}
+
+	private void evict() {
+		entries.values().removeIf(entry -> {
+			if (!entry.ready || frame - entry.used < KEEP) {
+				return false;
+			}
+			free(entry);
+			return true;
+		});
+	}
+
+	private void free(Entry entry) {
+		if (entry.vertices == null) {
+			return;
+		}
+		entry.vertices.close();
+		entry.indices.close();
+		for (Part part : entry.parts) {
+			if (part.key != null && --part.image.users == 0) {
+				images.remove(part.key);
+				part.image.close();
+			}
+		}
+	}
+
+	// ---------- frame ----------
+
+	/** Chooses visible objects and writes their matrices. Runs before the level passes. */
+	public void prepare(CameraRenderState camera, Collection<SampObject.Custom> objects, List<float[]> markers, int area, int hour) {
+		this.markers = markers;
+		frame++;
+		upload();
+		if (frame % 300 == 0) {
+			evict();
+		}
+		brightness = hour >= 7 && hour < 19 ? 1 : hour == 6 || hour == 19 ? 0.75f : 0.5f;
+		drawn.clear();
+		blended.clear();
+		Vec3 eye = camera.pos;
+		for (Placement placement : map.placements) {
+			placement.shown = false;
+			if (placement.detailed.isEmpty() && !placement.removed && placement.inside(area) && placement.model.visible(hour)) {
+				float range = Math.min(FAR, placement.model.distance() * DISTANCE_SCALE);
+				if (distance(placement, eye) < range * range) {
+					Entry entry = request(placement.model);
+					placement.shown = entry.ready;
+					show(entry, placement, camera.cullFrustum);
+				}
+			}
+		}
+		for (Placement placement : map.placements) {
+			if (placement.detailed.isEmpty() || placement.removed || !placement.inside(area) || !placement.model.visible(hour)
+					|| distance(placement, eye) > FAR * FAR) {
+				continue;
+			}
+			for (Placement child : placement.detailed) {
+				if (!child.shown && !child.removed) {
+					show(request(placement.model), placement, camera.cullFrustum);
+					break;
+				}
+			}
+		}
+		for (SampObject.Custom object : objects) {
+			if (distance(object, eye) < object.distance * object.distance) {
+				Entry entry = request(object.model);
+				if (entry.ready) {
+					object.stale = null;
+				} else if (object.stale != null) {
+					entry = request(object.stale);
+				}
+				show(entry, object, camera.cullFrustum);
+			}
+		}
+		write(eye);
+	}
+
+	private static double distance(Placement placement, Vec3 eye) {
+		Transform t = placement.transform;
+		double dx = t.x - eye.x;
+		double dy = t.z - eye.y;
+		double dz = -t.y - eye.z;
+		return dx * dx + dy * dy + dz * dz;
+	}
+
+	private void show(Entry entry, Placement placement, Frustum frustum) {
+		if (!entry.ready || entry.vertices == null) {
+			return;
+		}
+		Transform t = placement.transform;
+		float r = entry.radius;
+		if (!frustum.isVisible(new AABB(t.x - r, t.z - r, -t.y - r, t.x + r, t.z + r, -t.y + r))) {
+			return;
+		}
+		if (entry.visible.isEmpty()) {
+			drawn.add(entry);
+		}
+		entry.visible.add(placement);
+	}
+
+	private void write(Vec3 eye) {
+		instanceCount = 0;
+		for (Entry entry : drawn) {
+			entry.offset = instanceCount;
+			instanceCount += entry.visible.size();
+		}
+		tints.clear();
+		tintStart = instanceCount + 1 + markers.size();
+		int coloured = 0;
+		for (Entry entry : drawn) {
+			for (Placement placement : entry.visible) {
+				if (placement instanceof SampObject.Custom custom && !custom.materials.isEmpty()) {
+					tints.put(custom, tintStart + coloured);
+					coloured += (int) custom.materials.values().stream().filter(o -> o.colour != 0).count();
+				}
+			}
+		}
+		int size = (tintStart + coloured) * INSTANCE_BYTES;
+		if (instances == null || instances.size() < size) {
+			if (instances != null) {
+				instances.close();
+			}
+			instances = new MappableRingBuffer(() -> "San Andreas instances", GpuBuffer.USAGE_MAP_WRITE | GpuBuffer.USAGE_VERTEX, size * 3 / 2);
+		} else {
+			instances.rotate();
+		}
+		try (GpuBufferSlice.MappedView view = instances.currentBuffer().map(false, true)) {
+			ByteBuffer out = view.data();
+			for (Entry entry : drawn) {
+				for (int i = 0; i < entry.visible.size(); i++) {
+					Placement placement = entry.visible.get(i);
+					put(out, placement.transform, eye, 0);
+					for (Part part : entry.parts) {
+						if (blended(part, placement)) {
+							blended.add(new Blended(entry, part, placement, entry.offset + i, distance(placement, eye)));
+						}
+					}
+				}
+			}
+			put(out, new Transform(), eye, 0);
+			for (float[] marker : markers) {
+				Transform t = new Transform().position(marker[0], marker[1], marker[2] - 1);
+				t.m[0] = marker[3];
+				t.m[4] = marker[3];
+				t.m[8] = MARKER_HEIGHT;
+				put(out, t, eye, 0);
+			}
+			for (Entry entry : drawn) {
+				for (Placement placement : entry.visible) {
+					if (placement instanceof SampObject.Custom custom) {
+						for (Override override : custom.materials.values()) {
+							if (override.colour != 0) {
+								put(out, custom.transform, eye, override.colour);
+							}
+						}
+					}
+				}
+			}
+		}
+		blended.sort(Comparator.comparingDouble(Blended::distance).reversed());
+	}
+
+	/** Game axes to camera-relative Minecraft axes. A colour other than 0 replaces the colours of the vertices. */
+	private static void put(ByteBuffer out, Transform t, Vec3 eye, int colour) {
+		float[] m = t.m;
+		out.putFloat(m[0]).putFloat(m[3]).putFloat(m[6]).putFloat((float) (t.x - eye.x));
+		out.putFloat(m[2]).putFloat(m[5]).putFloat(m[8]).putFloat((float) (t.z - eye.y));
+		out.putFloat(-m[1]).putFloat(-m[4]).putFloat(-m[7]).putFloat((float) (-t.y - eye.z));
+		if (colour == 0) {
+			out.putFloat(0).putFloat(0).putFloat(0).putFloat(-1);
+		} else {
+			for (int c = 0; c < 4; c++) {
+				out.putFloat((colour >>> c * 8 & 255) / 255f);
+			}
+		}
+	}
+
+	public void draw(RenderPass pass) {
+		if (instances == null) {
+			return;
+		}
+		pass.pushDebugGroup(() -> "San Andreas");
+		GpuBuffer matrices = instances.currentBuffer();
+		RenderSystem.bindDefaultUniforms(pass);
+		pass.setPipeline(RenderSystem.getCompiledPipeline(SOLID, pass.activeSubpass()));
+		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
+				new Vector4f(brightness, FAR * 0.55f, FAR, 0.4f)));
+		GpuSampler sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true);
+		for (Entry entry : drawn) {
+			pass.setVertexBuffer(0, entry.vertices.slice());
+			pass.setIndexBuffer(entry.indices, IndexType.INT);
+			boolean plain = true;
+			for (Placement placement : entry.visible) {
+				plain &= !(placement instanceof SampObject.Custom custom) || custom.materials.isEmpty();
+			}
+			int batches = plain ? 1 : entry.visible.size();
+			int each = plain ? entry.visible.size() : 1;
+			for (int batch = 0; batch < batches; batch++) {
+				Placement placement = entry.visible.get(batch);
+				for (Part part : entry.parts) {
+					if (!blended(part, placement)) {
+						int instance = instance(part, placement, entry.offset + batch);
+						pass.setVertexBuffer(1, matrices.slice((long) instance * INSTANCE_BYTES, (long) each * INSTANCE_BYTES));
+						pass.setUniform("Sampler0", image(part, placement).view, sampler);
+						pass.drawIndexed(part.count, each, part.first, 0, 0);
+					}
+				}
+			}
+			entry.visible.clear();
+		}
+		pass.popDebugGroup();
+	}
+
+	/** Water, glass and soft shadows go over the finished sky, in a pass of their own. */
+	public void drawBlended(RenderTarget target) {
+		if (instances == null) {
+			return;
+		}
+		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "San Andreas blended",
+				RenderPassLayouts.COLOR_DEPTH, target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
+			drawBlended(pass, instances.currentBuffer());
+		}
+	}
+
+	private void drawBlended(RenderPass pass, GpuBuffer matrices) {
+		RenderSystem.bindDefaultUniforms(pass);
+		GpuSampler sampler = RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true);
+		pass.setPipeline(RenderSystem.getCompiledPipeline(BLENDED, pass.activeSubpass()));
+		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
+				new Vector4f(brightness, FAR * 0.55f, FAR, 0.02f)));
+		pass.setVertexBuffer(0, waterVertices.slice());
+		pass.setVertexBuffer(1, matrices.slice((long) instanceCount * INSTANCE_BYTES, INSTANCE_BYTES));
+		pass.setUniform("Sampler0", white.view, sampler);
+		pass.draw(waterCount, 1, 0, 0);
+		pass.setVertexBuffer(0, ringVertices.slice());
+		for (int i = 0; i < markers.size(); i++) {
+			pass.setVertexBuffer(1, matrices.slice((long) (instanceCount + 1 + i) * INSTANCE_BYTES, INSTANCE_BYTES));
+			pass.draw(RING * 6, 1, 0, 0);
+		}
+		for (Blended item : blended) {
+			pass.setVertexBuffer(0, item.entry.vertices.slice());
+			pass.setIndexBuffer(item.entry.indices, IndexType.INT);
+			int instance = instance(item.part, item.placement, item.instance);
+			pass.setVertexBuffer(1, matrices.slice((long) instance * INSTANCE_BYTES, INSTANCE_BYTES));
+			pass.setUniform("Sampler0", image(item.part, item.placement).view, sampler);
+			pass.drawIndexed(item.part.count, 1, item.part.first, 0, 0);
+		}
+	}
+
+	private static @Nullable Override override(Part part, Placement placement) {
+		return placement instanceof SampObject.Custom custom && part.slot < SLOTS ? custom.materials.get(part.slot) : null;
+	}
+
+	private Image image(Part part, Placement placement) {
+		Override override = override(part, placement);
+		if (override == null || override.txd == null) {
+			return part.image;
+		}
+		Image image = override.txd.equals(Override.BLANK) ? white : overrides.get(override.image());
+		return image == null ? part.image : image;
+	}
+
+	private boolean blended(Part part, Placement placement) {
+		Override override = override(part, placement);
+		if (override == null) {
+			return part.blended();
+		}
+		return image(part, placement).translucent || (override.colour == 0 ? part.soft : override.colour >>> 24 < 255);
+	}
+
+	/** Number of the instance to draw a part with: a material with a colour has its own. */
+	private int instance(Part part, Placement placement, int plain) {
+		Override override = override(part, placement);
+		if (override == null || override.colour == 0) {
+			return plain;
+		}
+		int index = tints.get(placement);
+		for (Map.Entry<Integer, Override> entry : ((SampObject.Custom) placement).materials.entrySet()) {
+			if (entry.getKey() == part.slot) {
+				break;
+			}
+			index += entry.getValue().colour != 0 ? 1 : 0;
+		}
+		return index;
+	}
+
+	/** Loads a server texture; must run outside a render pass. */
+	public void prepare(Override override) {
+		if (override.txd != null && !override.txd.startsWith("#") && !overrides.containsKey(override.image())) {
+			Texture texture = map.texture(override.txd, override.texture);
+			overrides.put(override.image(), texture == null ? null : image(override.image(), texture));
+		}
+	}
+
+	/** Uploads a picture painted by the client under the name of its key; must run outside a render pass. */
+	public void prepare(Override key, Texture painted) {
+		overrides.computeIfAbsent(key.image(), name -> image(name, painted));
+	}
+
+	@java.lang.Override
+	public void close() {
+		workers.shutdownNow();
+		entries.values().forEach(this::free);
+		entries.clear();
+		for (Image image : overrides.values()) {
+			if (image != null) {
+				image.close();
+			}
+		}
+		overrides.clear();
+		white.close();
+		waterVertices.close();
+		ringVertices.close();
+		if (instances != null) {
+			instances.close();
+		}
+		for (Loaded rest = loaded.poll(); rest != null; rest = loaded.poll()) {
+			MemoryUtil.memFree(rest.vertices);
+			MemoryUtil.memFree(rest.indices);
+		}
+	}
+}

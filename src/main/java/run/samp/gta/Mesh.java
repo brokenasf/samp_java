@@ -1,0 +1,261 @@
+package run.samp.gta;
+
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.regex.Pattern;
+
+/** Triangles of a DFF model in game axes, grouped by material. */
+public final class Mesh {
+	/** rgba is the material colour; texture is null for untextured materials. */
+	public record Material(String texture, int red, int green, int blue, int alpha) {
+	}
+
+	/** Consecutive indices drawn with one material; slot is its number in the geometry, as servers address it. */
+	public record Part(int slot, Material material, int first, int count) {
+	}
+
+	public float[] positions = {};
+	public float[] coords = {};
+	/** RGBA bytes of the baked daylight; white when the model has none. */
+	public byte[] colours = {};
+	public int[] indices = {};
+	public final List<Part> parts = new ArrayList<>();
+	/** Distance from the origin to the farthest vertex. */
+	public float radius;
+	/** Painted metal catches more light than walls. */
+	boolean shiny;
+
+	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
+	/** Light direction for models without baked light. */
+	private static final float[] SUN = {0.35f, 0.35f, 0.87f};
+
+	private record Atomic(int frame, int geometry) {
+	}
+
+	/** Static models show one undamaged atomic; animated ones are assembled from their frames. */
+	static Mesh read(ByteBuffer data, boolean assembled) {
+		List<Rw.Section> parts = clump(data);
+		List<Rw.Section> frames = Rw.find(parts, Rw.FRAME_LIST).children();
+		List<Rw.Section> geometries = Rw.find(parts, Rw.GEOMETRY_LIST).children().stream()
+				.filter(s -> s.kind() == Rw.GEOMETRY).toList();
+		List<String> names = names(frames);
+		Mesh mesh = new Mesh();
+		for (Rw.Section section : parts) {
+			if (section.kind() != Rw.ATOMIC) {
+				continue;
+			}
+			ByteBuffer head = section.children().getFirst().data();
+			Atomic atomic = new Atomic(head.getInt(0), head.getInt(4));
+			String name = atomic.frame < names.size() ? names.get(atomic.frame) : "";
+			if (HIDDEN.matcher(name).matches()) {
+				continue;
+			}
+			mesh.append(geometries.get(atomic.geometry), assembled ? matrix(frames.getFirst().data(), atomic.frame) : null);
+			if (!assembled) {
+				break;
+			}
+		}
+		mesh.measure();
+		return mesh;
+	}
+
+	void measure() {
+		float far = 0;
+		for (int i = 0; i < positions.length; i += 3) {
+			far = Math.max(far, positions[i] * positions[i] + positions[i + 1] * positions[i + 1] + positions[i + 2] * positions[i + 2]);
+		}
+		radius = (float) Math.sqrt(far);
+	}
+
+	static List<Rw.Section> clump(ByteBuffer data) {
+		Rw.Section clump = Rw.find(Rw.sections(data), Rw.CLUMP);
+		if (clump == null) {
+			throw new IllegalArgumentException("no clump");
+		}
+		return clump.children();
+	}
+
+	static List<String> names(List<Rw.Section> frames) {
+		List<String> names = new ArrayList<>();
+		for (Rw.Section section : frames) {
+			if (section.kind() == Rw.EXTENSION) {
+				Rw.Section name = Rw.find(section.children(), Rw.FRAME_NAME);
+				names.add(name == null ? "" : Archive.text(name.data().duplicate(), name.data().remaining()));
+			}
+		}
+		return names;
+	}
+
+	/** Rows right, up, at, position of the frame relative to the model. */
+	static float[] matrix(ByteBuffer frames, int index) {
+		float[] result = null;
+		while (index >= 0) {
+			int at = 4 + index * 56;
+			float[] local = new float[12];
+			for (int i = 0; i < 12; i++) {
+				local[i] = frames.getFloat(at + i * 4);
+			}
+			int parent = frames.getInt(at + 48);
+			if (parent < 0) {
+				break; // the root frame is replaced by the placement
+			}
+			result = result == null ? local : multiply(result, local);
+			index = parent;
+		}
+		return result;
+	}
+
+	static float[] multiply(float[] a, float[] b) {
+		float[] r = new float[12];
+		for (int row = 0; row < 4; row++) {
+			for (int col = 0; col < 3; col++) {
+				r[row * 3 + col] = a[row * 3] * b[col] + a[row * 3 + 1] * b[3 + col] + a[row * 3 + 2] * b[6 + col]
+						+ (row == 3 ? b[9 + col] : 0);
+			}
+		}
+		return r;
+	}
+
+	void append(Rw.Section geometry, float[] matrix) {
+		List<Rw.Section> sections = geometry.children();
+		ByteBuffer body = sections.getFirst().data();
+		int flags = body.getInt(0);
+		int triangles = body.getInt(4);
+		int vertices = body.getInt(8);
+		if ((flags & 0x01000000) != 0) {
+			throw new IllegalArgumentException("platform-native geometry");
+		}
+		int at = 16 + (geometry.version() < 0x34000 ? 12 : 0);
+		int base = positions.length / 3;
+		int firstIndex = indices.length;
+		positions = Arrays.copyOf(positions, (base + vertices) * 3);
+		coords = Arrays.copyOf(coords, (base + vertices) * 2);
+		colours = Arrays.copyOf(colours, (base + vertices) * 4);
+		indices = Arrays.copyOf(indices, firstIndex + triangles * 3);
+		if ((flags & 8) != 0) {
+			body.get(at, colours, base * 4, vertices * 4);
+			at += vertices * 4;
+		} else {
+			Arrays.fill(colours, base * 4, colours.length, (byte) -1);
+		}
+		int sets = flags >> 16 & 255;
+		if (sets == 0) {
+			sets = (flags & 0x80) != 0 ? 2 : (flags & 4) != 0 ? 1 : 0;
+		}
+		if (sets > 0) {
+			for (int i = 0; i < vertices * 2; i++) {
+				coords[base * 2 + i] = body.getFloat(at + i * 4);
+			}
+		}
+		at += sets * vertices * 8;
+		int faces = at;
+		at += triangles * 8 + 24;
+		for (int i = 0; i < vertices; i++) {
+			float x = body.getFloat(at + i * 12);
+			float y = body.getFloat(at + i * 12 + 4);
+			float z = body.getFloat(at + i * 12 + 8);
+			int to = (base + i) * 3;
+			if (matrix == null) {
+				positions[to] = x;
+				positions[to + 1] = y;
+				positions[to + 2] = z;
+			} else {
+				for (int c = 0; c < 3; c++) {
+					positions[to + c] = x * matrix[c] + y * matrix[3 + c] + z * matrix[6 + c] + matrix[9 + c];
+				}
+			}
+		}
+		int normals = at + vertices * 12;
+		if ((flags & 8) == 0 && (flags & 0x10) != 0 && normals + vertices * 12 <= body.limit()) {
+			for (int i = 0; i < vertices; i++) {
+				float light = 0;
+				for (int c = 0; c < 3; c++) {
+					float normal = body.getFloat(normals + i * 12 + c * 4);
+					for (int row = 0; row < 3; row++) {
+						light += matrix == null ? row == c ? normal * SUN[c] : 0 : normal * matrix[c * 3 + row] * SUN[row];
+					}
+				}
+				float bright = shiny ? 125 + (light > 0 ? 74 : 50) * light : 140 + 60 * light;
+				Arrays.fill(colours, (base + i) * 4, (base + i) * 4 + 3, (byte) Math.clamp(bright, 0, 199));
+			}
+		}
+		List<Material> materials = materials(Rw.find(sections, Rw.MATERIAL_LIST).children());
+		Rw.Section extension = Rw.find(sections, Rw.EXTENSION);
+		Rw.Section split = extension == null ? null : Rw.find(extension.children(), Rw.BIN_MESH);
+		if (split != null) {
+			split(split.data(), base, materials);
+			return;
+		}
+		int next = firstIndex;
+		for (int slot = 0; slot < materials.size(); slot++) {
+			int start = next;
+			for (int i = 0; i < triangles; i++) {
+				int face = faces + i * 8;
+				if (Short.toUnsignedInt(body.getShort(face + 4)) == slot) {
+					indices[next++] = base + Short.toUnsignedInt(body.getShort(face + 2));
+					indices[next++] = base + Short.toUnsignedInt(body.getShort(face));
+					indices[next++] = base + Short.toUnsignedInt(body.getShort(face + 6));
+				}
+			}
+			if (next > start) {
+				parts.add(new Part(slot, materials.get(slot), start, next - start));
+			}
+		}
+		indices = Arrays.copyOf(indices, next);
+	}
+
+	/** Triangles as the game draws them; the materials next to the faces of the geometry are often empty. */
+	private void split(ByteBuffer in, int base, List<Material> materials) {
+		boolean strip = in.getInt(0) == 1;
+		int meshes = in.getInt(4);
+		int total = in.getInt(8);
+		int at = 12;
+		int first = parts.isEmpty() ? 0 : parts.getLast().first + parts.getLast().count;
+		indices = Arrays.copyOf(indices, first + total * (strip ? 3 : 1));
+		int next = first;
+		for (int i = 0; i < meshes; i++) {
+			int count = in.getInt(at);
+			int slot = in.getInt(at + 4);
+			at += 8;
+			int start = next;
+			for (int k = 0; k + 2 < count; k += strip ? 1 : 3) {
+				int a = in.getInt(at + k * 4);
+				int b = in.getInt(at + k * 4 + 4);
+				int c = in.getInt(at + k * 4 + 8);
+				if (a != b && b != c && a != c) {
+					boolean turned = strip && (k & 1) != 0;
+					indices[next++] = base + (turned ? b : a);
+					indices[next++] = base + (turned ? a : b);
+					indices[next++] = base + c;
+				}
+			}
+			at += count * 4;
+			if (next > start) {
+				parts.add(new Part(slot, materials.get(slot), start, next - start));
+			}
+		}
+		indices = Arrays.copyOf(indices, next);
+	}
+
+	private static List<Material> materials(List<Rw.Section> sections) {
+		ByteBuffer references = sections.getFirst().data();
+		List<Material> result = new ArrayList<>();
+		int next = 1;
+		for (int i = 0; i < references.getInt(0); i++) {
+			int reference = references.getInt(4 + i * 4);
+			if (reference >= 0) {
+				result.add(result.get(reference));
+				continue;
+			}
+			List<Rw.Section> inner = sections.get(next++).children();
+			ByteBuffer head = inner.getFirst().data();
+			Rw.Section texture = Rw.find(inner, Rw.TEXTURE);
+			Rw.Section name = texture == null ? null : Rw.find(texture.children(), Rw.STRING);
+			result.add(new Material(name == null ? null : Archive.text(name.data().duplicate(), name.data().remaining()),
+					head.get(4) & 255, head.get(5) & 255, head.get(6) & 255, head.get(7) & 255));
+		}
+		return result;
+	}
+}

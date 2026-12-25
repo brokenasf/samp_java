@@ -1,0 +1,901 @@
+package run.samp.client.world.combat;
+
+import java.io.IOException;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ThreadLocalRandom;
+
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Options;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.util.Util;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.phys.Vec3;
+
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+
+import run.samp.client.world.Costume;
+import run.samp.client.world.Objects;
+import run.samp.client.world.People;
+import run.samp.client.world.Physics;
+import run.samp.client.world.SampObject;
+import run.samp.client.world.SampPlayer;
+import run.samp.client.world.Traffic;
+import run.samp.client.world.combat.Ballistics.Hit;
+import run.samp.client.world.combat.Ballistics.Kind;
+import run.samp.gta.Animations;
+import run.samp.gta.GtaMap;
+import run.samp.gta.Transform;
+import run.samp.net.Bits;
+
+/** Weapons on foot: aiming, shots and blows of the own player and of the others, and what they do. */
+public final class Combat {
+	/** What combat needs from the session. */
+	public interface Host {
+		void send(int id, Bits body);
+
+		/** A bullet packet, which has a channel of its own. */
+		void bullet(Bits body);
+
+		void report(Bits body);
+
+		/** Takes damage already scaled for a player. */
+		void wound(float damage);
+
+		/** Where the camera is and where it looks. */
+		Look look();
+	}
+
+	public record Look(Vec3 eye, float yaw, float pitch) {
+	}
+
+	/** Why and by whom the own player dies. */
+	public record Death(int reason, int killer) {
+	}
+
+	private static final int TAKE = 115;
+	private static final int ACTOR = 177;
+	private static final int BULLET = 206;
+	private static final int UNKNOWN = 255;
+	private static final int TORSO = 3;
+	private static final int KEY_FIRE = 4;
+	private static final int KEY_AIM = 128;
+	/** Players take a third of the damage in weapon.dat. */
+	private static final float SCALE = 0.33f;
+	private static final int NO_TEAM = 255;
+	private static final int DEFAULT_STYLE = 4;
+	/** Accuracy of a pedestrian out of a hundred. */
+	private static final float STEADINESS = 60;
+	private static final double RECOIL = 0.04;
+	private static final double CALM = 0.96;
+	private static final double SWAY = 0.75;
+	private static final double SWAY_RANGE = 15;
+	private static final double AIM_REACH = 3;
+	private static final double SCOPE_REACH = 300;
+	private static final float PELLETS = 0.05f;
+	private static final double PELLETS_WIDE = 1.3;
+	private static final double OFFSET_LIMIT = 300;
+	private static final double BLOW_REACH = 1.6;
+	private static final double BLOW_CONE = 0.5;
+	/** The crosshair of the original is right of the middle of the screen and above it. */
+	public static final float SIGHT_X = 0.53f;
+	public static final float SIGHT_Y = 0.4f;
+	private static final int CAMERA_FOLLOW = 4;
+	private static final int CAMERA_SNIPER = 7;
+	private static final int CAMERA_ROCKET = 8;
+	private static final int CAMERA_PHOTO = 46;
+	private static final int CAMERA_AIM = 53;
+	private static final int FULL_ZOOM = 63;
+	/** Metres per tick, as the clips of walking with a raised weapon go. */
+	private static final double AIM_WALK = 1.85;
+	private static final double RUN = 5.7;
+	private static final int WHEEL_REST = 4;
+	/** The throwing clip lasts this long, and nothing else can be thrown meanwhile. */
+	private static final int THROW_TIME = 1000;
+	/** Raw damage in the middle of an explosion and its radius by kind. */
+	private static final float BLAST = 250;
+	private static final int[] BLAST_RADII = {9, 6, 10, 10, 9, 9, 25, 25, 10, 3, 10, 3, 3};
+
+	private final Minecraft client = Minecraft.getInstance();
+	private final Animations animations;
+	private final People people;
+	private final Traffic traffic;
+	private final Host host;
+	private final Guns guns;
+	private final Ballistics ballistics;
+	private final Effects effects;
+	private final Projectiles projectiles;
+	public final Arsenal arsenal;
+	private final Map<Integer, Fighter> fighters = new HashMap<>();
+	private final Fighter self = new Fighter();
+	private int ownId = -1;
+	/** 0 when the server does not take hits from the client, 1 and 2 are the two ways to measure offsets. */
+	private int compensation;
+	private boolean active;
+	private boolean trigger;
+	private boolean aiming;
+	private double recoil;
+	private long calmed;
+	private float zoom = 1;
+	/** The weapon of the last tick; a change breaks the shot. */
+	private int held;
+	private Death death = new Death(UNKNOWN, Arsenal.NOBODY);
+
+	/** Fight of one player; times are in milliseconds. */
+	private static final class Fighter {
+		int style = DEFAULT_STYLE;
+		final Map<Integer, Integer> skills = new HashMap<>();
+		/** The earliest moment of the next shot, or zero while the trigger is free. */
+		double next;
+		/** The trigger has been pulled, the shot has not left yet. */
+		boolean pending;
+		int step;
+		long hitAt;
+		long chainAt;
+		Guns.@Nullable Blow blow;
+
+		int skill(int weapon) {
+			return skills.getOrDefault(Guns.skill(weapon), Guns.MASTER);
+		}
+	}
+
+	public Combat(GtaMap map, Animations animations, Physics physics, Objects objects, People people, Traffic traffic, Host host) throws IOException {
+		this.animations = animations;
+		this.people = people;
+		this.traffic = traffic;
+		this.host = host;
+		guns = new Guns(map.root);
+		ballistics = new Ballistics(map, physics, objects, people, traffic);
+		effects = new Effects(map.root);
+		projectiles = new Projectiles(ballistics, effects, (at, weapon, owner) -> explode(at, weapon == Guns.MOLOTOV ? 1 : weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET ? 2 : 0, owner));
+		arsenal = new Arsenal(guns, self::skill);
+	}
+
+	/** Start of a game mode. */
+	public void begin(int player, int shots) {
+		ownId = player;
+		compensation = shots == 1 || shots == 2 ? shots : 0;
+	}
+
+	private static long now() {
+		return Util.getMillis();
+	}
+
+	// ---------- messages ----------
+
+	/** False when the message belongs to someone else. */
+	public boolean handle(int id, Bits in) {
+		switch (id) {
+			case 22 -> arsenal.give(in.u32(), in.u32());
+			case 21 -> arsenal.clear();
+			case 67 -> arsenal.arm(in.u32());
+			case 145 -> arsenal.ammo(in.u8(), in.u16());
+			case 34 -> {
+				Fighter fighter = fighter(in.u16());
+				int skill = in.u32();
+				fighter.skills.put(skill, in.u16());
+			}
+			case 89 -> fighter(in.u16()).style = in.u8();
+			case 79 -> {
+				Vec3 at = Ballistics.minecraft(in.vector());
+				int kind = in.u32();
+				in.real(); // how strongly the camera shakes
+				explode(at, kind, Arsenal.NOBODY);
+			}
+			default -> {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private Fighter fighter(int id) {
+		return id == ownId ? self : fighters.computeIfAbsent(id, key -> new Fighter());
+	}
+
+	/** Weapons of the class, given in the order of the original: the first one ends in the hand. */
+	public void spawn(int[] weapons, int[] ammo) {
+		arsenal.clear();
+		death = new Death(UNKNOWN, Arsenal.NOBODY);
+		for (int i = weapons.length - 1; i >= 0; i--) {
+			if (weapons[i] != -1) {
+				arsenal.give(weapons[i], ammo[i]);
+			}
+		}
+	}
+
+	public Death death() {
+		return death;
+	}
+
+	// ---------- controls ----------
+
+	/** Reads the controls before the player moves and keeps Minecraft from using them. */
+	public void control(LocalPlayer player, boolean allowed) {
+		Options options = client.options;
+		for (int i = 0; i < Inventory.getSelectionSize(); i++) {
+			while (options.keyHotbarSlots[i].consumeClick()) {
+				if (allowed) {
+					arsenal.select(i);
+				}
+			}
+		}
+		int turn = player.getInventory().getSelectedSlot() - WHEEL_REST;
+		player.getInventory().setSelectedSlot(WHEEL_REST);
+		boolean clicked = drain(options.keyAttack);
+		drain(options.keyUse);
+		boolean free = allowed && client.gui.screen() == null;
+		active = allowed;
+		trigger = free && (options.keyAttack.isDown() || clicked);
+		boolean first = options.getCameraType().isFirstPerson();
+		int weapon = arsenal.weapon();
+		aiming = free && Guns.aimed(weapon) && (options.keyUse.isDown() || first && (trigger || self.pending) && Guns.bullets(weapon));
+		if (scoped()) {
+			zoom = Math.clamp(zoom * (float) Math.pow(1.25, -turn), 1.5f, 12);
+		} else {
+			zoom = 4;
+			if (turn != 0 && allowed) {
+				arsenal.turn(turn > 0 ? 1 : -1);
+			}
+		}
+		if (aiming) {
+			options.keySprint.setDown(false);
+			options.keyJump.setDown(false);
+			player.setSprinting(false);
+			player.setYBodyRot(player.getYRot());
+		}
+	}
+
+	/** Nobody runs with a raised weapon. */
+	public void slow(LocalPlayer player) {
+		if (aiming) {
+			Guns.Gun gun = arsenal.gun();
+			double speed = !gun.aimsWalking() || trigger && !gun.firesWalking() ? 0 : AIM_WALK * gun.speed() / RUN;
+			player.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(player.getAttribute(Attributes.MOVEMENT_SPEED).getBaseValue() * speed);
+		}
+	}
+
+	private static boolean drain(KeyMapping key) {
+		boolean clicked = false;
+		while (key.consumeClick()) {
+			clicked = true;
+		}
+		return clicked;
+	}
+
+	public boolean aiming() {
+		return aiming;
+	}
+
+	/** The camera is in the scope of the weapon. */
+	public boolean scoped() {
+		return aiming && Guns.scoped(arsenal.weapon());
+	}
+
+	public float zoom() {
+		return scoped() ? zoom : 1;
+	}
+
+	/** Whether a weapon is in the hands of the own player. */
+	public boolean armed() {
+		return arsenal.weapon() != Guns.FISTS;
+	}
+
+	/** Keys of the movement packet that belong to combat. */
+	public int keys() {
+		return (trigger && arsenal.loaded() ? KEY_FIRE : 0) | (aiming ? KEY_AIM : 0);
+	}
+
+	// ---------- the aim packet ----------
+
+	public Look look() {
+		return host.look();
+	}
+
+	public int cameraMode() {
+		return !aiming ? CAMERA_FOLLOW : switch (arsenal.weapon()) {
+			case Guns.SNIPER -> CAMERA_SNIPER;
+			case Guns.ROCKET, Guns.HEAT_ROCKET -> CAMERA_ROCKET;
+			case Guns.CAMERA -> CAMERA_PHOTO;
+			default -> CAMERA_AIM;
+		};
+	}
+
+	/** Pitch of the raised weapon: down is positive, the place of the crosshair is taken into account. */
+	public float aimHeight() {
+		return aiming ? (float) Math.toRadians(host.look().pitch) - (centred() ? 0 : (float) Math.atan((1 - 2 * SIGHT_Y) * tangent())) : 0;
+	}
+
+	/** Zoom in the low bits, then 0 for an empty clip, 1 for the last round, 2 for more and 3 for reloading. */
+	public int zoomAndWeapon() {
+		// The scale of the original starts at half of its usual field of view.
+		int magnification = Math.max(0, (int) ((2 / zoom() - 1) * FULL_ZOOM));
+		return magnification & FULL_ZOOM | (arsenal.reloading() ? 3 : Math.min(2, arsenal.clip())) << 6;
+	}
+
+	private boolean centred() {
+		return client.options.getCameraType().isFirstPerson() || scoped();
+	}
+
+	/** Tangent of half the vertical field of view. */
+	private double tangent() {
+		return Math.tan(Math.toRadians(client.gameRenderer.mainCamera().getFov()) / 2);
+	}
+
+	/** Where the crosshair points. */
+	private Vec3 sight(Look look) {
+		Vec3 front = Vec3.directionFromRotation(look.pitch, look.yaw);
+		if (centred()) {
+			return front;
+		}
+		Vec3 up = Vec3.directionFromRotation(look.pitch - 90, look.yaw);
+		double tangent = tangent();
+		double aspect = client.getWindow().getWidth() / (double) client.getWindow().getHeight();
+		return front.add(front.cross(up).scale((2 * SIGHT_X - 1) * tangent * aspect)).add(up.scale((1 - 2 * SIGHT_Y) * tangent)).normalize();
+	}
+
+	// ---------- every tick ----------
+
+	public void tick(LocalPlayer player) {
+		long now = now();
+		boolean fists = !active || traffic.ridden() != null;
+		boolean wasReloading = arsenal.reloading();
+		arsenal.tick(now);
+		people.own.costume.arm(arsenal.weapon(), twin(arsenal.weapon(), self));
+		Stance stance = stance(people.own);
+		if (wasReloading && !arsenal.reloading()) {
+			stance.reload(0);
+		}
+		stance.update(guns.get(arsenal.weapon(), self.skill(arsenal.weapon())), aiming, player.isCrouching(),
+				player.input.getMoveVector().lengthSquared() > 0.01f);
+		recoil *= Math.pow(CALM, (now - calmed) / 20.0);
+		calmed = now;
+		if (fists) {
+			self.next = 0;
+			self.pending = false;
+			self.blow = null;
+		} else {
+			shoot(player, now);
+			fight(self, people.own, player, arsenal.weapon(), trigger && !aiming, now);
+		}
+		int aimedPlayer = Arsenal.NOBODY;
+		int aimedActor = Arsenal.NOBODY;
+		if (active && aiming) {
+			Look look = host.look();
+			Hit hit = ballistics.cast(look.eye, look.eye.add(sight(look).scale(arsenal.gun().range())), people.own, traffic.ridden(), 0);
+			aimedPlayer = hit != null && hit.kind() == Kind.PLAYER ? hit.id() : aimedPlayer;
+			aimedActor = hit != null && hit.kind() == Kind.ACTOR ? hit.id() : aimedActor;
+		}
+		if (active) {
+			Bits inventory = arsenal.report(aimedPlayer, aimedActor, now);
+			if (inventory != null) {
+				host.report(inventory);
+			}
+		}
+		projectiles.tick();
+		people.byId().forEach((id, person) -> {
+			if (person.body != null && !person.body.isDeadOrDying()) {
+				follow(id, person, now);
+			}
+		});
+	}
+
+	private boolean twin(int weapon, Fighter fighter) {
+		Guns.Gun gun = guns.get(weapon, fighter.skill(weapon));
+		return gun != null && gun.twin();
+	}
+
+	private Stance stance(People.Person person) {
+		if (person.costume.stance == null) {
+			person.costume.stance = new Stance(animations);
+		}
+		return person.costume.stance;
+	}
+
+	// ---------- own shots ----------
+
+	private void shoot(LocalPlayer player, long now) {
+		int weapon = arsenal.weapon();
+		if (weapon != held) {
+			held = weapon;
+			self.next = 0;
+			self.chainAt = 0;
+			self.pending = false;
+		}
+		if (Guns.thrown(weapon) || weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET || weapon == Guns.DETONATOR) {
+			launch(player, weapon, now);
+			return;
+		}
+		if (!Guns.bullets(weapon) || !trigger && !self.pending) {
+			self.next = 0;
+			self.pending = false;
+			return;
+		}
+		Guns.Gun gun = arsenal.gun();
+		Guns.Cycle cycle = player.isCrouching() ? gun.crouching() : gun.standing();
+		if (self.next == 0) {
+			// A weapon that is up already only finishes the frame of the shot.
+			double raising = Math.max(0, cycle.start() - stance(people.own).raisedFor());
+			self.next = Math.max(now + raising + cycle.fire() - cycle.start(), self.chainAt);
+			self.pending = true;
+		}
+		while (now >= self.next) {
+			self.pending = false;
+			if (!arsenal.fire(now)) {
+				self.next = now;
+				return;
+			}
+			self.next += cycle.period();
+			self.chainAt = (long) self.next;
+			fire(player, gun, now);
+			if (arsenal.reloading() || !trigger) {
+				self.next = now;
+			}
+			if (arsenal.reloading()) {
+				stance(people.own).reload(now + (long) (cycle.end() - cycle.fire()));
+				return;
+			}
+			if (!trigger) {
+				return;
+			}
+		}
+	}
+
+	/** Grenades, bottles, charges and rockets. */
+	private void launch(LocalPlayer player, int weapon, long now) {
+		if (self.pending && now >= self.next) {
+			self.pending = false;
+			if (arsenal.fire(now)) {
+				Look look = host.look();
+				projectiles.launch(weapon, ownId, muzzle(player, false), sight(look));
+			}
+			return;
+		}
+		boolean rocket = weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET;
+		if (!trigger || self.pending || now < self.chainAt || rocket && !aiming || arsenal.reloading() || !arsenal.loaded()) {
+			return;
+		}
+		self.chainAt = now + THROW_TIME;
+		if (weapon == Guns.DETONATOR) {
+			projectiles.detonate(ownId);
+			return;
+		}
+		self.pending = true;
+		self.next = now + arsenal.gun().standing().fire();
+		if (!rocket) {
+			stance(people.own).toss();
+		}
+	}
+
+	private void fire(LocalPlayer player, Guns.Gun gun, long now) {
+		Vec3 muzzle = muzzle(player, client.options.getCameraType().isFirstPerson());
+		Vec3 from;
+		Vec3 to;
+		if (aiming) {
+			Look look = host.look();
+			Vec3 way = sight(look);
+			if (gun.id() == Guns.SNIPER) {
+				from = look.eye;
+				to = from.add(way.scale(SCOPE_REACH));
+			} else {
+				// The line starts beside the shooter: nothing between the camera and the weapon is hit.
+				from = look.eye.add(way.scale(Math.max(0, muzzle.subtract(look.eye).dot(way))));
+				to = from.add(way.scale(gun.range() * AIM_REACH)).add(sway(way, player, gun, now));
+			}
+		} else {
+			from = muzzle;
+			to = from.add(Vec3.directionFromRotation(0, player.getYRot()).scale(gun.range()));
+		}
+		recoil += gun.damage() * RECOIL;
+		float spread = Guns.pellets(gun.id()) ? PELLETS / gun.accuracy() : 0;
+		Hit hit = ballistics.cast(from, to, people.own, traffic.ridden(), spread);
+		stance(people.own).shot();
+		effects.shot(gun.id(), muzzle, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), true);
+		if (compensation != 0 && (gun.id() != Guns.SNIPER || hit != null)) {
+			host.bullet(bullet(gun.id(), Ballistics.game(from), hit));
+		}
+		// The line is three times longer than the reach of the bullet.
+		if (hit == null || hit.person() == null || gun.id() != Guns.SNIPER && hit.point().distanceTo(muzzle) > gun.range()) {
+			return;
+		}
+		int pellets = Guns.pellets(gun.id()) ? pellets(gun, muzzle, hit.point(), hit.person().body) : 1;
+		if (pellets > 0) {
+			harm(hit.kind(), hit.id(), hit.person(), gun.damage() * pellets, gun.id(), hit.part(), player.position());
+		}
+	}
+
+	/** The bullet circles around the aim, the wider the longer the burst. */
+	private Vec3 sway(Vec3 way, LocalPlayer player, Guns.Gun gun, long now) {
+		if (Guns.pellets(gun.id())) {
+			return Vec3.ZERO;
+		}
+		double unsteady = (100 - STEADINESS) / gun.accuracy() * (player.isCrouching() ? 0.5 : 1);
+		double width = unsteady * Math.min(1, SWAY_RANGE / gun.range()) * recoil * SWAY;
+		Vec3 right = way.cross(new Vec3(0, 1, 0)).normalize();
+		double angle = now % 1000 / 1000.0 * 2 * Math.PI;
+		return right.scale(Math.sin(angle) * width).add(right.cross(way).scale(Math.cos(angle) * width));
+	}
+
+	/** What the original sends about a shot: a hit is measured from the pose of its target, a hit into the map is a point of the world. */
+	private Bits bullet(int weapon, float[] from, @Nullable Hit hit) {
+		int kind = 0;
+		int id = Arsenal.NOBODY;
+		float[] point = new float[3];
+		float[] offset = new float[3];
+		if (hit != null) {
+			point = Ballistics.game(hit.point());
+			boolean turned = compensation == 1;
+			switch (hit.kind()) {
+				case WORLD -> offset = point;
+				case ACTOR -> offset = Ballistics.world(hit.place(), Ballistics.offset(hit.place(), point, turned), true);
+				default -> {
+					kind = hit.kind() == Kind.PLAYER ? 1 : hit.kind() == Kind.VEHICLE ? 2 : 3;
+					id = hit.id();
+					offset = Ballistics.offset(hit.place(), point, turned);
+				}
+			}
+		}
+		Bits out = new Bits().u8(BULLET).u8(kind).u16(id);
+		for (float[] vector : new float[][] {from, point, offset}) {
+			out.f32(vector[0]).f32(vector[1]).f32(vector[2]);
+		}
+		return out.u8(weapon);
+	}
+
+	/** How many pellets of a shotgun meet the body: one goes straight, the others spread around it. */
+	private static int pellets(Guns.Gun gun, Vec3 from, Vec3 point, AbstractClientPlayer body) {
+		int count = gun.id() == Guns.COMBAT_SHOTGUN ? 8 : 15;
+		Vec3 way = point.subtract(from);
+		double wide = way.length() * PELLETS / gun.accuracy() * PELLETS_WIDE;
+		Vec3 right = way.cross(new Vec3(0, 1, 0)).normalize();
+		Vec3 up = right.cross(way).normalize();
+		ThreadLocalRandom random = ThreadLocalRandom.current();
+		int hits = 0;
+		for (int i = 0; i < count; i++) {
+			double angle = random.nextDouble() * 2 * Math.PI;
+			double far = i == 0 ? 0 : wide * (0.2 + 0.8 * random.nextDouble());
+			Vec3 shift = right.scale(Math.cos(angle) * far).add(up.scale(Math.sin(angle) * far));
+			Vec3 end = from.add(way.scale(1.5)).add(shift.scale(1.5));
+			if (Ballistics.body(body, from, end, 0) != null) {
+				hits++;
+			}
+		}
+		return hits;
+	}
+
+	/** The own player has hit somebody; damage is raw. */
+	private void harm(Kind kind, int id, People.Person victim, float damage, int weapon, int part, Vec3 from) {
+		stance(victim).flinch(part, behind(victim.body, from));
+		if (kind == Kind.ACTOR) {
+			host.send(ACTOR, damage(false, id, damage, weapon, part));
+		} else {
+			host.send(TAKE, damage(false, id, damage * SCALE, weapon, part));
+		}
+	}
+
+	private static Bits damage(boolean taken, int id, float amount, int weapon, int part) {
+		return new Bits().bit(taken).u16(id).f32(amount).u32(weapon).u32(part);
+	}
+
+	private static boolean behind(AbstractClientPlayer body, Vec3 from) {
+		return Vec3.directionFromRotation(0, body.yBodyRot).dot(from.subtract(body.position())) < 0;
+	}
+
+	// ---------- damage to the own player ----------
+
+	/** Somebody has hit the own player; attacker is null for an explosion without an owner. */
+	private void suffer(int attacker, People.@Nullable Person by, float raw, int weapon, int part) {
+		if (!active) {
+			return;
+		}
+		float damage = raw * SCALE;
+		host.send(TAKE, damage(true, attacker, damage, weapon, part));
+		// Players of one team cannot hurt each other.
+		if (by != null && by.team != NO_TEAM && by.team == people.own.team) {
+			return;
+		}
+		// The original names the reason only together with a killer.
+		death = attacker == Arsenal.NOBODY ? new Death(UNKNOWN, attacker) : new Death(weapon, attacker);
+		if (by != null && by.body != null) {
+			stance(people.own).flinch(part, behind(client.player, by.body.position()));
+		}
+		client.player.animateHurt(0);
+		host.wound(damage);
+	}
+
+	// ---------- others ----------
+
+	/** The bullet packet of another player, after its number. */
+	public void bullet(Bits in) {
+		int shooter = in.u16();
+		People.Person person = people.byId().get(shooter);
+		int kind = in.u8();
+		int target = in.u16();
+		float[] origin = in.vector();
+		float[] point = in.vector();
+		float[] offset = in.vector();
+		int weapon = in.u8();
+		if (person == null || person.body == null || !Guns.bullets(weapon)) {
+			return;
+		}
+		if (kind != 0 && (Math.abs(offset[0]) > OFFSET_LIMIT || Math.abs(offset[1]) > OFFSET_LIMIT || Math.abs(offset[2]) > OFFSET_LIMIT)) {
+			return;
+		}
+		Fighter fighter = fighter(shooter);
+		Guns.Gun gun = guns.get(weapon, fighter.skill(weapon));
+		person.costume.arm(weapon, gun.twin());
+		Stance stance = stance(person);
+		stance.shot();
+		boolean turned = compensation == 1;
+		Vec3 from = Ballistics.minecraft(origin);
+		Vec3 muzzle = muzzle(person.body, false);
+		Vec3 end = null;
+		Kind hit = null;
+		if (kind == 1 && target == ownId) {
+			LocalPlayer own = client.player;
+			end = Ballistics.minecraft(Ballistics.world(Ballistics.place(own), offset, turned));
+			hit = Kind.PLAYER;
+			effects.shot(weapon, muzzle, end, hit, false);
+			hitOwn(shooter, person, gun, from, end);
+			return;
+		}
+		if (kind == 1) {
+			People.Person victim = people.byId().get(target);
+			if (victim != null && victim != person && victim.body != null) {
+				end = Ballistics.minecraft(Ballistics.world(Ballistics.place(victim.body), offset, turned));
+				hit = Kind.PLAYER;
+				stance(victim).flinch(TORSO, behind(victim.body, person.body.position()));
+			}
+		} else if (kind == 2) {
+			Traffic.Vehicle vehicle = traffic.vehicle(target);
+			if (vehicle != null) {
+				Transform place = vehicle.placement.transform;
+				end = Ballistics.minecraft(Ballistics.world(place, offset, turned));
+				hit = Kind.VEHICLE;
+			}
+		}
+		if (end == null) {
+			// Zeros mean that nothing was hit: the bullet flies where the shooter looks.
+			boolean missed = point[0] == 0 && point[1] == 0 && point[2] == 0;
+			end = missed ? from.add(person.body.getViewVector(1).scale(gun.range())) : Ballistics.minecraft(point);
+			hit = missed ? null : Kind.WORLD;
+		}
+		effects.shot(weapon, muzzle, end, hit, false);
+	}
+
+	/** The shot of another player flies through the point of the own body that the shooter has hit. */
+	private void hitOwn(int shooter, People.Person person, Guns.Gun gun, Vec3 from, Vec3 end) {
+		LocalPlayer own = client.player;
+		if (!active || gun.id() != Guns.SNIPER && end.distanceTo(muzzle(person.body, false)) > gun.range()) {
+			return;
+		}
+		Vec3 beyond = end.add(end.subtract(from));
+		float spread = Guns.pellets(gun.id()) ? PELLETS / gun.accuracy() : 0;
+		double[] met = Ballistics.body(own, from, beyond, spread);
+		if (met == null || ballistics.wall(from, beyond) < met[0]) {
+			return;
+		}
+		int pellets = Guns.pellets(gun.id()) ? pellets(gun, from, end, own) : 1;
+		if (pellets > 0) {
+			suffer(shooter, person, gun.damage() * pellets, gun.id(), (int) met[1]);
+		}
+	}
+
+	/** Poses and blows of another player by the keys of the movement packets. */
+	private void follow(int id, People.Person person, long now) {
+		SampPlayer body = person.body;
+		Fighter fighter = fighter(id);
+		int weapon = person.costume.weapon();
+		boolean fire = (person.keys & KEY_FIRE) != 0 && person.vehicle < 0;
+		boolean aims = person.vehicle < 0 && Guns.aimed(weapon) && ((person.keys & KEY_AIM) != 0 || fire);
+		Guns.Gun gun = guns.get(weapon, fighter.skill(weapon));
+		person.costume.arm(weapon, gun != null && gun.twin());
+		stance(person).update(gun, aims, body.isCrouching(), body.position().distanceToSqr(body.xo, body.yo, body.zo) > 1e-4);
+		if (aims || fire) {
+			// Minecraft lets the body lag behind the head, but the weapon is raised along the body.
+			body.setYBodyRot(body.getYRot());
+		}
+		if (compensation == 0) {
+			spray(id, person, fighter, gun, fire && Guns.bullets(weapon), now);
+		}
+		if (Guns.thrown(weapon) || weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET) {
+			launch(id, person, fighter, weapon, fire, now);
+		} else {
+			fight(fighter, person, body, weapon, fire && !Guns.aimed(weapon), now);
+		}
+	}
+
+	/** Nothing is sent about throws: every client makes them up from the pressed key. */
+	private void launch(int id, People.Person person, Fighter fighter, int weapon, boolean fire, long now) {
+		if (fighter.pending && now >= fighter.next) {
+			fighter.pending = false;
+			projectiles.launch(weapon, id, muzzle(person.body, false), person.body.getViewVector(1));
+		} else if (fire && !fighter.pending && now >= fighter.chainAt) {
+			fighter.pending = true;
+			fighter.next = now + guns.get(weapon, Guns.MASTER).standing().fire();
+			fighter.chainAt = now + THROW_TIME;
+			if (Guns.thrown(weapon)) {
+				stance(person).toss();
+			}
+		}
+	}
+
+	/** Without bullet packets the shots of the others are made up from their keys and their aim, as in the original. */
+	private void spray(int id, People.Person person, Fighter fighter, Guns.@Nullable Gun gun, boolean fire, long now) {
+		if (!fire) {
+			fighter.next = 0;
+			return;
+		}
+		Guns.Cycle cycle = person.body.isCrouching() ? gun.crouching() : gun.standing();
+		if (fighter.next == 0) {
+			fighter.next = now + cycle.fire();
+		}
+		if (now < fighter.next) {
+			return;
+		}
+		fighter.next += cycle.period();
+		Vec3 from = muzzle(person.body, false);
+		Vec3 to = from.add(person.body.getViewVector(1).scale(gun.range()));
+		double[] met = Ballistics.body(client.player, from, to, 0);
+		Hit hit = ballistics.cast(from, to, person, null, 0);
+		stance(person).shot();
+		if (met != null && (hit == null || from.distanceTo(hit.point()) > met[0] * from.distanceTo(to))) {
+			Vec3 end = from.lerp(to, met[0]);
+			effects.shot(gun.id(), from, end, Kind.PLAYER, false);
+			hitOwn(id, person, gun, from, end);
+		} else {
+			effects.shot(gun.id(), from, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), false);
+		}
+	}
+
+	// ---------- blows ----------
+
+	/** Fists and cold weapons: up to three blows in a row while the key is held. */
+	private void fight(Fighter fighter, People.Person person, AbstractClientPlayer body, int weapon, boolean strike, long now) {
+		if (fighter.blow != null && fighter.hitAt != 0 && now >= fighter.hitAt) {
+			fighter.hitAt = 0;
+			land(fighter, person, body, weapon);
+		}
+		if (fighter.blow != null && now >= fighter.chainAt) {
+			boolean last = fighter.step == 2;
+			fighter.blow = null;
+			fighter.step = strike && !last ? fighter.step + 1 : 0;
+		}
+		boolean cold = weapon < Guns.GRENADE;
+		if (!cold || !strike || fighter.blow != null) {
+			return;
+		}
+		fighter.blow = guns.blows(weapon, fighter.style)[fighter.step];
+		fighter.hitAt = now + (long) fighter.blow.hit();
+		stance(person).strike(weapon, fighter.style, fighter.step);
+		// A chain of 99 frames means that nothing follows; the animation is over by then.
+		fighter.chainAt = now + (long) Math.min(fighter.blow.chain(), 1000);
+	}
+
+	private void land(Fighter fighter, People.Person attacker, AbstractClientPlayer body, int weapon) {
+		float damage = fighter.blow.damage();
+		if (attacker != people.own) {
+			if (reachable(body, client.player)) {
+				effects.blow(client.player.position().add(0, 1.2, 0));
+				people.byId().forEach((id, person) -> {
+					if (person == attacker) {
+						suffer(id, person, damage, weapon, TORSO);
+					}
+				});
+			}
+			return;
+		}
+		Hit best = null;
+		double nearest = Double.MAX_VALUE;
+		for (Kind kind : new Kind[] {Kind.PLAYER, Kind.ACTOR}) {
+			for (var entry : (kind == Kind.PLAYER ? people.byId() : people.actorsById()).entrySet()) {
+				People.Person person = entry.getValue();
+				if (person.body == null || person.body.isDeadOrDying() || !reachable(body, person.body)) {
+					continue;
+				}
+				double distance = person.body.distanceToSqr(body);
+				if (distance < nearest) {
+					nearest = distance;
+					best = new Hit(kind, entry.getKey(), person.body.position().add(0, 1.2, 0), TORSO, person, null);
+				}
+			}
+		}
+		if (best != null) {
+			effects.blow(best.point());
+			harm(best.kind(), best.id(), best.person(), damage, weapon, TORSO, body.position());
+		}
+	}
+
+	private boolean reachable(AbstractClientPlayer attacker, AbstractClientPlayer victim) {
+		Vec3 way = victim.position().subtract(attacker.position());
+		return way.length() < BLOW_REACH && way.normalize().dot(Vec3.directionFromRotation(0, attacker.getYRot())) > BLOW_CONE
+				&& ballistics.wall(attacker.getEyePosition(), victim.getEyePosition()) >= 1;
+	}
+
+	// ---------- explosions ----------
+
+	/** The original lets every client work out its own losses; the owner also reports what the others have got. */
+	private void explode(Vec3 at, int kind, int owner) {
+		effects.explosion(at, kind);
+		if (kind == 1) {
+			return; // Fire is not simulated.
+		}
+		double radius = kind >= 0 && kind < BLAST_RADII.length ? BLAST_RADII[kind] : BLAST_RADII[0];
+		float own = blast(at, radius, client.player);
+		if (own > 0) {
+			suffer(owner, people.byId().get(owner), own, Guns.EXPLOSION, TORSO);
+		}
+		if (owner != ownId) {
+			return;
+		}
+		for (Kind target : new Kind[] {Kind.PLAYER, Kind.ACTOR}) {
+			(target == Kind.PLAYER ? people.byId() : people.actorsById()).forEach((id, person) -> {
+				float damage = person.body == null || person.body.isDeadOrDying() ? 0 : blast(at, radius, person.body);
+				if (damage > 0) {
+					harm(target, id, person, damage, Guns.EXPLOSION, TORSO, at);
+				}
+			});
+		}
+	}
+
+	private float blast(Vec3 at, double radius, AbstractClientPlayer body) {
+		Vec3 middle = body.position().add(0, 1, 0);
+		double distance = middle.distanceTo(at);
+		return distance >= radius || ballistics.wall(at.add(0, 0.3, 0), middle) < 1 ? 0 : (float) (BLAST * Math.min(1, 2 * (radius - distance) / radius));
+	}
+
+	// ---------- frame ----------
+
+	/** The end of the barrel, near the right hand. */
+	private static Vec3 muzzle(AbstractClientPlayer body, boolean first) {
+		Vec3 front = body.getViewVector(1);
+		Vec3 right = Vec3.directionFromRotation(0, body.getYRot() + 90);
+		return first ? body.getEyePosition().add(front.scale(0.9)).add(right.scale(0.18)).add(0, -0.12, 0)
+				: body.position().add(0, body.isCrouching() ? 1.1 : 1.35, 0).add(right.scale(0.28)).add(front.scale(0.9));
+	}
+
+	/** The own weapon in front of the eyes. */
+	public void collect(Collection<SampObject.Custom> visible, float partial) {
+		LocalPlayer player = client.player;
+		if (active && traffic.ridden() == null && !scoped()) {
+			people.own.costume.hold(visible, player.getEyePosition(partial), player.getViewYRot(partial), player.getViewXRot(partial), aiming, kick(),
+					arsenal.weapon() <= 1 ? 0 : stance(people.own).swing(), arsenal.weapon() < Guns.GRENADE);
+		}
+	}
+
+	/** The own arms in the view from the eyes. */
+	public void hands(SubmitNodeCollector collector, AvatarRenderState state) {
+		if (!active || traffic.ridden() != null || scoped()) {
+			return;
+		}
+		Stance stance = stance(people.own);
+		int weapon = arsenal.weapon();
+		boolean bare = weapon <= 1;
+		float swing = stance.swing();
+		Vector3f grip = Costume.grip(aiming, kick(), bare ? 0 : swing);
+		Hands.submit(collector, state, bare ? null : grip, bare ? 0 : arsenal.gun().support(), twin(weapon, self), bare ? swing : 0, self.step % 2 == 0);
+	}
+
+	private float kick() {
+		return Math.max(0, 1 - (now() - stance(people.own).lastShot()) / 120f);
+	}
+
+	public void clear() {
+		arsenal.clear();
+		fighters.clear();
+		projectiles.clear();
+		self.skills.clear();
+		self.style = DEFAULT_STYLE;
+		aiming = false;
+		trigger = false;
+		active = false;
+		death = new Death(UNKNOWN, Arsenal.NOBODY);
+	}
+}

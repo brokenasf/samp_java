@@ -1,0 +1,947 @@
+package run.samp.client.session;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Queue;
+import java.util.concurrent.ConcurrentLinkedQueue;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.commands.RenderPass;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.PlayerSkin;
+import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.phys.Vec3;
+
+import org.jspecify.annotations.Nullable;
+
+import run.samp.client.Samp;
+import run.samp.client.render.MapRenderer;
+import run.samp.client.ui.Overlay;
+import run.samp.client.ui.hud.Hud;
+import run.samp.client.ui.Text;
+import run.samp.client.world.Objects;
+import run.samp.client.world.People;
+import run.samp.client.world.Physics;
+import run.samp.client.world.Pickups;
+import run.samp.client.world.SampObject;
+import run.samp.client.world.SampPlayer;
+import run.samp.client.world.Skins;
+import run.samp.client.world.Traffic;
+import run.samp.client.world.combat.Combat;
+import run.samp.client.world.people.Gaze;
+import run.samp.client.world.people.OwnPlayer;
+import run.samp.gta.Animations;
+import run.samp.gta.GtaMap;
+import run.samp.gta.Sprites;
+import run.samp.net.Bits;
+import run.samp.net.HudMessages;
+import run.samp.net.Link;
+import run.samp.net.Messages;
+
+/** State of one SA-MP connection. Everything except the network callbacks runs on the client thread. */
+public final class Session implements Link.Listener, Combat.Host, AutoCloseable {
+	private static final int VERSION = 4057;
+	private static final String REVISION = "0.3.7-R5";
+	private static final int GREY = 0xA9C4E4;
+	private static final int NOBODY = 0xFFFF;
+	private static final int BULLET = 206;
+	/** Reasons of damage and death, and the part of the body, by the numbers of the protocol. */
+	private static final int EXPLOSION = 51;
+	private static final int FALL = 54;
+	private static final int TORSO = 3;
+	private static final int DEATH_TICKS = 60;
+	private static final double SPECTATE_DISTANCE = 5;
+	private static final double CLASS_DISTANCE = 4;
+	private static final float CLASS_PITCH = 10;
+	/** Where the original client looks while there is nobody to spectate. */
+	private static final ServerCamera.View NOWHERE = ServerCamera.View.towards(ServerCamera.point(50, 50, 50), ServerCamera.point(60, 60, 50));
+	private static final double WALK_DISTANCE = 3.6;
+	/** Over the right shoulder while aiming. */
+	private static final double AIM_DISTANCE = 1.9;
+	private static final double AIM_SIDE = 0.45;
+	private static final float CHASE_PITCH = 8;
+	private static final double GAME_GRAVITY = 0.008;
+	/** Metres per tick, every tick. */
+	private static final double GRAVITY = 0.05;
+	private static final int CHECK_CLOCK = 0x48;
+
+	private enum Stage {
+		JOINING, SELECTING, SPAWNING, PLAYING, DEAD
+	}
+
+	private final Minecraft client = Minecraft.getInstance();
+	private final GtaMap map;
+	private final InetSocketAddress server;
+	private final String nick;
+	private final String key;
+	private final Queue<Runnable> events = new ConcurrentLinkedQueue<>();
+	private final Physics physics;
+	private final Objects objects;
+	private final People people;
+	private final OwnPlayer body;
+	private final Gaze gaze;
+	private final Pickups pickups;
+	private final Skins skins;
+	private final Traffic traffic;
+	private final Boarding boarding;
+	private final Combat combat;
+	private final List<SampObject.Custom> visible = new ArrayList<>();
+	private @Nullable MapRenderer renderer;
+	private @Nullable Link link;
+	private @Nullable Reports reports;
+	private Stage stage = Stage.JOINING;
+	private Messages.@Nullable Spawn spawn;
+	private int classes;
+	private int selected;
+	private final Sprites sprites;
+	private final ServerCamera camera = new ServerCamera();
+	private @Nullable Overlay overlay;
+	/** The class is requested once every time the selection opens. */
+	private boolean browsing;
+	/** The server moved the player during the class selection. */
+	private boolean placed;
+	/** The server has accepted a class, so the next death ends with a spawn. */
+	private boolean permitted;
+	/** The server wants the class selection after the next death. */
+	private boolean reselect;
+	private int deathTicks;
+	private boolean spectating;
+	/** Player or vehicle to spectate, or -1. */
+	private int watchedPlayer = -1;
+	private int watchedVehicle = -1;
+	private boolean controllable = true;
+	private int area;
+	private int hour = 12;
+	private int minute;
+	private double gravity = GRAVITY;
+	/** Yaw of the ridden vehicle at the last tick. */
+	private float course;
+	private float health = 100;
+	private float armour;
+	private int money;
+	private Vec3 anchor = new Vec3(2495.3, 12.5, 1687.0);
+	private boolean closed;
+
+	public Session(GtaMap map, InetSocketAddress server, String nick, String key) {
+		this.map = map;
+		this.server = server;
+		this.nick = nick;
+		this.key = key;
+		physics = new Physics(map);
+		pickups = new Pickups(map);
+		skins = new Skins(map.root);
+		traffic = new Traffic(map, physics);
+		boarding = new Boarding(traffic);
+		objects = new Objects(map, physics);
+		
+		try {
+			sprites = new Sprites(map);
+			Animations animations = new Animations(map.root);
+			people = new People(map, animations, traffic, objects, physics, nick);
+			combat = new Combat(map, animations, physics, objects, people, traffic, this);
+			body = new OwnPlayer(people, traffic, objects, physics);
+			gaze = new Gaze(people, traffic, objects, physics);
+		} catch (IOException error) {
+			throw new java.io.UncheckedIOException(error);
+		}
+		traffic.occupants(people::occupied);
+	}
+
+	// ---------- network thread ----------
+
+	@Override
+	public void connected(int token) {
+		int challenge = token ^ VERSION;
+		link.rpc(25, new Bits().u32(VERSION).u8(1).string8(nick).u32(challenge).string8(key).string8(REVISION).u32(challenge));
+		events.add(() -> notice("Подключено. Вход на сервер..."));
+	}
+
+	@Override
+	public void rpc(int id, Bits body) {
+		events.add(() -> guarded("rpc " + id, () -> handle(id, body)));
+	}
+
+	@Override
+	public void packet(int id, Bits body) {
+		events.add(() -> guarded("packet " + id, () -> {
+			int kind = body.u8();
+			if (kind == BULLET) {
+				combat.bullet(body);
+			} else {
+				people.sync(kind, body);
+			}
+		}));
+	}
+
+	@Override
+	public void closed(String reason) {
+		events.add(() -> {
+			if (!closed) {
+				Samp.LOG.info("{}: {}", server, reason);
+				client.disconnectFromWorld(Component.literal(reason));
+				Samp.fail(new JoinMultiplayerScreen(new TitleScreen()), reason);
+			}
+		});
+	}
+
+	private static void guarded(String what, Runnable action) {
+		try {
+			action.run();
+		} catch (Bits.WireException malformed) {
+			Samp.LOG.warn("Malformed {}: {}", what, malformed.getMessage());
+		}
+	}
+
+	// ---------- frame ----------
+
+	public void prepare(CameraRenderState camera) {
+		if (overlay == null) {
+			return;
+		}
+		if (renderer == null) {
+			renderer = new MapRenderer(map);
+		}
+		visible.clear();
+		float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
+		traffic.collect(visible, partial, hour < 7 || hour >= 20);
+		objects.collect(visible, renderer, traffic, people, partial);
+		pickups.collect(visible);
+		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
+		if (camera.isFirstPerson && view(1) == null) {
+			combat.collect(visible, partial);
+		}
+		overlay.prepare(camera);
+		renderer.prepare(camera, visible, overlay.hud().markers(), area, hour);
+	}
+
+	public void draw(RenderPass pass) {
+		if (renderer != null) {
+			renderer.draw(pass);
+		}
+	}
+
+	public void drawBlended(RenderTarget target) {
+		if (renderer != null) {
+			renderer.drawBlended(target);
+		}
+	}
+
+	/** Test hook: every requested model is in video memory. */
+	public boolean settled() {
+		return renderer != null && renderer.settled() && overlay != null && overlay.settled();
+	}
+
+	public void draw(GuiGraphicsExtractor graphics) {
+		if (overlay != null) {
+			overlay.draw(graphics, bare() || client.player == null ? null : new Hud.Status(health, armour, money, hour, minute, combat));
+		}
+	}
+
+	/** The game hides its own indicators behind menus of the server and while the player has no body. */
+	public boolean bare() {
+		return stage != Stage.PLAYING || spectating || overlay != null && overlay.selecting();
+	}
+
+	/** The camera when it is not in the eyes of the player, otherwise null. */
+	public ServerCamera.@Nullable View view(float partial) {
+		LocalPlayer player = client.player;
+		if (player == null || client.level == null) {
+			return null;
+		}
+		Vec3 eye = player.getEyePosition(partial);
+		ServerCamera.View view = camera.view(eye, player.getYRot(), player.getXRot());
+		if (view != null) {
+			return view;
+		}
+		Traffic.Vehicle own = traffic.ridden();
+		if (own != null && client.options.getCameraType().isFirstPerson()) {
+			Vec3 middle = own.centre(partial).add(0, own.height(), 0);
+			return outside(ServerCamera.View.behind(middle, player.getViewYRot(partial), player.getViewXRot(partial) + CHASE_PITCH, own.back()), middle);
+		}
+		if (own == null && stage == Stage.PLAYING && !spectating && !client.options.getCameraType().isFirstPerson()) {
+			if (combat.scoped()) {
+				return new ServerCamera.View(eye, player.getViewYRot(partial), player.getViewXRot(partial));
+			}
+			if (combat.aiming()) {
+				Vec3 shoulder = eye.add(Vec3.directionFromRotation(0, player.getViewYRot(partial) + 90).scale(AIM_SIDE));
+				return outside(ServerCamera.View.behind(shoulder, player.getViewYRot(partial), player.getViewXRot(partial), AIM_DISTANCE), eye);
+			}
+			boolean front = client.options.getCameraType().isMirrored();
+			float yaw = player.getViewYRot(partial) + (front ? 180 : 0);
+			float pitch = player.getViewXRot(partial) * (front ? -1 : 1);
+			return outside(ServerCamera.View.behind(eye, yaw, pitch, WALK_DISTANCE), eye);
+		}
+		if (spectating) {
+			People.Person person = people.player(watchedPlayer);
+			Traffic.Vehicle vehicle = traffic.vehicle(watchedVehicle);
+			Vec3 point = person != null && person.body != null ? person.body.getEyePosition(partial)
+					: vehicle != null ? traffic.seat(vehicle, 0).add(0, SampPlayer.CENTRE, 0) : null;
+			return point == null ? NOWHERE : ServerCamera.View.behind(point, player.getYRot(), player.getXRot(), SPECTATE_DISTANCE);
+		}
+		return stage == Stage.PLAYING || stage == Stage.JOINING ? null
+				: ServerCamera.View.behind(eye, player.getYRot(), CLASS_PITCH, CLASS_DISTANCE);
+	}
+
+	/** Brings the camera closer when a wall of the game is in the way. */
+	private ServerCamera.View outside(ServerCamera.View view, Vec3 point) {
+		double free = physics.view(point, view.position());
+		return free >= 1 ? view : new ServerCamera.View(point.lerp(view.position(), free * 0.92), view.yaw(), view.pitch());
+	}
+
+	/** Whether a camera away from the eyes shows the player. */
+	public boolean bodyVisible() {
+		return !spectating && !combat.scoped();
+	}
+
+	public Combat combat() {
+		return combat;
+	}
+
+	/** Highest floor below a point given in Minecraft axes. */
+	public double floor(double x, double z, double from) {
+		return physics.floor(x, z, from);
+	}
+
+	public int visibleObjects() {
+		return renderer == null ? 0 : renderer.visibleObjects();
+	}
+
+	// ---------- movement ----------
+
+	/** Replaces block collision for the player; null leaves the vanilla result. */
+	public @Nullable Vec3 collide(Entity entity, Vec3 movement) {
+		if (entity instanceof ServerPlayer) {
+			// The private level has no blocks; vanilla would scan every position along a teleport.
+			return movement;
+		}
+		if (entity != client.player) {
+			return null;
+		}
+		return frozen() ? Vec3.ZERO : body.collide(client.player, movement);
+	}
+
+	public People people() {
+		return people;
+	}
+
+	public People.@Nullable Person person(Entity entity) {
+		return people.of(entity);
+	}
+
+	/** Null while the skin is being painted. */
+	public @Nullable PlayerSkin skin(Entity entity) {
+		People.Person person = people.of(entity);
+		return person == null ? null : skins.get(person.skin);
+	}
+
+	public boolean riding() {
+		return traffic.ridden() != null;
+	}
+
+	public boolean isLocal(Entity entity) {
+		return entity == client.player;
+	}
+
+	private boolean frozen() {
+		return stage != Stage.PLAYING || spectating || !controllable || traffic.ridden() != null || boarding.held();
+	}
+
+	private void teleport(Vec3 feet) {
+		boarding.cancel();
+		body.placed(feet);
+		anchor = feet;
+		LocalPlayer player = client.player;
+		if (player != null) {
+			player.setPos(feet);
+			player.setOldPosAndRot();
+			player.setDeltaMovement(Vec3.ZERO);
+			player.fallDistance = 0;
+		}
+	}
+
+	/** Before the entities move: vehicles first, then everyone who sits in them. */
+	public void startTick() {
+		LocalPlayer player = client.player;
+		if (player == null) {
+			return;
+		}
+		Keys.apply(client);
+		combat.control(player, stage == Stage.PLAYING && !frozen());
+		while (client.options.keySwapOffhand.consumeClick()) {
+			if (!body.cancel()) {
+				board(player, false);
+			}
+		}
+		while (Samp.PASSENGER.consumeClick()) {
+			board(player, true);
+		}
+		if (boarding.tick(client, player, people.own.acting)) {
+			course = traffic.ridden().yaw();
+			player.setYRot(course);
+		}
+		traffic.tick();
+		if (controllable) {
+			traffic.drive(Reports.axis(client.options.keyUp, client.options.keyDown), Reports.axis(client.options.keyRight, client.options.keyLeft),
+					client.options.keyJump.isDown(), client.options.keyShift.isDown(), boarding.leaving());
+		}
+		Traffic.Vehicle own = traffic.ridden();
+		if (own != null) {
+			player.setPos(traffic.seat(own, traffic.seat()));
+			// The camera turns together with the vehicle, and the mouse looks around it.
+			float yaw = own.yaw();
+			player.setYRot(player.getYRot() + Mth.wrapDegrees(yaw - course));
+			course = yaw;
+			player.setYBodyRot(yaw);
+			player.setYHeadRot(yaw);
+		}
+		if (own != null && traffic.jacked()) {
+			teleport(traffic.leave());
+			own = null;
+			overlay.message("~r~Car Jacked~w~!", 1000, 5);
+		}
+		if (own != null && boarding.left(own)) {
+			teleport(traffic.leave());
+			own = null;
+		}
+		SampPlayer.shrink(player, own != null);
+		player.getAttribute(Attributes.GRAVITY).setBaseValue(gravity);
+		if (own != null) {
+			player.setSprinting(false);
+		}
+		people.ride();
+		body.before(player, !frozen(), Keys.walking());
+		combat.slow(player);
+	}
+
+	/** Gets into the nearest vehicle or out of the current one. */
+	private void board(LocalPlayer player, boolean passenger) {
+		if (stage != Stage.PLAYING || spectating || !controllable) {
+			return;
+		}
+		if (!boarding.idle()) {
+			boarding.cancel();
+			people.own.acting.stop();
+			return;
+		}
+		Traffic.Vehicle own = traffic.ridden();
+		if (own != null) {
+			boarding.leave();
+			traffic.open(own, traffic.seat());
+			link.rpc(154, new Bits().u16(own.id));
+			return;
+		}
+		Traffic.Vehicle near = traffic.nearest(player.position());
+		if (near == null) {
+			return;
+		}
+		int seat = passenger ? 1 : 0;
+		if (seat >= Traffic.seats(near)) {
+			return;
+		}
+		while (people.occupied(near, seat)) {
+			if (!passenger || ++seat >= Traffic.seats(near)) {
+				return;
+			}
+		}
+		link.rpc(26, new Bits().u16(near.id).u8(passenger ? 1 : 0));
+		boarding.enter(near, seat);
+	}
+
+	public void tick() {
+		LocalPlayer player = client.player;
+		if (player == null || client.level == null) {
+			if (link != null && client.level == null) {
+				Samp.end();
+			}
+			return;
+		}
+		if (link == null) {
+			if (client.gui.screen() instanceof LevelLoadingScreen) {
+				return; // Vanilla waits for the chunks around the place where the player has appeared.
+			}
+			start(player);
+		}
+		for (Runnable event = events.poll(); event != null; event = events.poll()) {
+			event.run();
+			if (closed) {
+				return;
+			}
+		}
+		if (frozen()) {
+			player.setDeltaMovement(Vec3.ZERO);
+			if (spectating) {
+				player.setPos(view(1).position());
+			} else if (stage != Stage.PLAYING) {
+				player.setPos(anchor);
+			}
+		}
+		hurt(body.after(player, !frozen()));
+		if (stage == Stage.PLAYING && !spectating && area == 0 && traffic.ridden() == null && body.confine(player)) {
+			overlay.message("Stay within the ~r~world boundries", 1000, 5);
+		}
+		if (stage == Stage.DEAD && --deathTicks <= 0) {
+			revive();
+		}
+		if (!selecting()) {
+			browsing = false;
+		} else if (!browsing && !overlay.asking()) {
+			browsing = true;
+			requestClass(selected);
+		}
+		combat.tick(player);
+		overlay.tick();
+		if (spectating && stage != Stage.JOINING) {
+			reports.spectating(player);
+		} else if (stage == Stage.PLAYING) {
+			reports.playing(player, traffic, people.own, body, combat, health, armour, money);
+			Bits target = gaze.tick(player.getEyePosition(), player.getLookAngle());
+			if (target != null) {
+				link.rpc(168, target);
+			}
+			if (traffic.ridden() == null) {
+				pickups.touch(player.position(), index -> link.rpc(131, new Bits().u32(index)));
+			}
+		}
+		if (stage != Stage.JOINING && traffic.report(link, player.position()) && stage == Stage.PLAYING) {
+			health = 0;
+			die(EXPLOSION, NOBODY);
+		}
+	}
+
+	private void start(LocalPlayer player) {
+		overlay = new Overlay(this, map, sprites, people, traffic, physics);
+		teleport(anchor);
+		player.getAbilities().invulnerable = true;
+		IntegratedServer host = client.getSingleplayerServer();
+		if (host != null) {
+			host.execute(() -> {
+				GameRules rules = host.getGameRules();
+				rules.set(GameRules.ADVANCE_TIME, false, host);
+				rules.set(GameRules.ADVANCE_WEATHER, false, host);
+				rules.set(GameRules.FALL_DAMAGE, false, host);
+				rules.set(GameRules.SPAWN_MOBS, false, host);
+			});
+		}
+		time(hour);
+		try {
+			link = new Link(server, "", this);
+			reports = new Reports(link);
+			link.start();
+			notice("Подключение к " + server.getHostString() + ":" + server.getPort() + "...");
+		} catch (IOException error) {
+			closed("Не удалось открыть соединение: " + error.getMessage());
+		}
+	}
+
+	/** Damage without an attacker, by a fall. */
+	private void hurt(float damage) {
+		if (damage <= 0 || stage != Stage.PLAYING) {
+			return;
+		}
+		// Armour does not help against falls.
+		link.rpc(115, new Bits().bit(true).u16(NOBODY).f32(damage).u32(FALL).u32(TORSO));
+		health = Math.max(0, health - damage);
+		if (health <= 0) {
+			die(FALL, NOBODY);
+		}
+	}
+
+	// ---------- actions of the user ----------
+
+	/** Sends a chat line or a command; false keeps it from Minecraft. */
+	public boolean say(String text) {
+		if (text.equals("/q") || text.equals("/quit")) {
+			client.disconnectFromWorld(Component.literal("Выход с сервера"));
+		} else if (link != null && stage != Stage.JOINING) {
+			String line = text.length() > 128 ? text.substring(0, 128) : text;
+			if (line.startsWith("/")) {
+				link.rpc(50, new Bits().string32(line));
+			} else {
+				link.rpc(101, new Bits().string8(line));
+			}
+		}
+		return false;
+	}
+
+	@Override
+	public void send(int id, Bits body) {
+		link.rpc(id, body);
+	}
+
+	@Override
+	public void bullet(Bits body) {
+		link.bullet(body);
+	}
+
+	@Override
+	public void report(Bits body) {
+		link.report(body);
+	}
+
+	@Override
+	public void wound(float damage) {
+		float shield = Math.min(armour, damage);
+		armour -= shield;
+		health -= damage - shield;
+		if (health <= 0 && stage == Stage.PLAYING && !spectating) {
+			health = 0;
+			die(combat.death().reason(), combat.death().killer());
+		}
+	}
+
+	@Override
+	public Combat.Look look() {
+		LocalPlayer player = client.player;
+		ServerCamera.View view = view(1);
+		return view == null ? new Combat.Look(player.getEyePosition(), player.getYRot(), player.getXRot())
+				: new Combat.Look(view.position(), view.yaw(), view.pitch());
+	}
+
+	public void transmit(int id, Bits body) {
+		link.rpc(id, body);
+	}
+
+	public int selectedClass() {
+		return selected;
+	}
+
+	public boolean selecting() {
+		return (stage == Stage.SELECTING || stage == Stage.SPAWNING) && !spectating;
+	}
+
+	/** The game mode has started. */
+	public boolean joined() {
+		return stage != Stage.JOINING;
+	}
+
+	public void requestClass(int index) {
+		selected = Math.floorMod(index, Math.max(1, classes));
+		link.rpc(128, new Bits().u32(selected));
+	}
+
+	/** Place and angles of an object of the server, 24 bytes for its editor. */
+	public byte[] placement(int object) {
+		return objects.placement(object);
+	}
+
+	public void requestSpawn() {
+		if (selecting()) {
+			stage = Stage.SPAWNING;
+			link.rpc(129, new Bits());
+		}
+	}
+
+	// ---------- messages ----------
+
+	private void notice(String text) {
+		show(Component.literal(text).withColor(GREY));
+	}
+
+	private void show(Component text) {
+		client.gui.hud.getChat().addClientSystemMessage(text);
+	}
+
+	private void enter() {
+		if (spawn == null) {
+			return;
+		}
+		stage = Stage.PLAYING;
+		controllable = true;
+		people.own.acting.stop();
+		body.spawned();
+		camera.clear();
+		health = 100;
+		armour = 0;
+		combat.spawn(spawn.weapons(), spawn.ammo());
+		teleport(SampPlayer.feet(spawn.position()));
+		client.player.setYRot(SampPlayer.yaw(spawn.angle()));
+		link.rpc(52, new Bits());
+	}
+
+	private void gravity(float value) {
+		gravity = Math.clamp(value / GAME_GRAVITY * GRAVITY, -0.2, 0.4);
+	}
+
+	/** Rain and storms of the original game; the other kinds differ in colours only. */
+	private void weather(int value) {
+		String name = value == 8 || value == 16 ? "rain" : "clear";
+		IntegratedServer host = client.getSingleplayerServer();
+		if (host != null) {
+			host.execute(() -> host.getCommands().performPrefixedCommand(host.createCommandSourceStack().withSuppressedOutput(), "weather " + name));
+		}
+	}
+
+	private void time(int value) {
+		hour = value;
+		IntegratedServer host = client.getSingleplayerServer();
+		if (host != null) {
+			int ticks = (value * 1000 + 18000) % 24000;
+			host.execute(() -> host.getCommands().performPrefixedCommand(host.createCommandSourceStack().withSuppressedOutput(), "time set " + ticks));
+		}
+	}
+
+	private void handle(int id, Bits in) {
+		LocalPlayer player = client.player;
+		switch (id) {
+			case 139 -> {
+				Messages.Init init = Messages.init(in);
+				people.own(init.player());
+				combat.begin(init.player(), init.compensation());
+				traffic.manual(init.manualVehicles());
+				classes = init.classes();
+				time(init.hour());
+				weather(init.weather());
+				gravity(init.gravity());
+				people.markers = init.markers() != 0;
+				overlay.rules(init);
+				reports.rules(init);
+				notice("Сервер: " + init.name());
+				select();
+			}
+			case 130 -> closed(switch (in.u8()) {
+				case 1 -> "Сервер не принял версию клиента";
+				case 2 -> "Сервер не принял ник " + nick;
+				case 3 -> "Сервер не принял версию мода";
+				case 4 -> "На сервере нет места для игрока";
+				default -> "Сервер отклонил вход";
+			});
+			case 128 -> {
+				if (in.u8() != 0) {
+					spawn = Messages.spawn(in);
+					people.own.skin = spawn.skin();
+					permitted = true;
+					if (selecting() && !placed) {
+						anchor = SampPlayer.feet(spawn.position());
+						face(player, spawn.angle());
+					}
+				}
+			}
+			case 68 -> {
+				spawn = Messages.spawn(in);
+				people.own.skin = spawn.skin();
+			}
+			case 129 -> {
+				int permission = in.u8();
+				boolean waiting = stage == Stage.SPAWNING;
+				if (waiting) {
+					stage = Stage.SELECTING;
+				}
+				if (permission == 2 || permission != 0 && waiting) {
+					enter();
+				}
+			}
+			case 124 -> {
+				boolean on = in.u32() != 0;
+				boolean ended = spectating && !on;
+				spectating = on;
+				watchedPlayer = -1;
+				watchedVehicle = -1;
+				if (on) {
+					traffic.leave();
+				} else if (reselect) {
+					spawn = null;
+					select();
+				} else if (ended) {
+					enter();
+				}
+			}
+			case 126 -> {
+				camera.clear();
+				watchedPlayer = in.u16();
+				watchedVehicle = -1;
+			}
+			case 127 -> {
+				camera.clear();
+				watchedPlayer = -1;
+				watchedVehicle = in.u16();
+			}
+			case 74 -> reselect = true;
+			case 71 -> {
+				if (traffic.ridden() != null) {
+					traffic.open(traffic.ridden(), traffic.seat());
+					boarding.leave();
+				}
+			}
+			case 70 -> {
+				traffic.handle(id, in);
+				if (traffic.ridden() != null) {
+					course = traffic.ridden().yaw();
+					player.setYRot(course);
+				}
+			}
+			case 157 -> camera.place(in.vector());
+			case 158 -> camera.look(in.vector());
+			case 162 -> camera.clear();
+			case 82 -> camera.move(HudMessages.motion(in));
+			case 81 -> {
+				SampObject object = objects.get(in.u16());
+				if (object != null) {
+					camera.attach(object);
+				}
+			}
+			case 40 -> {
+				stage = Stage.JOINING;
+				spectating = false;
+				reselect = false;
+				selected = 0;
+				reset();
+				notice("Сервер перезапускается...");
+			}
+			case 12, 13 -> {
+				float[] position = in.vector();
+				if (id == 13) {
+					double floor = physics.floor(position[0], -position[1], position[2]);
+					position[2] = Double.isNaN(floor) ? position[2] : (float) floor + 1.5f;
+				}
+				traffic.leave();
+				teleport(SampPlayer.feet(position));
+				placed = true;
+			}
+			case 19 -> face(player, in.real());
+			case 90 -> {
+				float[] v = in.vector();
+				body.push(player, new Vec3(v[0], v[2], -v[1]).scale(SampPlayer.WIRE_SPEED));
+			}
+			case 15 -> controllable = in.u8() != 0;
+			case 14 -> {
+				health = in.f32();
+				if (health <= 0 && stage == Stage.PLAYING && !spectating) {
+					die(combat.death().reason(), combat.death().killer());
+				}
+			}
+			case 66 -> armour = in.f32();
+			case 18 -> money += in.u32();
+			case 20 -> money = 0;
+			case 156 -> {
+				area = in.u8();
+				physics.area(area);
+				traffic.area(area);
+				link.rpc(118, new Bits().u8(area));
+			}
+			case 94 -> {
+				minute = 0;
+				time(in.u8() % 24);
+			}
+			case 29 -> {
+				int value = in.u8() % 24;
+				minute = in.u8() % 60;
+				time(value);
+			}
+			case 146 -> gravity(in.real());
+			case 170 -> gaze.want(in.bit());
+			case 152 -> weather(in.u8());
+			case 93 -> {
+				int colour = Text.rgb(in.u32());
+				show(Text.parse(in.string32(), colour));
+			}
+			case 101 -> {
+				People.Person person = people.player(in.u16());
+				String text = in.string8();
+				MutableComponent line = person == null ? Component.empty() : Component.literal(person.name + ": ").withColor(person.colour);
+				show(line.append(Text.parse(text, People.WHITE)));
+			}
+			case 103 -> {
+				// The other questions ask for the memory of the original client, which does not exist here.
+				if (in.u8() == CHECK_CLOCK) {
+					link.rpc(103, new Bits().u8(CHECK_CLOCK).u32((int) (System.nanoTime() / 1_000_000)).u8(0));
+				}
+			}
+			default -> {
+				if (!overlay.handle(id, in) && !combat.handle(id, in) && !body.handle(id, in) && !people.handle(id, in) && !objects.handle(id, in)
+						&& !pickups.handle(id, in) && !traffic.handle(id, in)) {
+					Samp.LOG.debug("RPC {} is not supported, {} bits", id, in.bits());
+				}
+			}
+		}
+	}
+
+	private static void face(LocalPlayer player, float angle) {
+		player.setYRot(SampPlayer.yaw(angle));
+		player.setYHeadRot(player.getYRot());
+		player.setYBodyRot(player.getYRot());
+	}
+
+	/** Opens the class selection. */
+	private void select() {
+		stage = Stage.SELECTING;
+		permitted = false;
+		placed = false;
+		browsing = false;
+	}
+
+	private void die(int reason, int killer) {
+		traffic.leave();
+		link.rpc(53, new Bits().u8(reason).u16(killer));
+		anchor = client.player.position();
+		stage = Stage.DEAD;
+		deathTicks = DEATH_TICKS;
+		if (reselect) {
+			spawn = null;
+		}
+	}
+
+	private void revive() {
+		health = 100;
+		if (permitted && !reselect && spawn != null) {
+			enter();
+		} else {
+			reselect = false;
+			select();
+		}
+	}
+
+	/** Clears everything that belongs to the current game mode. */
+	private void reset() {
+		people.clear();
+		objects.clear();
+		pickups.clear();
+		traffic.clear();
+		body.clear();
+		gaze.want(false);
+		boarding.cancel();
+		combat.clear();
+		if (overlay != null) {
+			overlay.clear();
+		}
+		camera.clear();
+		watchedPlayer = -1;
+		watchedVehicle = -1;
+		spawn = null;
+		permitted = false;
+		controllable = true;
+	}
+
+	@Override
+	public void close() {
+		closed = true;
+		if (link != null) {
+			link.close();
+		}
+		reset();
+		if (renderer != null) {
+			renderer.close();
+			renderer = null;
+		}
+		skins.close();
+		if (overlay != null) {
+			overlay.close();
+			overlay = null;
+		}
+	}
+}

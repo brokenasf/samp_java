@@ -1,0 +1,363 @@
+package run.samp.client.world;
+
+import net.minecraft.util.Util;
+
+import org.jspecify.annotations.Nullable;
+
+import run.samp.client.world.people.Gait;
+import run.samp.gta.Animation;
+import run.samp.gta.Animations;
+import run.samp.gta.Puppet;
+import run.samp.net.Bits;
+
+/** The clips of the original game that a player or an actor performs over the movement of Minecraft. */
+public final class Acting {
+	/** Parts of the model as {@link Puppet} writes them; without legs the last two are left to Minecraft. */
+	public record Frame(float[] parts, float weight, boolean legs) {
+	}
+
+	/** Seconds of the fade at the end of a clip. */
+	private static final float FADE = 0.25f;
+	/** Appearance of the clips of movement, per second. */
+	private static final int STEP_RATE = 8;
+	/** Bit of the packed value for ordinary movement; the number below it is still the clip that is seen. */
+	private static final int MOVING = 1 << 31;
+	private static final int LOOP = 1 << 24;
+	private static final int LOCK_X = 1 << 25;
+	private static final int LOCK_Y = 1 << 26;
+	private static final int FREEZE = 1 << 27;
+	/** Somebody drinks from the machine and then swallows. */
+	private static final int VENDING = 0x1804067C;
+	private static final int JETPACK = 2;
+	private static final int DANCE = 5;
+	private static final int LAST_DANCE = 8;
+	private static final int HANDS_UP = 10;
+	private static final int PHONE = 11;
+	private static final int CUFFED = 24;
+	private static final int CARRY = 25;
+	private static final int URINATE = 68;
+	private static final String[][] DANCES = {{"wop", "dance_loop"}, {"gfunk", "dance_loop"}, {"runningman", "dance_loop"},
+			{"strip", "str_loop_b"}};
+	/** Movements that the packets do not tell from ordinary steps, by the beginnings of the clip names. */
+	private static final String[] TOLD = {"car_", "climb_", "ev_", "crouch_roll", "getup", "kd_", "ko_"};
+
+	/** One clip with its own clock. */
+	private final class Track {
+		private @Nullable Animation clip;
+		private Animation.@Nullable Pose before;
+		private final Animation.Pose shown = new Animation.Pose();
+		private float speed;
+		private boolean loop;
+		private boolean lockX;
+		private boolean lockY;
+		private boolean freeze;
+		private float limit;
+		private double started;
+		private double ended;
+
+		boolean play(@Nullable Animation next, float rate, boolean looped, boolean x, boolean y, boolean hold, int time) {
+			if (next == null) {
+				return false;
+			}
+			before = clip == null ? null : new Animation.Pose().set(shown);
+			clip = next;
+			speed = rate;
+			loop = looped || time > 0 && !hold;
+			lockX = x;
+			lockY = y;
+			freeze = hold;
+			limit = time > 0 ? time / 1000f : 0;
+			started = now();
+			ended = 0;
+			return true;
+		}
+
+		boolean running() {
+			return clip != null && ended == 0;
+		}
+
+		void end() {
+			if (running()) {
+				ended = now();
+			}
+		}
+
+		/** Ends a clip that has played to its end, whether anyone draws it or not. */
+		void expire() {
+			float time = time();
+			if (running() && (limit > 0 && time > limit || !loop && !freeze && time > clip.duration)) {
+				ended = now();
+			}
+		}
+
+		float time() {
+			return (float) (now() - started);
+		}
+
+		/** Prepares {@link #shown} over the pose below it; the result is the share of this clip, 0 when it is over. */
+		float sample(Animation.Pose below) {
+			if (clip == null) {
+				return 0;
+			}
+			expire();
+			float time = time();
+			float rise = speed > 0 ? Math.min(1, speed * time) : 1;
+			float fall = ended == 0 ? 1 : 1 - (float) (now() - ended) / FADE;
+			if (fall <= 0) {
+				clip = null;
+				return 0;
+			}
+			shown.set(below);
+			clip.sample(time, loop, shown);
+			if (lockX) {
+				shown.y = 0;
+				shown.x = lockY ? 0 : shown.x;
+			}
+			if (before != null && rise < 1) {
+				Animation.Pose mixed = new Animation.Pose().set(before);
+				mixed.blend(shown, rise);
+				shown.set(mixed);
+				rise = 1;
+			}
+			return rise * fall;
+		}
+	}
+
+	private final Animations animations;
+	/** Clips of steps, jumps and swimming, and above them those of servers and special actions. */
+	private final Track steps = new Track();
+	private final Track act = new Track();
+	private final Animation.Pose pose = new Animation.Pose();
+	private boolean scripted;
+	private int packed;
+	private int sent;
+	private int action;
+	private Gait gait = Gait.STAND;
+	/** Clip number told by the packet for a movement that cannot be guessed. */
+	private int told;
+	private float travelled;
+
+	Acting(Animations animations) {
+		this.animations = animations;
+	}
+
+	private static double now() {
+		return Util.getMillis() / 1000.0;
+	}
+
+	/** Body of the "apply animation" messages after the id of the player. */
+	void command(Bits in) {
+		String library = in.string8();
+		String name = in.string8();
+		float rate = in.real();
+		boolean looped = in.bit();
+		boolean x = in.bit();
+		boolean y = in.bit();
+		boolean hold = in.bit();
+		int time = in.u32();
+		scripted = true;
+		start(library, name, rate, looped, x, y, hold, time);
+	}
+
+	/** Plays a clip as the servers do, so that the others are told about it. */
+	private void start(String library, String name, float rate, boolean looped, boolean x, boolean y, boolean hold, int time) {
+		if (act.play(animations.find(library, name), rate, looped, x, y, hold, time)) {
+			travelled = 0;
+			sent = animations.index(library, name) | (int) rate << 16 & 0xFF0000 | (act.loop ? LOOP : 0) | (x ? LOCK_X : 0) | (y ? LOCK_Y : 0)
+					| (hold ? FREEZE : 0) | (time > 0 ? 2 : time < 0 ? 1 : 0) << 28;
+		}
+	}
+
+	/** Plays a clip of the game once and holds its last frame until {@link #stop} or the next clip. */
+	public void perform(String library, String name) {
+		scripted = true;
+		act.play(animations.find(library, name), STEP_RATE, false, true, true, true, 0);
+		sent = animations.index(library, name) | STEP_RATE << 16 | MOVING;
+	}
+
+	/** A clip of {@link #perform} goes on. */
+	public boolean performing() {
+		return act.running() && sent < 0;
+	}
+
+	/** The value of a movement packet; only a change starts or stops something. */
+	void follow(int value, int special) {
+		told = value < 0 ? told(value & 0xFFFF) : 0;
+		int next = value < 0 ? 0 : value;
+		if (next != packed) {
+			int previous = packed;
+			packed = next;
+			scripted = false;
+			if (next != 0) {
+				act.play(animations.find(next & 0xFFFF), next >>> 16 & 255, (next & LOOP) != 0, (next & LOCK_X) != 0, (next & LOCK_Y) != 0,
+						(next & FREEZE) != 0, (next >>> 28 & 3) == 2 ? 1 : 0);
+			} else if (previous == VENDING) {
+				scripted = act.play(animations.find("vending", "vend_eat_p"), 4, false, false, false, false, -1);
+			}
+		}
+		if (next == 0 && !scripted && special == action && !lasting(special)) {
+			end();
+		}
+		if (special != action) {
+			special(special);
+		}
+	}
+
+	private int told(int index) {
+		Animation clip = animations.find(index);
+		if (clip != null) {
+			for (String start : TOLD) {
+				if (clip.name.startsWith(start)) {
+					return index;
+				}
+			}
+		}
+		return 0;
+	}
+
+	private static boolean lasting(int special) {
+		return special == HANDS_UP || special == PHONE || special == CUFFED || special == CARRY || special == URINATE;
+	}
+
+	/** Model that a special action puts on the body, 0 without one, and its place on the bone. */
+	static int stuff(int action) {
+		return switch (action) {
+			case JETPACK -> 370;
+			case 20 -> 1543;
+			case 21 -> 1485;
+			case 22 -> 1486;
+			case 23 -> 1546;
+			default -> 0;
+		};
+	}
+
+	static float[] grip(int action) {
+		return switch (action) {
+			case 20 -> new float[] {0.05f, 0.03f, -0.3f};
+			case 22 -> new float[] {0.05f, 0.03f, -0.05f};
+			case 23 -> new float[] {0.04f, 0.1f, -0.02f};
+			default -> new float[3];
+		};
+	}
+
+	/** Begins or ends a special action of the protocol. */
+	public void special(int next) {
+		if (lasting(action) || action >= DANCE && action <= LAST_DANCE) {
+			end();
+		}
+		action = next;
+		switch (next) {
+			case HANDS_UP -> act.play(animations.find("ped", "handsup"), 4, false, false, false, true, 0);
+			case PHONE -> act.play(animations.find("ped", "phone_talk"), 4, true, false, false, false, 0);
+			case CUFFED -> act.play(animations.cuffed, 8, true, false, false, true, 0);
+			case CARRY -> act.play(animations.carrying, 8, true, false, false, true, 0);
+			case URINATE -> start("paulnmac", "piss_loop", 4, true, false, false, false, -1);
+			default -> {
+			}
+		}
+	}
+
+	/** The dance of the own player; the others see it as an ordinary clip. */
+	public void dance(int style) {
+		action = style;
+		String[] name = DANCES[Math.clamp(style - DANCE, 0, DANCES.length - 1)];
+		start(name[0], name[1], 16, true, false, false, false, -1);
+	}
+
+	/** Raises the bottle or the cigarette that is in the hand. */
+	public void sip(boolean cigarette, boolean woman) {
+		if (cigarette) {
+			start("gangs", "smkcig_prtl", 700, false, false, false, false, 2750);
+		} else {
+			start("bar", woman ? "dnk_stndf_loop" : "dnk_stndm_loop", 4, false, false, false, false, -1);
+		}
+	}
+
+	/** Lets the clip fade away. */
+	void end() {
+		act.end();
+		sent = 0;
+	}
+
+	/** Stops at once. */
+	public void stop() {
+		act.clip = null;
+		scripted = false;
+		packed = 0;
+		sent = 0;
+		action = 0;
+	}
+
+	/** How the body moves at this tick. */
+	public void move(Gait next) {
+		Animation clip = told != 0 ? animations.find(told) : next.vanilla() ? null : animations.find(next.library, next.clip);
+		gait = next;
+		act.expire();
+		if (clip == null) {
+			steps.end();
+		} else if (!steps.running() || steps.clip != clip) {
+			boolean loop = told == 0 && next.loop;
+			steps.play(clip, STEP_RATE, loop, true, true, !loop, 0);
+		}
+	}
+
+	/** True while a clip of the whole body goes on. */
+	public boolean busy() {
+		return act.running() && act.clip.legs();
+	}
+
+	/** True without a clip over the movement. */
+	public boolean quiet() {
+		return !act.running();
+	}
+
+	/** Metres to the right and forward that the clip has carried the ped since the last call. */
+	public float[] travel() {
+		if (!act.running() || !act.lockX) {
+			return new float[2];
+		}
+		Animation clip = act.clip;
+		float from = travelled;
+		float to = act.time();
+		travelled = to;
+		float[] end = root(clip, clip.duration);
+		float[] start = root(clip, 0);
+		int laps = act.loop && clip.duration > 0 ? (int) (to / clip.duration) - (int) (from / clip.duration) : 0;
+		float[] a = root(clip, act.loop && clip.duration > 0 ? from % clip.duration : from);
+		float[] b = root(clip, act.loop && clip.duration > 0 ? to % clip.duration : to);
+		return new float[] {act.lockY ? b[0] - a[0] + laps * (end[0] - start[0]) : 0, b[1] - a[1] + laps * (end[1] - start[1])};
+	}
+
+	private static float[] root(Animation clip, float time) {
+		Animation.Pose at = new Animation.Pose();
+		clip.sample(time, false, at);
+		return new float[] {at.x, at.y};
+	}
+
+	/** What the own player reports in movement packets: the clip of a server, or the one of the movement with the highest bit. */
+	public int packed() {
+		return act.running() && sent != 0 ? sent : animations.index(gait.library, gait.clip) | STEP_RATE << 16 | MOVING;
+	}
+
+	/** The pose at this moment, or null when Minecraft animates alone. */
+	public @Nullable Frame frame() {
+		pose.set(animations.idle);
+		float weight = steps.sample(pose);
+		boolean legs = weight > 0;
+		if (legs) {
+			pose.set(steps.shown);
+		}
+		float over = act.sample(pose);
+		if (over > 0) {
+			pose.blend(act.shown, legs ? over : 1);
+			weight = Math.max(weight, over);
+			legs |= act.clip.legs();
+		}
+		if (weight <= 0) {
+			return null;
+		}
+		float[] parts = new float[6 * Puppet.STRIDE];
+		Puppet.pose(animations.skeleton, pose, false, false, parts);
+		return new Frame(parts, weight, legs);
+	}
+}

@@ -1,0 +1,158 @@
+package run.samp.gta;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/** What the data files of the game say about vehicles: kinds, colours, handling, tuning. */
+final class Garage {
+	private static final int NO_RULE = 0xF;
+
+	/** Line of vehicles.ide. rules choose the optional parts. */
+	record Type(VehicleModel.Kind kind, String handling, int rules, float frontWheel, float rearWheel) {
+	}
+
+	private final Map<Integer, Type> types = new HashMap<>();
+	private final Map<String, Handling> handlings = new HashMap<>();
+	private final Map<String, List<int[]>> colours = new HashMap<>();
+	private final Map<String, String> links = new HashMap<>();
+	private final int[] palette;
+
+	Garage(Path root) throws IOException {
+		palette = palette();
+		String section = "";
+		for (String line : GtaMap.lines(root.resolve("data/carcols.dat"))) {
+			String[] f = line.split("[\\s,.]+");
+			if (f.length == 1) {
+				section = f[0];
+			} else if (section.equals("car") || section.equals("car4")) {
+				int size = section.equals("car") ? 2 : 4;
+				List<int[]> sets = colours.computeIfAbsent(f[0], key -> new ArrayList<>());
+				for (int i = 1; i + size <= f.length; i += size) {
+					int[] set = new int[4];
+					for (int c = 0; c < size; c++) {
+						set[c] = Integer.parseInt(f[i + c]);
+					}
+					sets.add(set);
+				}
+			}
+		}
+		for (String line : GtaMap.lines(root.resolve("data/handling.cfg"))) {
+			String[] f = line.split("\\s+");
+			if (f.length == 36 && Character.isLetterOrDigit(line.charAt(0))) {
+				handlings.put(f[0], Handling.parse(f));
+			}
+		}
+		for (String line : GtaMap.lines(root.resolve("data/carmods.dat"))) {
+			String[] f = line.split("[\\s,]+");
+			if (f.length == 1) {
+				section = f[0];
+			} else if (section.equals("link")) {
+				links.put(f[0], f[1]);
+				links.put(f[1], f[0]);
+			}
+		}
+	}
+
+	/** SA-MP replaces the colour table of the game with one of 256 entries. */
+	private static int[] palette() throws IOException {
+		try (InputStream in = Garage.class.getResourceAsStream("/samp/vehicle_colours.txt")) {
+			return new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().mapToInt(line -> Integer.parseInt(line, 16)).toArray();
+		} catch (NullPointerException missing) {
+			throw new UncheckedIOException(new IOException("vehicle_colours.txt is missing"));
+		}
+	}
+
+	/** Fields of a line in the "cars" section; boats and planes have no wheels there. */
+	void define(int id, String[] f) {
+		VehicleModel.Kind kind = switch (f[3]) {
+			case "bike" -> VehicleModel.Kind.BIKE;
+			case "bmx" -> VehicleModel.Kind.BICYCLE;
+			case "boat" -> VehicleModel.Kind.BOAT;
+			case "heli" -> VehicleModel.Kind.HELI;
+			case "plane" -> VehicleModel.Kind.PLANE;
+			case "train" -> VehicleModel.Kind.TRAIN;
+			case "trailer" -> VehicleModel.Kind.TRAILER;
+			default -> VehicleModel.Kind.CAR;
+		};
+		boolean wheels = f.length > 13;
+		types.put(id, new Type(kind, f[4], f.length > 10 ? Integer.parseUnsignedInt(f[10], 16) : 0,
+				wheels ? Float.parseFloat(f[12]) : 1, wheels ? Float.parseFloat(f[13]) : 1));
+	}
+
+	Type type(int id) {
+		return types.get(id);
+	}
+
+	Handling handling(Type type) {
+		return handlings.getOrDefault(type.handling, Handling.DEFAULT);
+	}
+
+	int colour(int index) {
+		return palette[index & 255];
+	}
+
+	/** Colours the game itself could give to this vehicle. */
+	int[] colours(String model, int seed) {
+		List<int[]> sets = colours.get(model);
+		return sets == null || sets.isEmpty() ? new int[4] : sets.get(new Random(seed).nextInt(sets.size()));
+	}
+
+	/** The part for the other side that is mounted together with this one, or null. */
+	String linked(String part) {
+		return links.get(part);
+	}
+
+	/** Optional parts as bits: up to two, by the rules of the model or by chance. */
+	int extras(Type type, Collection<Integer> present, int seed) {
+		if (present.isEmpty()) {
+			return 0;
+		}
+		Random random = new Random(seed * 31L + 7);
+		List<Integer> free = new ArrayList<>(present);
+		int first = type.rules & 0xFFFF;
+		int second = type.rules >>> 16;
+		int result = 0;
+		for (int rule : new int[] {first, second}) {
+			int chosen = -1;
+			if (rule >>> 12 != 0) {
+				chosen = choose(rule, present, random);
+			} else if (rule == first && random.nextInt(3) < 2) {
+				Map<Integer, Boolean> ruled = new LinkedHashMap<>();
+				for (int shift = 0; shift < 12 && second != 0; shift += 4) {
+					ruled.put(second >> shift & 15, true);
+				}
+				free.removeAll(ruled.keySet());
+				chosen = free.isEmpty() ? -1 : free.get(random.nextInt(free.size()));
+			}
+			if (present.contains(chosen)) {
+				result |= 1 << chosen;
+			}
+		}
+		return result;
+	}
+
+	/** Kinds of rules: 1 and 2 always take one of the listed parts, 3 may take none, 4 takes any. */
+	private static int choose(int rule, Collection<Integer> present, Random random) {
+		List<Integer> listed = new ArrayList<>();
+		for (int shift = 0; shift < 12; shift += 4) {
+			if ((rule >> shift & 15) != NO_RULE) {
+				listed.add(rule >> shift & 15);
+			}
+		}
+		if (rule >>> 12 == 4) {
+			listed = new ArrayList<>(present);
+		}
+		int pick = rule >>> 12 == 3 ? random.nextInt(listed.size() + 1) - 1 : listed.isEmpty() ? -1 : random.nextInt(listed.size());
+		return pick < 0 ? -1 : listed.get(pick);
+	}
+}

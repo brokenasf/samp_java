@@ -1,0 +1,205 @@
+package run.samp.client;
+
+import java.io.IOException;
+import java.util.List;
+
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
+import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.client.multiplayer.ServerList;
+import net.minecraft.world.phys.Vec3;
+
+import run.samp.client.ui.ClassScreen;
+import run.samp.client.ui.NickScreen;
+import run.samp.net.FakeServer;
+
+/** Joins a local SA-MP peer through the server list and walks on Grove Street. */
+public final class SampTest implements FabricClientGameTest {
+	@Override
+	public void runTest(ClientGameTestContext context) {
+		String live = System.getenv("SAMP_LIVE");
+		if (live != null) {
+			watch(context, live, System.getenv("SAMP_NICK"));
+			return;
+		}
+		try (FakeServer server = new FakeServer()) {
+			run(context, server);
+		} catch (IOException error) {
+			throw new IllegalStateException(error);
+		}
+	}
+
+	private static void check(boolean condition, String what) {
+		if (!condition) {
+			throw new AssertionError(what);
+		}
+	}
+
+	private static void run(ClientGameTestContext context, FakeServer server) {
+		String address = "samp://127.0.0.1:" + server.port();
+		ServerData data = context.computeOnClient(client -> {
+			ServerList list = new ServerList(client);
+			list.load();
+			while (list.size() > 0) {
+				list.remove(list.get(0));
+			}
+			list.add(new ServerData("SA-MP", address, ServerData.Type.OTHER), false);
+			list.save();
+			client.gui.setScreen(new JoinMultiplayerScreen(new TitleScreen()));
+			return ((JoinMultiplayerScreen) client.gui.screen()).getServers().get(0);
+		});
+		context.waitTicks(40);
+		context.takeScreenshot("server-list");
+		check(data.state() == ServerData.State.SUCCESSFUL, "server list state " + data.state());
+
+		context.runOnClient(client -> ((JoinMultiplayerScreen) client.gui.screen()).join(data));
+		context.waitForScreen(NickScreen.class);
+		context.waitTicks(2);
+		context.takeScreenshot("nick");
+		context.runOnClient(client -> ((NickScreen) client.gui.screen()).enter("Carl_Tester"));
+		context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
+		context.takeScreenshot("class-selection");
+		context.runOnClient(client -> Samp.session().requestSpawn());
+		context.waitFor(client -> server.log.contains("spawned"), 200);
+		context.waitTicks(60);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		Vec3 start = context.computeOnClient(client -> client.player.position());
+		Samp.LOG.info("standing at {}, on ground {}, objects {}", start, context.computeOnClient(c -> c.player.onGround()),
+				context.computeOnClient(c -> Samp.session().visibleObjects()));
+		check(start.y > 11 && start.y < 14, "fell through the street: " + start);
+		context.takeScreenshot("grove-street");
+
+		context.getInput().holdKeyFor(options -> options.keyUp, 30);
+		Vec3 walked = context.computeOnClient(client -> client.player.position());
+		Samp.LOG.info("walked to {}", walked);
+		check(walked.distanceTo(start) > 3, "did not walk: " + walked);
+		context.runOnClient(client -> client.player.setXRot(25));
+		context.waitTicks(10);
+		context.takeScreenshot("after-walk");
+
+		for (float yaw : new float[] {-90, 0, 90}) {
+			context.runOnClient(client -> {
+				client.player.setYRot(yaw);
+				client.player.setXRot(-5);
+			});
+			context.waitTicks(20);
+			context.waitFor(client -> Samp.session().settled(), 1200);
+			context.takeScreenshot("look-" + (int) yaw);
+		}
+		context.runOnClient(client -> {
+			Samp.session().say("всем привет");
+			Samp.session().say("/help me");
+		});
+		context.waitTicks(10);
+		check(server.log.containsAll(List.of("auth true", "join 4057 true true", "chat всем привет", "command /help me")), "server log " + server.log);
+		check(server.syncs > 20, "syncs " + server.syncs);
+		check(Math.abs(server.lastPosition[1] + context.computeOnClient(c -> c.player.getZ())) < 0.1, "sync position");
+		Samp.LOG.info("server log {}, syncs {}", server.log, server.syncs);
+		say(context, "/street");
+		context.runOnClient(client -> client.player.setYRot(180));
+		context.waitTicks(10);
+		context.takeScreenshot("cars-and-pickup");
+		context.runOnClient(client -> {
+			client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			client.player.setPos(2496, 12.5, 1685);
+			client.player.setYRot(175);
+			client.player.setXRot(8);
+		});
+		context.waitTicks(10);
+		context.takeScreenshot("animations");
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT));
+		context.waitTicks(10);
+		context.takeScreenshot("costume");
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+		say(context, "/street");
+		context.getInput().holdKeyFor(options -> options.keyUp, 10);
+		context.waitTicks(10);
+		check(server.log.contains("pickup 7"), "pickup was not collected: " + server.log);
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitTicks(35);
+		context.takeScreenshot("opening-door");
+		check(!context.computeOnClient(client -> Samp.session().riding()), "jumped into the seat");
+		context.waitFor(client -> Samp.session().riding(), 120);
+		context.takeScreenshot("in-car");
+		check(server.log.contains("enter 20 0"), "did not enter: " + server.log);
+		context.getInput().holdKeyFor(options -> options.keyUp, 40);
+		context.waitTicks(5);
+		context.takeScreenshot("driving");
+		float[] driven = server.vehiclePosition;
+		Samp.LOG.info("drove vehicle {} to {}", server.vehicle, driven);
+		check(server.vehicle == 20 && driven != null && Math.hypot(driven[0] - 2489, driven[1] + 1684) > 5, "vehicle did not move");
+		check(driven[2] > 11 && driven[2] < 20, "vehicle left the road: " + driven[2]);
+		context.getInput().pressKey(options -> options.keySwapOffhand);
+		context.waitFor(client -> !Samp.session().riding(), 200);
+		context.waitTicks(5);
+		context.takeScreenshot("out-of-car");
+		check(server.log.contains("exit 20"), "did not leave: " + server.log);
+		check(server.stats > 1, "no statistics");
+
+		say(context, "/interior");
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		context.waitTicks(20);
+		context.takeScreenshot("interior");
+		Vec3 inside = context.computeOnClient(client -> client.player.position());
+		Samp.LOG.info("inside {}", inside);
+		check(server.log.contains("interior 17"), "interior was not reported");
+		check(Math.abs(inside.y - 1002.55) < 0.6, "fell out of the interior: " + inside);
+		say(context, "/street");
+
+		if (System.getenv("SAMP_QUICK") == null) {
+			tour(context);
+		}
+		context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.network.chat.Component.literal("done")));
+		context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null && Samp.session() == null, 400);
+		// The test runner postpones the disconnect, so the title screen set by the game is already gone.
+		context.setScreen(TitleScreen::new);
+	}
+
+	/** Joins a real server named by SAMP_LIVE and photographs what it shows, answering nothing. */
+	private static void watch(ClientGameTestContext context, String address, String nick) {
+		context.runOnClient(client -> Samp.connect(new TitleScreen(), address, nick));
+		for (int i = 0; i < 6; i++) {
+			context.waitTicks(100);
+			context.takeScreenshot("live-" + i);
+			String screen = context.computeOnClient(client -> String.valueOf(client.gui.screen()));
+			Samp.LOG.info("live {}: {}", i, screen);
+		}
+		context.runOnClient(client -> client.disconnectFromWorld(net.minecraft.network.chat.Component.literal("done")));
+		context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null, 400);
+		context.setScreen(TitleScreen::new);
+	}
+
+	private static void tour(ClientGameTestContext context) {
+		visit(context, "beach", 330, -1790, 90, 180);
+		visit(context, "los-santos", 1480, -1720, 100, 180);
+		visit(context, "san-fierro", -2300, 900, 160, 150);
+		visit(context, "las-venturas", 2040, 1300, 60, 180);
+		visit(context, "chiliad", -2320, -1640, 520, 210);
+	}
+
+	private static void say(ClientGameTestContext context, String text) {
+		context.runOnClient(client -> Samp.session().say(text));
+		context.waitTicks(10);
+	}
+
+	/** Drops the player at game coordinates and photographs the place once it has loaded. */
+	private static void visit(ClientGameTestContext context, String name, double x, double y, double z, float yaw) {
+		context.runOnClient(client -> {
+			double floor = Samp.session().floor(x, -y, z);
+			client.player.setPos(x, floor + 0.1, -y);
+			client.player.setDeltaMovement(Vec3.ZERO);
+			client.player.setYRot(yaw);
+			client.player.setXRot(-3);
+		});
+		context.waitTicks(20);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		context.waitTicks(5);
+		Vec3 position = context.computeOnClient(client -> client.player.position());
+		Samp.LOG.info("{}: {}, objects {}, on ground {}", name, position, context.computeOnClient(c -> Samp.session().visibleObjects()),
+				context.computeOnClient(c -> c.player.onGround()));
+		context.takeScreenshot(name);
+	}
+}

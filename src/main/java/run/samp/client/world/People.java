@@ -1,0 +1,501 @@
+package run.samp.client.world;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+
+import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.phys.Vec3;
+
+import org.jspecify.annotations.Nullable;
+
+import run.samp.client.ui.Text;
+import run.samp.client.world.people.Gaze;
+import run.samp.gta.Animations;
+import run.samp.gta.GtaMap;
+import run.samp.gta.Transform;
+import run.samp.net.Bits;
+import run.samp.net.Messages;
+
+/** Players and actors of the server. */
+public final class People {
+	private static final int NO_TEAM = 255;
+	public static final int WHITE = 0xFFFFFF;
+
+	/** What the renderer takes along with the state of a body. */
+	public static final RenderStateDataKey<Acting.Frame> FRAME = RenderStateDataKey.create(() -> "SA-MP animation");
+	public static final RenderStateDataKey<Costume> COSTUME = RenderStateDataKey.create(() -> "SA-MP accessories");
+	/** Crouching has no clip of its own among the special actions. */
+	private static final int DUCK = 1;
+	/** Colours of the players that the server gives none, by their ids. */
+	private static final int[] COLOURS = colours();
+	private static final int NAME_LIMIT = 24;
+	private static final int OBJECTS = 2000;
+	private static final int SURFACES = 4100;
+	private static final float SURFACE_REACH = 100;
+	private static final int SCORE_BYTES = 10;
+
+	public static final class Person {
+		public final int id;
+		public String name;
+		public int colour = WHITE;
+		/** The server draws the name over the head and the dot on the radar only for visible players. */
+		public boolean tag = true;
+		private boolean dot = true;
+		/** A bot of the server: it has no name over the head and no line in the list of players. */
+		public boolean bot;
+		public float health = 100;
+		public float armour;
+		private int stuff;
+		public int score;
+		public int ping;
+		/** Where a player without a body is on the map: x and y of the game. */
+		private float @Nullable [] marker;
+		public int skin;
+		public int team = NO_TEAM;
+		/** Pressed keys of the last movement packet. */
+		public int keys;
+		/** Number of the vehicle around the player, or -1. */
+		public int vehicle = -1;
+		int seat;
+		public @Nullable SampPlayer body;
+
+		public final Acting acting;
+		public final Costume costume;
+
+		private Person(int id, String name, Acting acting, Costume costume) {
+			this.id = id;
+			this.name = name;
+			this.acting = acting;
+			this.costume = costume;
+		}
+
+		/** Shows what the special action puts into the hand or on the back. */
+		public void stuff(int action) {
+			if (stuff != Acting.stuff(action)) {
+				stuff = Acting.stuff(action);
+				costume.hold(stuff, Acting.grip(action));
+			}
+		}
+
+		private void colour(int rgba) {
+			colour = Text.rgb(rgba);
+			dot = (rgba & 255) != 0;
+		}
+
+		private float @Nullable [] dot() {
+			return !dot ? null : body == null ? marker : new float[] {(float) body.getX(), (float) -body.getZ()};
+		}
+	}
+
+	private final Traffic traffic;
+	private final Objects objects;
+	final Physics physics;
+	private final Map<Integer, Person> players = new HashMap<>();
+	private final Map<Integer, Person> actors = new HashMap<>();
+	private final GtaMap map;
+	private final Animations animations;
+	/** The player of this client, whose body belongs to Minecraft. */
+	public Person own;
+	/** The game mode shows players on the radar. */
+	public boolean markers = true;
+
+	public People(GtaMap map, Animations animations, Traffic traffic, Objects objects, Physics physics, String nick) {
+		this.map = map;
+		this.animations = animations;
+		this.traffic = traffic;
+		this.objects = objects;
+		this.physics = physics;
+		own = person(-1, nick);
+	}
+
+	private Person person(int id, String name) {
+		Person person = new Person(id, name, new Acting(animations), new Costume(map));
+		if (id >= 0 && id < COLOURS.length) {
+			person.colour(COLOURS[id]);
+		}
+		return person;
+	}
+
+	private static int[] colours() {
+		try (InputStream in = People.class.getResourceAsStream("/samp/colours.txt")) {
+			return new String(in.readAllBytes(), StandardCharsets.US_ASCII).lines().mapToInt(line -> Integer.parseUnsignedInt(line, 16)).toArray();
+		} catch (IOException error) {
+			throw new UncheckedIOException(error);
+		}
+	}
+
+	/** The server has given the number of the own player. */
+	public void own(int id) {
+		Person known = person(id, own.name);
+		known.skin = own.skin;
+		own = known;
+	}
+
+	/** The one who wears the body, or null for anything else. */
+	public @Nullable Person of(Entity entity) {
+		if (entity == Minecraft.getInstance().player) {
+			return own;
+		}
+		return entity instanceof SampPlayer body ? body.owner : null;
+	}
+
+	public @Nullable Person player(int id) {
+		return id == own.id ? own : players.get(id);
+	}
+
+	/** Where to draw the player on the radar in game axes, or null. */
+	public float @Nullable [] dot(Person person) {
+		return markers ? person.dot() : null;
+	}
+
+	/** Number of the actor in the way of a look, or 65535. */
+	public int actorAlong(Vec3 eye, Vec3 look, double far, double radius) {
+		int seen = 0xFFFF;
+		double best = far;
+		for (Map.Entry<Integer, Person> entry : actors.entrySet()) {
+			double at = Gaze.along(eye, look, entry.getValue().body.position().add(0, SampPlayer.CENTRE, 0), radius);
+			if (at < best) {
+				best = at;
+				seen = entry.getKey();
+			}
+		}
+		return seen;
+	}
+
+	public Map<Integer, Person> byId() {
+		return players;
+	}
+
+	public Map<Integer, Person> actorsById() {
+		return actors;
+	}
+
+	public Collection<Person> players() {
+		return players.values();
+	}
+
+	/** False when the message belongs to someone else. */
+	public boolean handle(int id, Bits in) {
+		switch (id) {
+			case 137 -> {
+				int index = in.u16();
+				int colour = in.u32();
+				boolean bot = in.u8() != 0;
+				Person person = person(index, in.string8());
+				if (person.name.length() > NAME_LIMIT) {
+					return true;
+				}
+				person.bot = bot;
+				if (colour != 0) {
+					person.colour(colour);
+				}
+				leave(players.put(index, person));
+			}
+			case 138 -> {
+				Person person = players.remove(in.u16());
+				if (person != null) {
+					hide(person.body);
+				}
+			}
+			case 11 -> {
+				Person person = player(in.u16());
+				String name = in.string8();
+				if (person != null && name.length() <= NAME_LIMIT && (person == own || in.u8() == 1)) {
+					person.name = name;
+				}
+			}
+			case 72 -> {
+				Person person = player(in.u16());
+				if (person != null) {
+					person.colour(in.u32());
+				}
+			}
+			case 32 -> {
+				int index = in.u16();
+				in.u8();
+				int skin = in.u32();
+				float[] position = in.vector();
+				float angle = in.real();
+				int colour = in.u32();
+				Person person = players.get(index);
+				if (person == null) {
+					return true;
+				}
+				person.skin = skin;
+				if (colour != 0) {
+					person.colour(colour);
+				}
+				person.vehicle = -1;
+				person.marker = null;
+				person.health = 100;
+				person.acting.stop();
+				hide(person.body);
+				show(person, position, angle);
+			}
+			case 163 -> {
+				Person person = players.get(in.u16());
+				if (person != null) {
+					hide(person.body);
+					person.body = null;
+				}
+			}
+			case 69 -> {
+				Person person = player(in.u16());
+				if (person != null) {
+					person.team = in.u8();
+				}
+			}
+			case 80 -> {
+				Person person = players.get(in.u16());
+				if (person != null) {
+					person.tag = in.u8() != 0;
+				}
+			}
+			case 153 -> {
+				int index = in.u32();
+				Person person = player(index);
+				if (person != null) {
+					person.skin = in.u32();
+				}
+			}
+			case 166 -> {
+				Person person = players.get(in.u16());
+				if (person != null && person.body != null) {
+					person.acting.stop();
+					person.body.die();
+				}
+			}
+			case 178 -> {
+				Person actor = actors.get(in.u16());
+				if (actor != null && in.real() <= 0) {
+					actor.body.die();
+				}
+			}
+			case 86 -> {
+				Person person = player(in.u16());
+				if (person != null) {
+					person.acting.command(in);
+				}
+			}
+			case 87 -> {
+				Person person = player(in.u16());
+				if (person != null) {
+					person.acting.stop();
+				}
+			}
+			case 173 -> {
+				Person actor = actors.get(in.u16());
+				if (actor != null) {
+					actor.acting.command(in);
+				}
+			}
+			case 174 -> {
+				Person actor = actors.get(in.u16());
+				if (actor != null) {
+					actor.acting.stop();
+				}
+			}
+			case 113 -> {
+				Person person = player(in.u16());
+				if (person != null) {
+					person.costume.change(in);
+				}
+			}
+			case 171 -> {
+				int index = in.u16();
+				int skin = in.u32();
+				leave(actors.remove(index));
+				Person actor = person(-1, "Actor" + index);
+				actor.skin = skin;
+				show(actor, in.vector(), in.real());
+				actors.put(index, actor);
+			}
+			case 172 -> leave(actors.remove(in.u16()));
+			case 175 -> {
+				Person actor = actors.get(in.u16());
+				if (actor != null) {
+					actor.body.turn(SampPlayer.yaw(in.real()));
+				}
+			}
+			case 176 -> {
+				Person actor = actors.get(in.u16());
+				if (actor != null) {
+					actor.body.place(in.vector());
+				}
+			}
+			case 155 -> {
+				for (int left = in.remaining() / 8 / SCORE_BYTES; left > 0; left--) {
+					Person person = player(in.u16());
+					int score = in.u32();
+					int ping = in.u32();
+					if (person != null) {
+						person.score = score;
+						person.ping = ping;
+					}
+				}
+			}
+			default -> {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Places of far players for the radar. */
+	private void markers(Bits in) {
+		for (int left = in.u32(); left > 0; left--) {
+			Person person = players.get(in.u16());
+			float[] at = in.bit() ? new float[] {in.i16(), in.i16(), in.i16()} : null;
+			if (person != null) {
+				person.marker = at;
+			}
+		}
+	}
+
+	/** Movement packets; the packet id has been read. */
+	public void sync(int id, Bits in) {
+		if (id == 208) {
+			markers(in);
+			return;
+		}
+		if (id == 209 || id == 210) {
+			in.u16();
+			traffic.sync(id, in);
+			return;
+		}
+		if (id != 207 && id != 200 && id != 211 && id != 203) {
+			return;
+		}
+		Person person = players.get(in.u16());
+		if (person == null) {
+			return;
+		}
+		switch (id) {
+			case 207 -> {
+				person.vehicle = -1;
+				if (person.body != null) {
+					Messages.Foot foot = Messages.foot(in);
+					person.health = foot.health();
+					person.armour = foot.armour();
+					person.body.foot(foot);
+					person.acting.follow(foot.animation(), foot.action() == DUCK ? 0 : foot.action());
+					person.costume.arm(foot.weapon());
+					person.keys = foot.keys();
+					person.stuff(foot.action());
+				}
+			}
+			case 203 -> {
+				in.u8();
+				if (person.body != null) {
+					person.body.look(in.vector());
+				}
+			}
+			case 200 -> {
+				person.vehicle = in.u16();
+				person.seat = 0;
+				traffic.driven(person.vehicle, in);
+			}
+			default -> {
+				person.vehicle = in.u16();
+				person.seat = in.u8() & 63;
+			}
+		}
+	}
+
+	/** Keeps passengers and drivers on their seats; the vehicles have already moved. */
+	public void ride() {
+		for (Person person : players.values()) {
+			Traffic.Vehicle vehicle = person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
+			if (vehicle != null && person.body != null) {
+				person.acting.stop();
+				person.body.ride(traffic.seat(vehicle, person.seat), vehicle.yaw());
+			}
+		}
+	}
+
+	public boolean occupied(Traffic.Vehicle vehicle, int seat) {
+		return players.values().stream().anyMatch(person -> person.vehicle == vehicle.id && person.seat == seat);
+	}
+
+	/** The point of a moving surface, or null when nothing carries the player: vehicles have their own numbers, objects start at 2000. */
+	@Nullable Vec3 surface(int id, float[] offset) {
+		if (id <= 0 || id >= SURFACES || Math.abs(offset[0]) > SURFACE_REACH || Math.abs(offset[1]) > SURFACE_REACH || Math.abs(offset[2]) > SURFACE_REACH) {
+			return null;
+		}
+		if (id < OBJECTS) {
+			Traffic.Vehicle vehicle = traffic.vehicle(id);
+			return vehicle == null ? null : vehicle.point(offset);
+		}
+		SampObject object = objects.get(id - OBJECTS);
+		if (object == null) {
+			return null;
+		}
+		Transform t = object.placement.transform;
+		return new Vec3(t.worldX(offset[0], offset[1], offset[2]), t.worldZ(offset[0], offset[1], offset[2]), -t.worldY(offset[0], offset[1], offset[2]));
+	}
+
+	/** Middle of the body of a player for things that hang on it, or null. */
+	@Nullable Transform transform(int id, float partial) {
+		Person person = player(id);
+		AbstractClientPlayer body = person == null ? null : person == own ? Minecraft.getInstance().player : person.body;
+		if (body == null) {
+			return null;
+		}
+		Vec3 at = body.getPosition(partial);
+		return new Transform().angles(0, 0, 180 - body.getPreciseBodyRotation(partial))
+				.position((float) at.x, (float) -at.z, (float) (at.y + SampPlayer.CENTRE));
+	}
+
+	private static ClientLevel level() {
+		return Minecraft.getInstance().level;
+	}
+
+	private void show(Person person, float[] position, float angle) {
+		person.body = new SampPlayer(level(), this, person, position, angle);
+		level().addEntity(person.body);
+	}
+
+	private static void leave(@Nullable Person person) {
+		if (person != null) {
+			hide(person.body);
+		}
+	}
+
+	/** Adds what people wear and hold to the frame. */
+	public void collect(Collection<SampObject.Custom> visible, float partial, boolean ownVisible) {
+		for (Person person : players.values()) {
+			if (person.body != null) {
+				person.costume.collect(visible, person.body, partial);
+			}
+		}
+		if (ownVisible) {
+			own.costume.collect(visible, Minecraft.getInstance().player, partial);
+		}
+	}
+
+	private static void hide(@Nullable SampPlayer body) {
+		if (body != null && level() != null) {
+			level().removeEntity(body.getId(), Entity.RemovalReason.DISCARDED);
+		}
+	}
+
+	public void clear() {
+		own.acting.special(0);
+		players.values().forEach(person -> hide(person.body));
+		players.clear();
+		actors.values().forEach(People::leave);
+		actors.clear();
+		own.acting.stop();
+		own.costume.clear();
+	}
+}

@@ -1,0 +1,23 @@
+{
+  "required": true,
+  "package": "run.samp.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "AbstractClientPlayerMixin",
+    "AvatarRendererMixin",
+    "CameraMixin",
+    "EntityMixin",
+    "FirstPersonHandsMixin",
+    "GameRendererMixin",
+    "HumanoidMobRendererMixin",
+    "JoinMultiplayerScreenMixin",
+    "PlayerMixin",
+    "PlayerModelMixin",
+    "ScreenMixin",
+    "ServerAddressMixin",
+    "ServerStatusPingerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

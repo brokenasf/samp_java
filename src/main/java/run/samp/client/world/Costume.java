@@ -1,0 +1,234 @@
+package run.samp.client.world;
+
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
+
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.world.phys.Vec3;
+
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
+import org.jspecify.annotations.Nullable;
+
+import run.samp.client.world.combat.Stance;
+import run.samp.gta.GtaMap;
+import run.samp.gta.Puppet;
+import run.samp.net.Bits;
+
+/** Models of the game fastened to the parts of a Minecraft body: accessories and the weapon in the hand. */
+public final class Costume {
+	private static final float PIXEL = 1 / 16f;
+	private static final float MODEL_SCALE = 0.9375f;
+	/** Heads and limbs of Minecraft are thicker than those of the game, and the items grow with them. */
+	private static final float HEAD_SCALE = 1.9f;
+	private static final float BODY_SCALE = 1.25f;
+	private static final float DISTANCE = 90;
+	private static final int WEAPON_SLOT = -1;
+	private static final int STUFF_SLOT = -2;
+	private static final int SPINE = 1;
+	private static final int JETPACK = 370;
+	private static final int SECOND_SLOT = -2;
+	private static final int RIGHT_HAND = 6;
+	private static final int LEFT_HAND = 5;
+	/** Models of the weapons by their numbers, from the brass knuckles to the parachute. */
+	private static final int[] WEAPONS = {0, 331, 333, 334, 335, 336, 337, 338, 339, 341, 321, 322, 323, 324, 325, 326, 342, 343, 344, 0, 0, 0, 346,
+			347, 348, 349, 350, 351, 352, 353, 355, 356, 372, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 371};
+
+	/** Where a bone of the game sits on the model; axes tell where its x, y and z point: Up, Down, Left, Right, Front, Back. */
+	private record Bone(int part, float x, float y, float z, String axes) {
+	}
+
+	private static final Bone[] BONES = {
+			new Bone(Puppet.BODY, 0, 6, 0, "UFL"), new Bone(Puppet.HEAD, 0, -2, 0, "UFL"),
+			new Bone(Puppet.LEFT_ARM, 0, 0, 0, "DBL"), new Bone(Puppet.RIGHT_ARM, 0, 0, 0, "DBL"),
+			new Bone(Puppet.LEFT_ARM, 0, 8, 0, "DRB"), new Bone(Puppet.RIGHT_ARM, 0, 8, 0, "DLF"),
+			new Bone(Puppet.LEFT_LEG, 0, 0, 0, "DFR"), new Bone(Puppet.RIGHT_LEG, 0, 0, 0, "DFR"),
+			new Bone(Puppet.LEFT_LEG, 0, 10, 0, "DFR"), new Bone(Puppet.RIGHT_LEG, 0, 10, 0, "DFR"),
+			new Bone(Puppet.RIGHT_LEG, 0, 5.5f, 0, "DFR"), new Bone(Puppet.LEFT_LEG, 0, 5.5f, 0, "DFR"),
+			new Bone(Puppet.LEFT_ARM, 0, 4, 0, "DBL"), new Bone(Puppet.RIGHT_ARM, 0, 4, 0, "DBL"),
+			new Bone(Puppet.BODY, 0.6f, 0, 0, "LBU"), new Bone(Puppet.BODY, -0.6f, 0, 0, "RBD"),
+			new Bone(Puppet.BODY, 0, 0, 0, "UFL"), new Bone(Puppet.HEAD, 0, -1, -2, "FDL")};
+
+	private record Item(SampObject.Custom placement, int bone, float[] offset, float[] turn, float[] scale) {
+	}
+
+	private final GtaMap map;
+	private final Map<Integer, Item> items = new HashMap<>();
+	private int weapon;
+	private boolean twin;
+	/** Set by the fight, which moves the hands with the weapon. */
+	public @Nullable Stance stance;
+	/** x, y, z and turns of the six parts as they were drawn last. */
+	private float @Nullable [] parts;
+
+	Costume(GtaMap map) {
+		this.map = map;
+	}
+
+	/** Body of the "attached object" message after the id of the player. */
+	void change(Bits in) {
+		int slot = in.u32();
+		if (!in.bit()) {
+			items.remove(slot);
+			return;
+		}
+		GtaMap.Model model = map.models.get(in.u32());
+		int bone = in.u32();
+		float[] offset = in.vector();
+		float[] turn = in.vector();
+		float[] scale = in.vector();
+		if (model != null && bone >= 1 && bone <= BONES.length) {
+			items.put(slot, new Item(new SampObject.Custom(model, DISTANCE), bone, offset, turn, scale));
+		}
+	}
+
+	public void arm(int id) {
+		arm(id, twin && id == weapon);
+	}
+
+	/** Takes a weapon into the right hand or one into each. */
+	public void arm(int id, boolean both) {
+		if (id == weapon && both == twin) {
+			return;
+		}
+		weapon = id;
+		twin = both;
+		GtaMap.Model model = map.models.get(model(id));
+		hold(WEAPON_SLOT, model, RIGHT_HAND);
+		hold(SECOND_SLOT, both ? model : null, LEFT_HAND);
+	}
+
+	/** Model of a weapon, or 0 for bare hands. */
+	public static int model(int id) {
+		return id < WEAPONS.length ? WEAPONS[id] : 0;
+	}
+
+	private void hold(int slot, GtaMap.@Nullable Model model, int hand) {
+		if (model == null) {
+			items.remove(slot);
+		} else {
+			items.put(slot, new Item(new SampObject.Custom(model, DISTANCE), hand, new float[3], new float[3], new float[] {1, 1, 1}));
+		}
+	}
+
+	/** Where the weapon is held before the eyes: to the right, up and back. An aimed one comes to the middle, a shot kicks it, a blow swings it. */
+	public static Vector3f grip(boolean aimed, float kick, float swing) {
+		return new Vector3f((aimed ? 0.1f : 0.2f) - 0.12f * swing, -0.22f + 0.05f * swing, -(aimed ? 0.38f : 0.42f) + 0.05f * kick - 0.2f * swing);
+	}
+
+	/** Shows the weapon in front of the eyes; cold weapons stand upright and fall forward in a blow. */
+	public void hold(Collection<SampObject.Custom> visible, Vec3 eye, float yaw, float pitch, boolean aimed, float kick, float swing, boolean cold) {
+		Vector3f grip = grip(aimed, kick, swing);
+		show(visible, WEAPON_SLOT, grip, eye, yaw, pitch, swing, cold);
+		show(visible, SECOND_SLOT, grip.mul(-1, 1, 1), eye, yaw, pitch, swing, cold);
+	}
+
+	private void show(Collection<SampObject.Custom> visible, int slot, Vector3f grip, Vec3 eye, float yaw, float pitch, float swing, boolean cold) {
+		Item item = items.get(slot);
+		if (item == null) {
+			return;
+		}
+		Vec3 front = Vec3.directionFromRotation(pitch, yaw);
+		Vec3 up = Vec3.directionFromRotation(pitch - 90, yaw);
+		Vec3 left = up.cross(front);
+		Vec3 at = eye.add(left.scale(-grip.x)).add(up.scale(grip.y)).add(front.scale(-grip.z));
+		if (cold) {
+			double lean = Math.toRadians(20 + 70 * swing);
+			Vec3 along = up.scale(Math.cos(lean)).add(front.scale(Math.sin(lean)));
+			front = front.scale(Math.cos(lean)).subtract(up.scale(Math.sin(lean)));
+			up = along;
+		}
+		float[] t = item.placement.transform.m;
+		Vec3[] columns = {front, left, up};
+		for (int i = 0; i < 3; i++) {
+			t[i * 3] = (float) columns[i].x;
+			t[i * 3 + 1] = (float) -columns[i].z;
+			t[i * 3 + 2] = (float) columns[i].y;
+		}
+		item.placement.transform.position((float) at.x, (float) -at.z, (float) at.y);
+		visible.add(item.placement);
+	}
+
+	public int weapon() {
+		return weapon;
+	}
+
+	/** A bottle or a cigarette in the hand, a jetpack on the back; 0 takes it away. */
+	public void hold(int model, float... offset) {
+		GtaMap.Model stuff = map.models.get(model);
+		if (stuff == null) {
+			items.remove(STUFF_SLOT);
+			return;
+		}
+		boolean back = model == JETPACK;
+		items.put(STUFF_SLOT, new Item(new SampObject.Custom(stuff, DISTANCE), back ? SPINE : RIGHT_HAND, offset, back ? new float[] {0, 90, 0} : new float[3],
+				new float[] {1, 1, 1}));
+	}
+
+	public boolean empty() {
+		return items.isEmpty();
+	}
+
+	/** Remembers the pose of the model that is being drawn; the items follow it one frame later. */
+	public void follow(ModelPart... order) {
+		if (parts == null) {
+			parts = new float[order.length * 6];
+		}
+		for (int i = 0; i < order.length; i++) {
+			ModelPart part = order[i];
+			float[] values = {part.x, part.y, part.z, part.xRot, part.yRot, part.zRot};
+			System.arraycopy(values, 0, parts, i * 6, 6);
+		}
+	}
+
+	void collect(Collection<SampObject.Custom> visible, AbstractClientPlayer body, float partial) {
+		if (parts == null || items.isEmpty() || body.isDeadOrDying()) {
+			return;
+		}
+		Vec3 at = body.getPosition(partial);
+		for (Item item : items.values()) {
+			Bone bone = BONES[item.bone - 1];
+			int p = bone.part * 6;
+			// The offset from the body keeps the numbers small; the world position is added at the end.
+			Matrix4f m = new Matrix4f().rotateY((float) Math.toRadians(180 - body.getPreciseBodyRotation(partial))).scale(body.getScale())
+					.scale(-MODEL_SCALE, -MODEL_SCALE, MODEL_SCALE).translate(0, -1.501f, 0)
+					.translate(parts[p] * PIXEL, parts[p + 1] * PIXEL, parts[p + 2] * PIXEL).rotateZYX(parts[p + 5], parts[p + 4], parts[p + 3])
+					.translate(bone.x * PIXEL, bone.y * PIXEL, bone.z * PIXEL).mul(axes(bone.axes)).scale((bone.part == Puppet.HEAD ? HEAD_SCALE : BODY_SCALE) / MODEL_SCALE)
+					.translate(item.offset[0], item.offset[1], item.offset[2]).rotateX((float) Math.toRadians(item.turn[0]))
+					.rotateY((float) Math.toRadians(item.turn[1])).rotateZ((float) Math.toRadians(item.turn[2]))
+					.scale(item.scale[0], item.scale[1], item.scale[2]);
+			float[] t = item.placement.transform.m;
+			t[0] = m.m00();
+			t[1] = -m.m02();
+			t[2] = m.m01();
+			t[3] = m.m10();
+			t[4] = -m.m12();
+			t[5] = m.m11();
+			t[6] = m.m20();
+			t[7] = -m.m22();
+			t[8] = m.m21();
+			item.placement.transform.position((float) (at.x + m.m30()), (float) -(at.z + m.m32()), (float) (at.y + m.m31()));
+			visible.add(item.placement);
+		}
+	}
+
+	/** Axes of the model: x to the left, y down, z back. */
+	private static Matrix4f axes(String letters) {
+		Matrix4f result = new Matrix4f();
+		for (int column = 0; column < 3; column++) {
+			char way = letters.charAt(column);
+			result.setColumn(column, new Vector4f(way == 'L' ? 1 : way == 'R' ? -1 : 0, way == 'D' ? 1 : way == 'U' ? -1 : 0,
+					way == 'B' ? 1 : way == 'F' ? -1 : 0, 0));
+		}
+		return result;
+	}
+
+	void clear() {
+		items.clear();
+		weapon = 0;
+		twin = false;
+	}
+}

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "sampworld",
   "version": "${version}",
-  "name": "SAMP World",
+  "name": "GTA SAMP",
   "description": "Play on SA-MP servers from Minecraft, in the original San Andreas.",
   "environment": "client",
   "entrypoints": {

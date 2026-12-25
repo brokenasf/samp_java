@@ -1,4 +1,4 @@
-# SAMP World
+# GTA SAMP
 
 Мод Fabric для Minecraft 26.4.1: Minecraft становится клиентом SA-MP 0.3.7.
 Мир рисуется оригинальными моделями и текстурами GTA San Andreas из установленной игры,

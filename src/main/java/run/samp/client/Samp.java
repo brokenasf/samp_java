@@ -44,6 +44,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import run.samp.client.render.Atmosphere;
 import run.samp.client.session.Session;
 import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.Words;
@@ -94,6 +95,7 @@ public final class Samp implements ClientModInitializer {
 		if (game != null) {
 			LoadingArt.load(game);
 		}
+		Atmosphere.load();
 		KeyMappingHelper.registerKeyMapping(PASSENGER);
 		KeyMappingHelper.registerKeyMapping(MAP);
 		ClientTickEvents.START_CLIENT_TICK.register(client -> {
@@ -238,7 +240,11 @@ public final class Samp implements ClientModInitializer {
 		return result;
 	}
 
-	private static void store(String name, String value) {
+	public static String setting(String name, String other) {
+		return settings().getProperty(name, other);
+	}
+
+	public static void store(String name, String value) {
 		Properties settings = settings();
 		settings.setProperty(name, value);
 		try (var out = Files.newBufferedWriter(CONFIG)) {

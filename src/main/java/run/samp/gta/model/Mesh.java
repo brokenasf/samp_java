@@ -27,12 +27,17 @@ public final class Mesh {
 	public byte[] colours = {};
 	public int[] indices = {};
 	public final List<Part> parts = new ArrayList<>();
+	/** Lamps: place, colour from 0 to 1, size of the glow, reach of the light. */
+	public final List<float[]> lamps = new ArrayList<>();
 	/** Distance from the origin to the farthest vertex. */
 	public float radius;
 	/** Painted metal catches more light than walls. */
 	public boolean shiny;
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
+
+	/** Flag of the lamps that burn at night. */
+	private static final int NIGHT_LAMP = 64;
 
 	private record Atomic(int frame, int geometry) {
 	}
@@ -187,6 +192,10 @@ public final class Mesh {
 		}
 		List<Material> materials = materials(Rw.find(sections, Rw.MATERIAL_LIST).children());
 		Rw.Section extension = Rw.find(sections, Rw.EXTENSION);
+		Rw.Section effects = extension == null ? null : Rw.find(extension.children(), Rw.EFFECTS);
+		if (effects != null && matrix == null) {
+			lamps(effects.data());
+		}
 		Rw.Section split = extension == null ? null : Rw.find(extension.children(), Rw.BIN_MESH);
 		if (split != null) {
 			split(split.data(), base, materials);
@@ -208,6 +217,22 @@ public final class Mesh {
 			}
 		}
 		indices = Arrays.copyOf(indices, next);
+	}
+
+	private void lamps(ByteBuffer in) {
+		int at = 4;
+		for (int i = 0; i < in.getInt(0) && at + 20 <= in.limit(); i++) {
+			int size = in.getInt(at + 16);
+			if (in.getInt(at + 12) == 0 && size >= 76 && at + 20 + size <= in.limit()) {
+				int light = at + 20;
+				float glow = in.getFloat(light + 12);
+				if ((in.get(light + 24) & NIGHT_LAMP) != 0 && glow > 0) {
+					lamps.add(new float[] {in.getFloat(at), in.getFloat(at + 4), in.getFloat(at + 8), (in.get(light) & 255) / 255f,
+							(in.get(light + 1) & 255) / 255f, (in.get(light + 2) & 255) / 255f, glow, in.getFloat(light + 8)});
+				}
+			}
+			at += 20 + size;
+		}
 	}
 
 	/** Triangles as the game draws them; the materials next to the faces of the geometry are often empty. */

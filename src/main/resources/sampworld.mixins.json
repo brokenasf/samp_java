@@ -22,7 +22,8 @@
     "PlayerModelMixin",
     "ScreenMixin",
     "ServerAddressMixin",
-    "ServerStatusPingerMixin"
+    "ServerStatusPingerMixin",
+    "SkyRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 1

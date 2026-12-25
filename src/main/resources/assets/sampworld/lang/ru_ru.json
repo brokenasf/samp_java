@@ -249,5 +249,9 @@
   "sampworld.part.rbmp_lr_t1": "Хромированный бампер",
   "sampworld.part.exh_lr_t2": "Ударная труба",
   "sampworld.part.fbmp_lr_t2": "Ударный бампер",
-  "sampworld.part.rbmp_lr_t2": "Ударный бампер"
+  "sampworld.part.rbmp_lr_t2": "Ударный бампер",
+  "sampworld.effects.usage": "Использование: /effects off, low или high",
+  "sampworld.effects.off": "Эффекты выключены",
+  "sampworld.effects.low": "Эффекты: простые",
+  "sampworld.effects.high": "Эффекты: все"
 }

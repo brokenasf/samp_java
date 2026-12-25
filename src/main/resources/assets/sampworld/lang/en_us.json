@@ -249,5 +249,9 @@
   "sampworld.part.rbmp_lr_t1": "Chrome bumper",
   "sampworld.part.exh_lr_t2": "Slamin exhaust",
   "sampworld.part.fbmp_lr_t2": "Slamin bumper",
-  "sampworld.part.rbmp_lr_t2": "Slamin bumper"
+  "sampworld.part.rbmp_lr_t2": "Slamin bumper",
+  "sampworld.effects.usage": "Usage: /effects off, low or high",
+  "sampworld.effects.off": "Effects are off",
+  "sampworld.effects.low": "Effects: simple",
+  "sampworld.effects.high": "Effects: all"
 }

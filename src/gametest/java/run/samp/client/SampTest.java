@@ -152,8 +152,14 @@ public final class SampTest implements FabricClientGameTest {
 		Samp.LOG.info("inside {}", inside);
 		check(server.log.contains("interior 17"), "interior was not reported");
 		check(Math.abs(inside.y - 1002.55) < 0.6, "fell out of the interior: " + inside);
+		say(context, "/st 0");
+		context.waitTicks(60);
+		context.takeScreenshot("interior-midnight");
+		check(context.computeOnClient(c -> Samp.session().sky().light().x) == 1, "the interior is dark at night");
+		say(context, "/st");
 		say(context, "/street");
 
+		light(context);
 		sky(context, server);
 		if (System.getenv("SAMP_QUICK") == null) {
 			tour(context);
@@ -227,6 +233,76 @@ public final class SampTest implements FabricClientGameTest {
 		context.takeScreenshot("sea-rain");
 		say(context, "/sw");
 		say(context, "/st");
+	}
+
+	/** The effects at several hours in clear weather and in rain, from one place, and what they cost. */
+	private static void light(ClientGameTestContext context) {
+		context.runOnClient(client -> {
+			client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+			client.options.enableVsync().set(false);
+			client.options.framerateLimit().set(260);
+			client.options.inactivityFpsLimit().set(net.minecraft.client.InactivityFpsLimit.MINIMIZED);
+			client.getWindow().setWindowed(1920, 1080);
+			client.player.setPos(2490, 13.5, 1668);
+			client.player.setYRot(-120);
+			client.player.setXRot(6);
+		});
+		context.waitTicks(20);
+		context.waitFor(client -> Samp.session().settled(), 1200);
+		for (int kind : new int[] {1, 8}) {
+			say(context, "/sw " + kind);
+			for (int hour : new int[] {7, 12, 19, 0}) {
+				say(context, "/st " + hour);
+				context.waitTicks(90);
+				context.takeScreenshot("light-" + (kind == 1 ? "clear-" : "rain-") + hour);
+				if (kind == 1 && hour == 0) {
+					context.runOnClient(client -> {
+						client.player.setPos(2501, 13.5, 1680);
+						client.player.setYRot(-150);
+					});
+					context.waitTicks(20);
+					context.takeScreenshot("light-lamps");
+					context.runOnClient(client -> {
+						client.player.setPos(2490, 13.5, 1668);
+						client.player.setYRot(-120);
+					});
+				}
+			}
+		}
+		say(context, "/sw 1");
+		List<Long> frames = new java.util.ArrayList<>();
+		net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.AFTER_RENDER_PASS.register(c -> frames.add(System.nanoTime()));
+		for (int hour : new int[] {12, 0}) {
+			say(context, "/st " + hour);
+			context.waitTicks(80);
+			for (String quality : new String[] {"off", "low", "high", "off", "low", "high"}) {
+				say(context, "/effects " + quality);
+				context.waitTicks(20);
+				context.runOnClient(client -> frames.clear());
+				context.waitTicks(60);
+				String cost = context.computeOnClient(client -> {
+					List<Long> spans = new java.util.ArrayList<>();
+					for (int i = 1; i < frames.size(); i++) {
+						spans.add(frames.get(i) - frames.get(i - 1));
+					}
+					java.util.Collections.sort(spans);
+					return spans.size() + " frames, middle " + spans.get(spans.size() / 2) / 1000 + " us, mean "
+							+ (frames.getLast() - frames.getFirst()) / 1000 / spans.size() + " us, " + client.getWindow().getWidth();
+				});
+				Samp.LOG.info("effects {} at {}: {}", quality, hour, cost);
+				if (hour == 12) {
+					context.takeScreenshot("effects-" + quality);
+				}
+			}
+		}
+		check(run.samp.client.render.Atmosphere.on(), "/effects did not switch them on");
+		say(context, "/sw");
+		say(context, "/st");
+		context.runOnClient(client -> {
+			client.getWindow().setWindowed(854, 480);
+			client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+		});
+		context.waitTicks(20);
 	}
 
 	private static void tour(ClientGameTestContext context) {

@@ -34,6 +34,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
+import run.samp.client.render.Atmosphere;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.render.Weather;
 import run.samp.client.sound.Sounds;
@@ -238,6 +239,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (renderer == null) {
 			renderer = new MapRenderer(map, sky);
 		}
+		sky.area(area, camera.pos.y);
 		sky.update(minute);
 		visible.clear();
 		float partial = client.getDeltaTracker().getGameTimeDeltaPartialTick(true);
@@ -261,6 +263,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	public void drawBlended(RenderTarget target) {
 		if (renderer != null) {
 			renderer.drawBlended(target);
+		}
+	}
+
+	/** The finished picture, before the interface. */
+	public void grade(RenderTarget target) {
+		if (renderer != null) {
+			renderer.atmosphere().grade(target);
 		}
 	}
 
@@ -660,6 +669,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	/** Sends a chat line or a command; false keeps it from Minecraft. */
 	public boolean say(String text) {
+		String effects = Atmosphere.command(text);
+		if (effects != null) {
+			client.gui.hud.getChat().addClientSystemMessage(Component.translatable(effects));
+			return false;
+		}
 		String answer = sky.command(text);
 		if (answer != null) {
 			weather();

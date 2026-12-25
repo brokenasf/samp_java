@@ -65,24 +65,24 @@ import run.samp.gta.model.Texture;
 
 /** Draws the original models of the game around the camera. Render thread only, except for asset parsing. */
 public final class MapRenderer implements AutoCloseable {
-	private static final VertexFormat VERTEX = VertexFormat.builder(0)
+	static final VertexFormat VERTEX = VertexFormat.builder(0)
 			.addAttribute("Position", GpuFormat.RGB32_FLOAT)
 			.addAttribute("UV0", GpuFormat.RG32_FLOAT)
 			.addAttribute("Color", GpuFormat.RGBA8_UNORM)
 			.addAttribute("Normal", GpuFormat.RGBA8_SNORM)
 			.build();
-	private static final VertexFormat INSTANCE = VertexFormat.builder(1)
+	static final VertexFormat INSTANCE = VertexFormat.builder(1)
 			.addAttribute("Row0", GpuFormat.RGBA32_FLOAT)
 			.addAttribute("Row1", GpuFormat.RGBA32_FLOAT)
 			.addAttribute("Row2", GpuFormat.RGBA32_FLOAT)
 			.addAttribute("Tint", GpuFormat.RGBA32_FLOAT)
 			.build();
-	private static final int INSTANCE_BYTES = 64;
+	static final int INSTANCE_BYTES = 64;
 	/** Light the game adds to the baked vertex colours. */
 	private static final int AMBIENT = 56;
 	/** Servers address this many materials of an object. */
 	private static final int SLOTS = 16;
-	private static final int VERTEX_BYTES = 28;
+	static final int VERTEX_BYTES = 28;
 	/** Sides of a checkpoint cylinder. */
 	private static final int RING = 32;
 	private static final float MARKER_HEIGHT = 2.5f;
@@ -177,6 +177,10 @@ public final class MapRenderer implements AutoCloseable {
 		int used;
 		final List<Placement> visible = new ArrayList<>();
 		int offset;
+		List<float[]> lamps = List.of();
+		/** Placements that throw a shadow into the near and the far square, and the numbers of their instances. */
+		final List<List<Placement>> casting = List.of(new ArrayList<>(), new ArrayList<>());
+		final int[] shadow = new int[2];
 
 		Entry(Model model) {
 			this.model = model;
@@ -202,6 +206,8 @@ public final class MapRenderer implements AutoCloseable {
 	private final Map<Placement, Integer> tints = new IdentityHashMap<>();
 	private int tintStart;
 	private final List<Entry> drawn = new ArrayList<>();
+	private final List<List<Entry>> casters = List.of(new ArrayList<>(), new ArrayList<>());
+	private final Atmosphere atmosphere;
 	private final List<Blended> blended = new ArrayList<>();
 	private final Image white;
 	private final GpuBuffer waterVertices;
@@ -220,6 +226,7 @@ public final class MapRenderer implements AutoCloseable {
 	public MapRenderer(GtaMap map, Weather weather) {
 		this.map = map;
 		this.weather = weather;
+		atmosphere = new Atmosphere(this, map, weather);
 		ByteBuffer pixel = MemoryUtil.memAlloc(4).putInt(-1).flip();
 		GpuDevice device = RenderSystem.getDevice();
 		GpuTexture texture = device.createTexture("San Andreas white", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
@@ -383,6 +390,8 @@ public final class MapRenderer implements AutoCloseable {
 		MemoryUtil.memFree(data.vertices);
 		MemoryUtil.memFree(data.indices);
 		entry.radius = mesh.radius;
+		// The three lamps of a traffic light never shine together.
+		entry.lamps = entry.model.name().contains("traffic") ? List.of() : List.copyOf(mesh.lamps);
 		entry.parts = new ArrayList<>();
 		for (Mesh.Part part : mesh.parts) {
 			Mesh.Material material = part.material();
@@ -459,7 +468,16 @@ public final class MapRenderer implements AutoCloseable {
 		}
 		drawn.clear();
 		blended.clear();
+		for (int square = 0; square < 2; square++) {
+			for (Entry entry : casters.get(square)) {
+				entry.casting.get(square).clear();
+			}
+			casters.get(square).clear();
+		}
 		Vec3 eye = camera.pos;
+		if (Atmosphere.on()) {
+			atmosphere.begin(camera);
+		}
 		for (Placement placement : map.placements) {
 			placement.shown = false;
 			if (placement.detailed.isEmpty() && !placement.removed && placement.inside(area) && placement.model.visible(hour)) {
@@ -495,6 +513,9 @@ public final class MapRenderer implements AutoCloseable {
 			}
 		}
 		write(eye);
+		if (Atmosphere.on()) {
+			atmosphere.finish(objects, camera);
+		}
 	}
 
 	private static double distance(Placement placement, Vec3 eye) {
@@ -511,6 +532,9 @@ public final class MapRenderer implements AutoCloseable {
 		}
 		Transform t = placement.transform;
 		float r = entry.radius;
+		if (Atmosphere.on()) {
+			effects(entry, placement);
+		}
 		if (!frustum.isVisible(new AABB(t.x - r, t.z - r, -t.y - r, t.x + r, t.z + r, -t.y + r))) {
 			return;
 		}
@@ -518,6 +542,22 @@ public final class MapRenderer implements AutoCloseable {
 			drawn.add(entry);
 		}
 		entry.visible.add(placement);
+	}
+
+	private void effects(Entry entry, Placement placement) {
+		if (!entry.lamps.isEmpty()) {
+			atmosphere.shine(entry.lamps, placement.transform);
+		}
+		if (atmosphere.casts()) {
+			for (int square = 0; square < 2; square++) {
+				if (atmosphere.casts(square, placement.transform, entry.radius)) {
+					if (entry.casting.get(square).isEmpty()) {
+						casters.get(square).add(entry);
+					}
+					entry.casting.get(square).add(placement);
+				}
+			}
+		}
 	}
 
 	private void write(Vec3 eye) {
@@ -537,7 +577,14 @@ public final class MapRenderer implements AutoCloseable {
 				}
 			}
 		}
-		int size = (tintStart + coloured) * INSTANCE_BYTES;
+		int shadows = tintStart + coloured;
+		for (int square = 0; square < 2; square++) {
+			for (Entry entry : casters.get(square)) {
+				entry.shadow[square] = shadows;
+				shadows += entry.casting.get(square).size();
+			}
+		}
+		int size = shadows * INSTANCE_BYTES;
 		if (instances == null || instances.size() < size) {
 			if (instances != null) {
 				instances.close();
@@ -578,12 +625,19 @@ public final class MapRenderer implements AutoCloseable {
 					}
 				}
 			}
+			for (int square = 0; square < 2; square++) {
+				for (Entry entry : casters.get(square)) {
+					for (Placement placement : entry.casting.get(square)) {
+						put(out, placement.transform, eye, 0);
+					}
+				}
+			}
 		}
 		blended.sort(Comparator.comparingDouble(Blended::distance).reversed());
 	}
 
 	/** Game axes to camera-relative Minecraft axes. A colour other than 0 replaces the colours of the vertices. */
-	private static void put(ByteBuffer out, Transform t, Vec3 eye, int colour) {
+	static void put(ByteBuffer out, Transform t, Vec3 eye, int colour) {
 		float[] m = t.m;
 		out.putFloat(m[0]).putFloat(m[3]).putFloat(m[6]).putFloat((float) (t.x - eye.x));
 		out.putFloat(m[2]).putFloat(m[5]).putFloat(m[8]).putFloat((float) (t.z - eye.y));
@@ -632,15 +686,43 @@ public final class MapRenderer implements AutoCloseable {
 		pass.popDebugGroup();
 	}
 
+	/** Everything opaque that stands between the light and one of the squares. */
+	void drawShadows(RenderPass pass, int square) {
+		GpuBuffer matrices = instances.currentBuffer();
+		for (Entry entry : casters.get(square)) {
+			int count = entry.casting.get(square).size();
+			pass.setVertexBuffer(0, entry.vertices.slice());
+			pass.setIndexBuffer(entry.indices, IndexType.INT);
+			pass.setVertexBuffer(1, matrices.slice((long) entry.shadow[square] * INSTANCE_BYTES, (long) count * INSTANCE_BYTES));
+			for (Part part : entry.parts) {
+				if (!part.blended()) {
+					pass.setUniform("Sampler0", part.image.view, sampler);
+					pass.drawIndexed(part.count, count, part.first, 0, 0);
+				}
+			}
+		}
+	}
+
+	/** Binds a plain white texture. */
+	void blank(RenderPass pass) {
+		pass.setUniform("Sampler0", white.view, sampler);
+	}
+
+	public Atmosphere atmosphere() {
+		return atmosphere;
+	}
+
 	/** Water, glass and soft shadows go over the finished sky, in a pass of their own. */
 	public void drawBlended(RenderTarget target) {
 		if (instances == null) {
 			return;
 		}
+		atmosphere.world(target);
 		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "San Andreas blended",
 				RenderPassLayouts.COLOR_DEPTH, target.getColorTextureView(), Optional.empty(), target.getDepthTextureView(), OptionalDouble.empty())) {
 			drawBlended(pass, instances.currentBuffer());
 		}
+		atmosphere.glow(target);
 	}
 
 	private void drawBlended(RenderPass pass, GpuBuffer matrices) {
@@ -675,7 +757,7 @@ public final class MapRenderer implements AutoCloseable {
 	/** What both shaders read from the columns of the texture matrix: the sun, the upper and the lower sky, the water. */
 	private Matrix4f surroundings() {
 		float angle = Minecraft.getInstance().gameRenderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.SUN_ANGLE, 1f);
-		float turn = (float) Math.toRadians(angle);
+		float turn = weather.indoors() ? -0.3f : (float) Math.toRadians(angle);
 		float seconds = (System.nanoTime() - born) / 1e9f % 3600;
 		return new Matrix4f(new Vector4f((float) -Math.sin(turn), (float) Math.cos(turn), 0, 1 - 0.95f * weather.grey()),
 				new Vector4f(weather.skyTop(), seconds), new Vector4f(weather.skyBottom(), weather.wet()), weather.water());
@@ -743,6 +825,7 @@ public final class MapRenderer implements AutoCloseable {
 		}
 		overrides.clear();
 		white.close();
+		atmosphere.close();
 		if (waves != null) {
 			waves.close();
 		}

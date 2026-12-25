@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.attribute.EnvironmentAttribute;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 
@@ -37,6 +38,10 @@ public final class Weather {
 	/** Seconds in which most of a change happens. */
 	private static final float CHANGE = 2.5f;
 
+	private static final double INDOOR_HEIGHT = 900;
+	private static final float RISE = 5.5f;
+	private static final float DAY = 15;
+
 	private static final int TOP = 0;
 	private static final int BOTTOM = 3;
 	private static final int WATER = 6;
@@ -54,6 +59,11 @@ public final class Weather {
 	private int ownHour = -1;
 	private float @Nullable [] now;
 	private long last;
+	/** Hour with its minutes, 0 to 24. */
+	private float clock = 12;
+	private boolean indoors;
+	private long strike;
+	private float power;
 
 	public Weather(Path root) {
 		try {
@@ -132,10 +142,11 @@ public final class Weather {
 		long time = System.nanoTime();
 		float seconds = Math.min(1, (time - last) / 1e9f);
 		last = time;
+		clock = hour() + (ownHour < 0 ? minute / 60f : 0);
 		if (rows.size() < TIMES) {
 			return;
 		}
-		float[] target = colours(kind(), hour() + (ownHour < 0 ? minute / 60f : 0));
+		float[] target = colours(kind(), clock);
 		if (now == null) {
 			now = target;
 			return;
@@ -191,8 +202,23 @@ public final class Weather {
 		return new Vector3f(now[at], now[at + 1], now[at + 2]);
 	}
 
+	/**
+	 * Interiors keep their light at any hour: gta_sa.exe mixes only the day and night colours of the models by the clock,
+	 * and models of interiors have no night colours. Servers also build interiors high over the map, in area 0.
+	 */
+	public void area(int area, double height) {
+		indoors = area != 0 || height > INDOOR_HEIGHT;
+	}
+
+	public boolean indoors() {
+		return indoors;
+	}
+
 	/** Colour the light gives to a white wall. */
 	public Vector3f light() {
+		if (indoors) {
+			return new Vector3f(1);
+		}
 		return now == null ? new Vector3f(1) : colour(LIGHT);
 	}
 
@@ -225,10 +251,62 @@ public final class Weather {
 		return now == null ? 0 : now[WET];
 	}
 
+	/** Degrees the sun has turned from its highest point: it rises at half past five and sets at half past eight. */
+	private float turn() {
+		float day = clock - RISE;
+		if (day >= 0 && day <= DAY) {
+			return -90 + 180 * day / DAY;
+		}
+		return 90 + 180 * ((clock - RISE - DAY + 24) % 24) / (24 - DAY);
+	}
+
+	/** Direction to the sun in axes of Minecraft; the moon stands opposite. */
+	public Vector3f sun() {
+		if (indoors) {
+			return new Vector3f(0.3f, 0.95f, 0);
+		}
+		double turn = Math.toRadians(turn());
+		return new Vector3f((float) -Math.sin(turn), (float) Math.cos(turn), 0);
+	}
+
+	/** How bright the lamps of the streets burn. */
+	public float lamps() {
+		float dark = clock > 12 ? (clock - 19) / 1.2f : (6.8f - clock) / 0.8f;
+		return Math.max(Math.clamp(dark, 0f, 1f), 0.35f * wet());
+	}
+
+	/** Lightning of this moment, 0 to 1. */
+	public float flash() {
+		long time = System.nanoTime();
+		if (wet() < 0.5f || Minecraft.getInstance().options.hideLightningFlash().get()) {
+			return 0;
+		}
+		if (strike == 0 || time - strike > 1_000_000_000L) {
+			strike = time + (long) ((6 + Math.random() * 16) * 1e9);
+			power = 0.35f + (float) Math.random() * 0.45f;
+		}
+		float since = (time - strike) / 1e9f;
+		if (since < 0) {
+			return 0;
+		}
+		// Two flickers, the second one fades.
+		return power * (since < 0.07f ? 1 : since < 0.13f ? 0.25f : (float) Math.exp(-(since - 0.13f) * 7));
+	}
+
 	/** What the sky of Minecraft has to use instead of its own value; null keeps that. */
 	public @Nullable Object attribute(EnvironmentAttribute<?> attribute, @Nullable Object own) {
 		if (now == null) {
 			return null;
+		}
+		if (Atmosphere.on() && (attribute == EnvironmentAttributes.SUN_ANGLE || attribute == EnvironmentAttributes.MOON_ANGLE)) {
+			return turn() + (attribute == EnvironmentAttributes.SUN_ANGLE ? 0 : 180);
+		}
+		// People and hands take the light of Minecraft.
+		if (indoors && attribute == EnvironmentAttributes.SKY_LIGHT_FACTOR) {
+			return 1f;
+		}
+		if (indoors && attribute == EnvironmentAttributes.SKY_LIGHT_COLOR) {
+			return new Vector3f(1);
 		}
 		if (attribute == EnvironmentAttributes.SKY_COLOR) {
 			return colour(TOP);

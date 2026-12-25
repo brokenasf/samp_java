@@ -12,7 +12,7 @@ import net.minecraft.network.chat.Component;
 
 import run.samp.client.session.Session;
 import run.samp.client.world.People;
-import run.samp.net.Bits;
+import run.samp.net.raknet.Bits;
 
 /** Players of the server with numbers, scores and pings; a double click tells the server about one of them. */
 final class ScoreScreen extends Screen {

@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.vehicle;
 
 /**
  * Line of handling.cfg. Speeds are in metres per second, accelerations in metres per second squared.

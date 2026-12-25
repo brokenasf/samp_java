@@ -1,8 +1,10 @@
-package run.samp.gta;
+package run.samp.gta.map;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Map;
+
+import run.samp.gta.io.Archive;
 
 /** Triangles of one collision model in game axes: nine floats each. Boxes and spheres become boxes of triangles. */
 public final class Collision {
@@ -21,7 +23,7 @@ public final class Collision {
 	}
 
 	/** Reads every model of a .col file. */
-	static void read(ByteBuffer data, Map<String, Collision> out) {
+	public static void read(ByteBuffer data, Map<String, Collision> out) {
 		data.order(ByteOrder.LITTLE_ENDIAN);
 		int at = 0;
 		while (at + 32 <= data.limit()) {

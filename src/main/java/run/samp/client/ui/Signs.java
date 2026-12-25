@@ -11,8 +11,8 @@ import java.util.regex.Pattern;
 
 import org.jspecify.annotations.Nullable;
 
-import run.samp.gta.Texture;
-import run.samp.net.Messages;
+import run.samp.gta.model.Texture;
+import run.samp.net.message.Messages;
 
 /** Paints texts of the server on object textures, with the fonts of the system as the original does. */
 public final class Signs {

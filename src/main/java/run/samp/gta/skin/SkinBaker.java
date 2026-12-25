@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.skin;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -11,6 +11,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+
+import run.samp.gta.io.Archive;
+import run.samp.gta.io.Rw;
+import run.samp.gta.model.Texture;
 
 /**
  * Paints Minecraft player skins from GTA ped models. The ped is stood up straight, looked at from six sides

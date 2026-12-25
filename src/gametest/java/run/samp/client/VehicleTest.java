@@ -9,8 +9,8 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 
 import run.samp.client.ui.ClassScreen;
-import run.samp.net.Bits;
 import run.samp.net.FakeServer;
+import run.samp.net.raknet.Bits;
 
 /** Materials of objects, then vehicles: how they look, drive and what the server hears about them. */
 public final class VehicleTest implements FabricClientGameTest {

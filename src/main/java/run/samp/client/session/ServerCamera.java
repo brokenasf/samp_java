@@ -6,8 +6,8 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.SampObject;
-import run.samp.gta.Transform;
-import run.samp.net.HudMessages;
+import run.samp.gta.map.Transform;
+import run.samp.net.message.HudMessages;
 
 /** Camera placed by the server; absent while the player looks with their own eyes. */
 public final class ServerCamera {

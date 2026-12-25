@@ -12,7 +12,7 @@ import net.minecraft.client.gui.render.TextureSetup;
 
 import org.lwjgl.system.MemoryUtil;
 
-import run.samp.gta.Texture;
+import run.samp.gta.model.Texture;
 
 /** An interface texture in video memory. */
 public final class Picture implements AutoCloseable {

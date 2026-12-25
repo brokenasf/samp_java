@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.vehicle;
 
 import java.util.List;
 

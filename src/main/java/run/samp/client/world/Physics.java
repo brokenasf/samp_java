@@ -11,10 +11,10 @@ import net.minecraft.world.phys.Vec3;
 
 import org.jspecify.annotations.Nullable;
 
-import run.samp.gta.Collision;
-import run.samp.gta.GtaMap;
-import run.samp.gta.GtaMap.Placement;
-import run.samp.gta.Transform;
+import run.samp.gta.map.Collision;
+import run.samp.gta.map.GtaMap.Placement;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
 
 /** Walking on the collision triangles of the game. Works in Minecraft axes: x, height, -y. */
 public final class Physics {

@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import run.samp.client.ui.NickScreen;
-import run.samp.net.Query;
+import run.samp.net.query.Query;
 
 @Mixin(JoinMultiplayerScreen.class)
 abstract class JoinMultiplayerScreenMixin {

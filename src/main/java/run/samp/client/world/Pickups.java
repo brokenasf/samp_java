@@ -6,8 +6,8 @@ import java.util.Map;
 
 import net.minecraft.world.phys.Vec3;
 
-import run.samp.gta.GtaMap;
-import run.samp.net.Bits;
+import run.samp.gta.map.GtaMap;
+import run.samp.net.raknet.Bits;
 
 /** Spinning items of the server. While the player stands in one, it is reported every quarter of a second, as by the original client. */
 public final class Pickups {

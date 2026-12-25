@@ -24,10 +24,10 @@ import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Combat;
 import run.samp.client.world.combat.Guns;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Sprites;
-import run.samp.gta.Texture;
-import run.samp.net.Bits;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Sprites;
+import run.samp.gta.model.Texture;
+import run.samp.net.raknet.Bits;
 
 /** Indicators of the original game: radar, health, armour, money, clock, wanted stars, deaths and texts in the world. */
 public final class Hud implements AutoCloseable {

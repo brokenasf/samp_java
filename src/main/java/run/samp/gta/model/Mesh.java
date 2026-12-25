@@ -1,10 +1,13 @@
-package run.samp.gta;
+package run.samp.gta.model;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
+
+import run.samp.gta.io.Archive;
+import run.samp.gta.io.Rw;
 
 /** Triangles of a DFF model in game axes, grouped by material. */
 public final class Mesh {
@@ -25,7 +28,7 @@ public final class Mesh {
 	/** Distance from the origin to the farthest vertex. */
 	public float radius;
 	/** Painted metal catches more light than walls. */
-	boolean shiny;
+	public boolean shiny;
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
 	/** Light direction for models without baked light. */
@@ -35,7 +38,7 @@ public final class Mesh {
 	}
 
 	/** Static models show one undamaged atomic; animated ones are assembled from their frames. */
-	static Mesh read(ByteBuffer data, boolean assembled) {
+	public static Mesh read(ByteBuffer data, boolean assembled) {
 		List<Rw.Section> parts = clump(data);
 		List<Rw.Section> frames = Rw.find(parts, Rw.FRAME_LIST).children();
 		List<Rw.Section> geometries = Rw.find(parts, Rw.GEOMETRY_LIST).children().stream()
@@ -61,7 +64,7 @@ public final class Mesh {
 		return mesh;
 	}
 
-	void measure() {
+	public void measure() {
 		float far = 0;
 		for (int i = 0; i < positions.length; i += 3) {
 			far = Math.max(far, positions[i] * positions[i] + positions[i + 1] * positions[i + 1] + positions[i + 2] * positions[i + 2]);
@@ -69,7 +72,7 @@ public final class Mesh {
 		radius = (float) Math.sqrt(far);
 	}
 
-	static List<Rw.Section> clump(ByteBuffer data) {
+	public static List<Rw.Section> clump(ByteBuffer data) {
 		Rw.Section clump = Rw.find(Rw.sections(data), Rw.CLUMP);
 		if (clump == null) {
 			throw new IllegalArgumentException("no clump");
@@ -77,7 +80,7 @@ public final class Mesh {
 		return clump.children();
 	}
 
-	static List<String> names(List<Rw.Section> frames) {
+	public static List<String> names(List<Rw.Section> frames) {
 		List<String> names = new ArrayList<>();
 		for (Rw.Section section : frames) {
 			if (section.kind() == Rw.EXTENSION) {
@@ -89,7 +92,7 @@ public final class Mesh {
 	}
 
 	/** Rows right, up, at, position of the frame relative to the model. */
-	static float[] matrix(ByteBuffer frames, int index) {
+	public static float[] matrix(ByteBuffer frames, int index) {
 		float[] result = null;
 		while (index >= 0) {
 			int at = 4 + index * 56;
@@ -107,7 +110,7 @@ public final class Mesh {
 		return result;
 	}
 
-	static float[] multiply(float[] a, float[] b) {
+	public static float[] multiply(float[] a, float[] b) {
 		float[] r = new float[12];
 		for (int row = 0; row < 4; row++) {
 			for (int col = 0; col < 3; col++) {
@@ -118,7 +121,7 @@ public final class Mesh {
 		return r;
 	}
 
-	void append(Rw.Section geometry, float[] matrix) {
+	public void append(Rw.Section geometry, float[] matrix) {
 		List<Rw.Section> sections = geometry.children();
 		ByteBuffer body = sections.getFirst().data();
 		int flags = body.getInt(0);

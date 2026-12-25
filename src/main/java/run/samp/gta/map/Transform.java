@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.map;
 
 /** Rigid placement in game axes (x east, y north, z up). Columns: right, up, at. */
 public final class Transform {

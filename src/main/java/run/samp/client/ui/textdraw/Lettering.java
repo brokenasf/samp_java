@@ -16,9 +16,9 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 import org.jspecify.annotations.Nullable;
 
-import run.samp.gta.Sprites.Sheet;
-import run.samp.gta.Texture;
-import run.samp.net.Bits;
+import run.samp.gta.model.Sprites.Sheet;
+import run.samp.gta.model.Texture;
+import run.samp.net.raknet.Bits;
 
 /**
  * Letters of the four text styles. A text uses the sheets of the game when they have every character of it, otherwise a system

@@ -13,8 +13,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 import run.samp.client.ui.ClassScreen;
-import run.samp.net.Bits;
 import run.samp.net.FakeServer;
+import run.samp.net.raknet.Bits;
 
 /** Other players in all kinds of movement, the body of the own one, objects of the server and the list of players. */
 public final class PeopleTest implements FabricClientGameTest {

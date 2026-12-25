@@ -1,4 +1,4 @@
-package run.samp.net;
+package run.samp.net.raknet;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -9,11 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 
-import run.samp.net.Datagram.Packet;
-import run.samp.net.Datagram.Split;
+import run.samp.net.raknet.Datagram.Packet;
+import run.samp.net.raknet.Datagram.Split;
 
 /** Retransmission, ordering and fragments of the legacy RakNet reliability layer. Single-threaded. */
-final class Delivery {
+public final class Delivery {
 	private static final int MTU = 576;
 	private static final int FRAGMENT = MTU - 64;
 	private static final int HEADER = 20;
@@ -43,13 +43,13 @@ final class Delivery {
 	private int nextNumber;
 	private int nextSplit;
 
-	Delivery() {
+	public Delivery() {
 		for (int i = 0; i < 32; i++) {
 			waiting.add(new HashMap<>());
 		}
 	}
 
-	void send(Bits message, int reliability, int channel) {
+	public void send(Bits message, int reliability, int channel) {
 		byte[] data = message.bytes();
 		int count = (data.length + FRAGMENT - 1) / FRAGMENT;
 		if (count > 1 && reliability < Datagram.RELIABLE) {
@@ -75,7 +75,7 @@ final class Delivery {
 		return (value - expected & 0xFFFF) >= WINDOW;
 	}
 
-	List<Bits> receive(Datagram datagram) {
+	public List<Bits> receive(Datagram datagram) {
 		for (int[] range : datagram.acks) {
 			for (int number = range[0]; number <= range[1]; number++) {
 				pending.remove(number);
@@ -141,7 +141,7 @@ final class Delivery {
 	}
 
 	/** Plain datagrams that are due now. */
-	List<byte[]> poll(long now, long retry) {
+	public List<byte[]> poll(long now, long retry) {
 		List<byte[]> result = new ArrayList<>();
 		Datagram open = new Datagram();
 		int size = 4;

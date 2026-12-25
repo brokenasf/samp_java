@@ -18,16 +18,16 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
-import run.samp.client.world.vehicle.Motion;
 import run.samp.client.world.vehicle.Motion.Controls;
 import run.samp.client.world.vehicle.Motion.Impact;
+import run.samp.client.world.vehicle.Motion;
 import run.samp.client.world.vehicle.Shell;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Transform;
-import run.samp.gta.VehicleModel;
-import run.samp.gta.VehicleModel.Kind;
-import run.samp.net.Bits;
-import run.samp.net.Link;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
+import run.samp.gta.vehicle.VehicleModel.Kind;
+import run.samp.gta.vehicle.VehicleModel;
+import run.samp.net.raknet.Bits;
+import run.samp.net.raknet.Link;
 
 /** Vehicles of the server and the one the player sits in. Poses are in game axes. */
 public final class Traffic {

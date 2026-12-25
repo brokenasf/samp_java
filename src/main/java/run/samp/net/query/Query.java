@@ -1,4 +1,4 @@
-package run.samp.net;
+package run.samp.net.query;
 
 import java.io.IOException;
 import java.net.DatagramPacket;
@@ -7,6 +7,8 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
+
+import run.samp.net.raknet.Bits;
 
 /** Server address and the public information request of the server browser. */
 public final class Query {

@@ -18,8 +18,8 @@ import run.samp.client.ui.Text;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
-import run.samp.net.Bits;
-import run.samp.net.HudMessages;
+import run.samp.net.message.HudMessages;
+import run.samp.net.raknet.Bits;
 
 /** 3D text labels and chat bubbles: they hang in the world, but are drawn flat at a constant size. */
 final class WorldTexts {

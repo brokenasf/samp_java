@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import run.samp.client.world.Acting;
 import run.samp.client.world.Costume;
 import run.samp.client.world.People;
-import run.samp.gta.Puppet;
+import run.samp.gta.anim.Puppet;
 
 @Mixin(PlayerModel.class)
 abstract class PlayerModelMixin extends HumanoidModel<AvatarRenderState> {

@@ -21,7 +21,7 @@ import run.samp.client.Samp;
 import run.samp.client.session.Session;
 import run.samp.client.world.people.Gait;
 import run.samp.client.world.people.Steps;
-import run.samp.net.Messages;
+import run.samp.net.message.Messages;
 
 /** A SA-MP player or actor shown with the Minecraft player model. */
 public final class SampPlayer extends RemotePlayer {

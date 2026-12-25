@@ -24,13 +24,13 @@ import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Sprites;
-import run.samp.net.Bits;
-import run.samp.net.HudMessages.Menu;
-import run.samp.net.HudMessages.Selection;
-import run.samp.net.HudMessages;
-import run.samp.net.Messages;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Sprites;
+import run.samp.net.message.HudMessages.Menu;
+import run.samp.net.message.HudMessages.Selection;
+import run.samp.net.message.HudMessages;
+import run.samp.net.message.Messages;
+import run.samp.net.raknet.Bits;
 
 /**
  * Everything the server draws over the world, and the screen that owns the cursor: a dialog, then a menu, then the class selection

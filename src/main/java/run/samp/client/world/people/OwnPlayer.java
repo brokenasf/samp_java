@@ -15,9 +15,9 @@ import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
-import run.samp.gta.GtaMap.Placement;
-import run.samp.gta.Transform;
-import run.samp.net.Bits;
+import run.samp.gta.map.GtaMap.Placement;
+import run.samp.gta.map.Transform;
+import run.samp.net.raknet.Bits;
 
 /** The body of this player: it walks, jumps, swims and falls with the speeds of the original game. */
 public final class OwnPlayer {

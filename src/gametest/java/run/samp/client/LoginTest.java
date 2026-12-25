@@ -21,8 +21,8 @@ import run.samp.client.ui.ClassScreen;
 import run.samp.client.ui.DialogScreen;
 import run.samp.client.ui.MenuScreen;
 import run.samp.client.ui.SelectScreen;
-import run.samp.net.Bits;
 import run.samp.net.FakeServer;
+import run.samp.net.raknet.Bits;
 
 /** Goes through the login of a typical server: textdraws, dialogs, menus, cameras and spawns. */
 public final class LoginTest implements FabricClientGameTest {

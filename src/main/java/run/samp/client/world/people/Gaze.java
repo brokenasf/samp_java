@@ -8,7 +8,7 @@ import run.samp.client.world.Objects;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
-import run.samp.net.Bits;
+import run.samp.net.raknet.Bits;
 
 /** What the player looks at, for servers that ask: object, vehicle, player and actor. */
 public final class Gaze {

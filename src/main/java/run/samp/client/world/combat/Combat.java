@@ -30,10 +30,10 @@ import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Ballistics.Hit;
 import run.samp.client.world.combat.Ballistics.Kind;
-import run.samp.gta.Animations;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Transform;
-import run.samp.net.Bits;
+import run.samp.gta.anim.Animations;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
+import run.samp.net.raknet.Bits;
 
 /** Weapons on foot: aiming, shots and blows of the own player and of the others, and what they do. */
 public final class Combat {

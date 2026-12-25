@@ -1,4 +1,4 @@
-package run.samp.net;
+package run.samp.net.raknet;
 
 import java.nio.charset.Charset;
 import java.util.Arrays;
@@ -54,7 +54,7 @@ public final class Bits {
 		return this;
 	}
 
-	Bits bits(int value, int count) {
+	public Bits bits(int value, int count) {
 		for (int shift = count - 1; shift >= 0; shift--) {
 			bit((value >>> shift & 1) != 0);
 		}
@@ -94,7 +94,7 @@ public final class Bits {
 		return u32(raw.length).raw(raw);
 	}
 
-	Bits append(byte[] source, int count) {
+	public Bits append(byte[] source, int count) {
 		for (int i = 0; i < count; i++) {
 			bit((source[i >> 3] >> (7 - (i & 7)) & 1) != 0);
 		}
@@ -102,7 +102,7 @@ public final class Bits {
 	}
 
 	/** RakNet compressed integer of the given byte size. */
-	Bits compressed(int value, int size) {
+	public Bits compressed(int value, int size) {
 		for (int i = size - 1; i > 0; i--) {
 			boolean zero = (value >>> i * 8 & 255) == 0;
 			bit(zero);
@@ -195,7 +195,7 @@ public final class Bits {
 		return new String(raw(u32()), TEXT);
 	}
 
-	int compressed(int size) {
+	public int compressed(int size) {
 		for (int i = size - 1; i > 0; i--) {
 			if (!bit()) {
 				int value = 0;
@@ -208,7 +208,7 @@ public final class Bits {
 		return take(bit() ? 4 : 8);
 	}
 
-	byte[] copy(int count) {
+	public byte[] copy(int count) {
 		if (count < 0 || count > remaining()) {
 			throw new WireException("truncated");
 		}

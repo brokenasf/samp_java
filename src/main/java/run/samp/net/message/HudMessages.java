@@ -1,7 +1,10 @@
-package run.samp.net;
+package run.samp.net.message;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import run.samp.net.raknet.Bits;
+import run.samp.net.raknet.Tables;
 
 /** Bodies of the messages that draw on the screen or move the camera. */
 public final class HudMessages {

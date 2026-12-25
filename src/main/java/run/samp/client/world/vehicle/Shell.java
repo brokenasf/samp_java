@@ -8,12 +8,12 @@ import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.SampObject;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Look;
-import run.samp.gta.Transform;
-import run.samp.gta.VehicleModel;
-import run.samp.gta.VehicleModel.Piece;
-import run.samp.gta.VehicleModel.Role;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
+import run.samp.gta.vehicle.Look;
+import run.samp.gta.vehicle.VehicleModel.Piece;
+import run.samp.gta.vehicle.VehicleModel.Role;
+import run.samp.gta.vehicle.VehicleModel;
 
 /** How one vehicle looks: paint, tuning, damage, lamps, doors, and where its moving parts are. */
 public final class Shell {

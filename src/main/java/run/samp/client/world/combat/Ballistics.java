@@ -10,9 +10,9 @@ import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
-import run.samp.gta.Collision;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Transform;
+import run.samp.gta.map.Collision;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
 
 /** Finds what stands in the way of a bullet: walls, bodies as they are drawn, vehicles and server objects. Points are in Minecraft axes. */
 final class Ballistics {

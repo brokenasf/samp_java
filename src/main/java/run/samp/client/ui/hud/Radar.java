@@ -13,10 +13,10 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.ui.textdraw.Picture;
 import run.samp.client.ui.textdraw.Quads;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Sprites;
-import run.samp.gta.Texture;
-import run.samp.net.Bits;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Sprites;
+import run.samp.gta.model.Texture;
+import run.samp.net.raknet.Bits;
 
 /** The map of the game around the player, turned so that the view points up, with zones and icons of the server. */
 final class Radar implements AutoCloseable {

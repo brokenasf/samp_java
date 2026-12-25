@@ -14,9 +14,9 @@ import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.combat.Stance;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Puppet;
-import run.samp.net.Bits;
+import run.samp.gta.anim.Puppet;
+import run.samp.gta.map.GtaMap;
+import run.samp.net.raknet.Bits;
 
 /** Models of the game fastened to the parts of a Minecraft body: accessories and the weapon in the hand. */
 public final class Costume {

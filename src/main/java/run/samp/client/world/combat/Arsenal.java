@@ -4,7 +4,7 @@ import java.util.function.IntUnaryOperator;
 
 import org.jspecify.annotations.Nullable;
 
-import run.samp.net.Bits;
+import run.samp.net.raknet.Bits;
 
 /** Weapons of the own player in the thirteen slots of the game. */
 public final class Arsenal {

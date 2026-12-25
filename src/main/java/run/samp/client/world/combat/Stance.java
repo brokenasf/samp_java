@@ -10,9 +10,9 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.util.Util;
 
 import run.samp.client.world.Acting;
-import run.samp.gta.Animation;
-import run.samp.gta.Animations;
-import run.samp.gta.Puppet;
+import run.samp.gta.anim.Animation;
+import run.samp.gta.anim.Animations;
+import run.samp.gta.anim.Puppet;
 
 /** How somebody holds a weapon: aims, shoots, reloads, strikes and flinches with the clips of the game. */
 public final class Stance {

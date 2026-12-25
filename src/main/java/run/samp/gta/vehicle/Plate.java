@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.vehicle;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -7,10 +7,12 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 
+import run.samp.gta.model.Texture;
+
 /** Number plates with the text of the server. */
-final class Plate {
+public final class Plate {
 	/** Name of a texture that is painted instead of being read. */
-	static final String PREFIX = "carplate:";
+	public static final String PREFIX = "carplate:";
 	private static final String EMPTY = "XYZSR998";
 	private static final int WIDTH = 128;
 	private static final int HEIGHT = 64;
@@ -20,7 +22,7 @@ final class Plate {
 	private Plate() {
 	}
 
-	static Texture paint(String text) {
+	public static Texture paint(String text) {
 		String line = text.replaceAll("\\{[0-9a-fA-F]{6}}", "");
 		line = line.isBlank() ? EMPTY : line;
 		BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);

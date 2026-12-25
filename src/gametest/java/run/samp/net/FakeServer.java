@@ -17,6 +17,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 
+import run.samp.net.raknet.Bits;
+import run.samp.net.raknet.Datagram;
+import run.samp.net.raknet.Delivery;
+import run.samp.net.raknet.Tables;
+
 /** Minimal SA-MP peer for the client test: accepts one client and plays a fixed scene. */
 public final class FakeServer implements AutoCloseable {
 	private static final int COOKIE = 0x1234;

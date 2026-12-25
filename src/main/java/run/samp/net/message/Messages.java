@@ -1,10 +1,13 @@
-package run.samp.net;
+package run.samp.net.message;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 import org.jspecify.annotations.Nullable;
+
+import run.samp.net.raknet.Bits;
+import run.samp.net.raknet.Tables;
 
 /** Bodies of the SA-MP 0.3.7 messages used by the client. */
 public final class Messages {

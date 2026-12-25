@@ -1,4 +1,4 @@
-package run.samp.net;
+package run.samp.net.raknet;
 
 import java.io.IOException;
 import java.net.DatagramPacket;

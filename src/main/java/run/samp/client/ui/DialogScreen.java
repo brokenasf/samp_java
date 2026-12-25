@@ -18,7 +18,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 import org.jspecify.annotations.Nullable;
 
-import run.samp.net.Messages.Dialog;
+import run.samp.net.message.Messages.Dialog;
 
 /** Server dialog: message, input, password and lists. */
 public final class DialogScreen extends Screen {

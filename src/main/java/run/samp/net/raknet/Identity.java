@@ -1,4 +1,4 @@
-package run.samp.net;
+package run.samp.net.raknet;
 
 import java.math.BigInteger;
 import java.util.Locale;

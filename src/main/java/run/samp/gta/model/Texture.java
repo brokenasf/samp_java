@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.model;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -6,6 +6,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import run.samp.gta.io.Archive;
+import run.samp.gta.io.Rw;
 
 /** One decoded raster: RGBA bytes for every stored mip level. */
 public final class Texture {
@@ -40,7 +43,7 @@ public final class Texture {
 	}
 
 	/** Undecoded rasters of a dictionary by name. */
-	static Map<String, ByteBuffer> dictionary(ByteBuffer data) {
+	public static Map<String, ByteBuffer> dictionary(ByteBuffer data) {
 		Map<String, ByteBuffer> result = new HashMap<>();
 		Rw.Section root = data == null ? null : Rw.find(Rw.sections(data), Rw.DICTIONARY);
 		if (root != null) {
@@ -54,7 +57,7 @@ public final class Texture {
 		return result;
 	}
 
-	static Texture read(ByteBuffer source) {
+	public static Texture read(ByteBuffer source) {
 		ByteBuffer info = source.duplicate().order(ByteOrder.LITTLE_ENDIAN);
 		int platform = info.getInt(0);
 		int format = info.getInt(72);

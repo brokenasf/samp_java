@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.anim;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +14,8 @@ import java.util.Locale;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
+
+import run.samp.gta.io.Archive;
 
 /** Clips of the installed game by library and name; libraries are read on first use. */
 public final class Animations {

@@ -1,4 +1,4 @@
-package run.samp.net;
+package run.samp.net.raknet;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Constant tables of the SA-MP 0.3.7 protocol, exported from the Rust client. */
-final class Tables {
+public final class Tables {
 	private static final byte[] PAD = HexFormat.of().parseHex("73a9b8b5c18c1c1c1c1cdadbdc07c8a89801800c");
 	private static final byte[] ENCODE = new byte[256];
 	private static final byte[] DECODE = HexFormat.of().parseHex(lines("cipher").getFirst());
@@ -72,7 +72,7 @@ final class Tables {
 	}
 
 	/** Server side of {@link #encrypt}. */
-	static byte[] decrypt(byte[] wire, int port) {
+	public static byte[] decrypt(byte[] wire, int port) {
 		byte[] out = new byte[wire.length - 1];
 		byte mask = (byte) (port ^ 0xCC);
 		byte sum = 0;
@@ -105,7 +105,7 @@ final class Tables {
 	}
 
 	/** Compressed dialog text. */
-	static String text(Bits in, int limit) {
+	public static String text(Bits in, int limit) {
 		int bits = in.compressed(2);
 		byte[] out = new byte[limit];
 		int length = 0;

@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.io;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -21,7 +21,7 @@ public final class Archive {
 
 	private final Map<String, Entry> entries = new HashMap<>();
 
-	void add(Path path) throws IOException {
+	public void add(Path path) throws IOException {
 		if (!Files.isRegularFile(path)) {
 			return;
 		}
@@ -54,7 +54,7 @@ public final class Archive {
 		}
 	}
 
-	Iterable<String> names(Predicate<String> filter) {
+	public Iterable<String> names(Predicate<String> filter) {
 		return entries.keySet().stream().filter(filter).sorted().toList();
 	}
 
@@ -66,7 +66,7 @@ public final class Archive {
 	}
 
 	/** Fixed-size zero-terminated name, lower case. */
-	static String text(ByteBuffer data, int size) {
+	public static String text(ByteBuffer data, int size) {
 		byte[] raw = new byte[size];
 		data.get(raw);
 		int length = 0;

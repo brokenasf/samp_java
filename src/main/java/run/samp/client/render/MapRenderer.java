@@ -50,12 +50,12 @@ import org.lwjgl.system.MemoryUtil;
 
 import run.samp.client.Samp;
 import run.samp.client.world.SampObject;
-import run.samp.gta.GtaMap.Model;
-import run.samp.gta.GtaMap.Placement;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Mesh;
-import run.samp.gta.Texture;
-import run.samp.gta.Transform;
+import run.samp.gta.map.GtaMap.Model;
+import run.samp.gta.map.GtaMap.Placement;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
+import run.samp.gta.model.Mesh;
+import run.samp.gta.model.Texture;
 
 /** Draws the original models of the game around the camera. Render thread only, except for asset parsing. */
 public final class MapRenderer implements AutoCloseable {

@@ -5,10 +5,10 @@ import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.people.Gait;
-import run.samp.gta.Animation;
-import run.samp.gta.Animations;
-import run.samp.gta.Puppet;
-import run.samp.net.Bits;
+import run.samp.gta.anim.Animation;
+import run.samp.gta.anim.Animations;
+import run.samp.gta.anim.Puppet;
+import run.samp.net.raknet.Bits;
 
 /** The clips of the original game that a player or an actor performs over the movement of Minecraft. */
 public final class Acting {

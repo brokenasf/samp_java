@@ -12,8 +12,8 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.world.phys.Vec3;
 
 import run.samp.client.ui.ClassScreen;
-import run.samp.net.Bits;
 import run.samp.net.FakeServer;
+import run.samp.net.raknet.Bits;
 
 /** Shoots at a player, an actor, a car, an object and a wall of a local peer and checks every value it receives. */
 public final class WeaponTest implements FabricClientGameTest {

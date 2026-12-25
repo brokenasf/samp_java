@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.vehicle;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -8,6 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+
+import run.samp.gta.io.Rw;
+import run.samp.gta.map.Collision;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Mesh;
 
 /** Structure of a vehicle model: its moving parts, seats and collision. Builds a mesh for every look. */
 public final class VehicleModel {
@@ -84,7 +89,7 @@ public final class VehicleModel {
 	public final float wheelbase;
 	public final float axles;
 
-	VehicleModel(GtaMap map, Garage garage, GtaMap.Model model, ByteBuffer data) {
+	public VehicleModel(GtaMap map, Garage garage, GtaMap.Model model, ByteBuffer data) {
 		this.map = map;
 		this.garage = garage;
 		this.model = model;
@@ -346,7 +351,7 @@ public final class VehicleModel {
 		return !look.gearUp() || !name.startsWith("gear_") && !component.startsWith("wheel_") && !name.equals("wheel_l") && !name.equals("wheel_r");
 	}
 
-	Mesh build(Look look) {
+	public Mesh build(Look look) {
 		if (look.part().startsWith(TUNED)) {
 			return wheel(look, map.models.get(Integer.parseInt(look.part().substring(TUNED.length()))));
 		}

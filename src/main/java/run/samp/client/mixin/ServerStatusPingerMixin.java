@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import run.samp.net.Query;
+import run.samp.net.query.Query;
 
 @Mixin(ServerStatusPinger.class)
 abstract class ServerStatusPingerMixin {

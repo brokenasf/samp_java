@@ -12,7 +12,7 @@ import net.minecraft.util.Util;
 
 import org.jspecify.annotations.Nullable;
 
-import run.samp.net.HudMessages.GameText;
+import run.samp.net.message.HudMessages.GameText;
 
 /** Large messages of the server, one per style. */
 public final class GameTexts {

@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.anim;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+
+import run.samp.gta.io.Archive;
 
 /** One clip of an ANP3 (.ifp) library. */
 public final class Animation {

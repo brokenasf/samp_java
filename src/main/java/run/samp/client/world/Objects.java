@@ -13,12 +13,12 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.Samp;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.ui.Signs;
-import run.samp.gta.GtaMap.Placement;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Texture;
-import run.samp.gta.Transform;
-import run.samp.net.Bits;
-import run.samp.net.Messages;
+import run.samp.gta.map.GtaMap.Placement;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
+import run.samp.gta.model.Texture;
+import run.samp.net.message.Messages;
+import run.samp.net.raknet.Bits;
 
 /** Objects created by the server and map objects removed by it. */
 public final class Objects {

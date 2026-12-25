@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.vehicle;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,8 +13,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
+import run.samp.gta.map.GtaMap;
+
 /** What the data files of the game say about vehicles: kinds, colours, handling, tuning. */
-final class Garage {
+public final class Garage {
 	private static final int NO_RULE = 0xF;
 
 	/** Line of vehicles.ide. rules choose the optional parts. */
@@ -27,7 +29,7 @@ final class Garage {
 	private final Map<String, String> links = new HashMap<>();
 	private final int[] palette;
 
-	Garage(Path root) throws IOException {
+	public Garage(Path root) throws IOException {
 		palette = palette();
 		String section = "";
 		for (String line : GtaMap.lines(root.resolve("data/carcols.dat"))) {
@@ -73,7 +75,7 @@ final class Garage {
 	}
 
 	/** Fields of a line in the "cars" section; boats and planes have no wheels there. */
-	void define(int id, String[] f) {
+	public void define(int id, String[] f) {
 		VehicleModel.Kind kind = switch (f[3]) {
 			case "bike" -> VehicleModel.Kind.BIKE;
 			case "bmx" -> VehicleModel.Kind.BICYCLE;

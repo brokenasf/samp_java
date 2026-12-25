@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.model;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -14,6 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import org.jspecify.annotations.Nullable;
+
+import run.samp.gta.map.GtaMap;
 
 /** Interface textures of the game: loose dictionaries first, then the archives. Safe from any thread. */
 public final class Sprites {

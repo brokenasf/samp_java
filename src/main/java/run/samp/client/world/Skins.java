@@ -22,7 +22,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
-import run.samp.gta.SkinBaker;
+import run.samp.gta.skin.SkinBaker;
 
 /** Player skins painted from GTA peds, one texture for every ped seen so far. Used from the render thread only. */
 public final class Skins implements AutoCloseable {

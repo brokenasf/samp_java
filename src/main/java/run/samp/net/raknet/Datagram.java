@@ -1,14 +1,14 @@
-package run.samp.net;
+package run.samp.net.raknet;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /** Acknowledged ranges followed by packets. */
-final class Datagram {
-	static final int UNRELIABLE = 6;
-	static final int UNRELIABLE_SEQUENCED = 7;
-	static final int RELIABLE = 8;
-	static final int RELIABLE_ORDERED = 9;
+public final class Datagram {
+	public static final int UNRELIABLE = 6;
+	public static final int UNRELIABLE_SEQUENCED = 7;
+	public static final int RELIABLE = 8;
+	public static final int RELIABLE_ORDERED = 9;
 	static final int RELIABLE_SEQUENCED = 10;
 
 	record Split(int id, int index, int count) {
@@ -57,7 +57,7 @@ final class Datagram {
 		return out.bytes();
 	}
 
-	static Datagram decode(byte[] data) {
+	public static Datagram decode(byte[] data) {
 		Bits in = new Bits(data);
 		Datagram result = new Datagram();
 		if (in.bit()) {

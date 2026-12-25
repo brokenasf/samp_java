@@ -8,9 +8,9 @@ import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.render.MapRenderer;
-import run.samp.gta.GtaMap.Model;
-import run.samp.gta.GtaMap.Placement;
-import run.samp.gta.Transform;
+import run.samp.gta.map.GtaMap.Model;
+import run.samp.gta.map.GtaMap.Placement;
+import run.samp.gta.map.Transform;
 
 /** An object created by the server. */
 public final class SampObject {

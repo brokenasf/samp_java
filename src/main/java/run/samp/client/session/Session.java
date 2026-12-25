@@ -33,8 +33,8 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.Samp;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.ui.Overlay;
-import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.Text;
+import run.samp.client.ui.hud.Hud;
 import run.samp.client.world.Objects;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
@@ -46,13 +46,13 @@ import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Combat;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
-import run.samp.gta.Animations;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Sprites;
-import run.samp.net.Bits;
-import run.samp.net.HudMessages;
-import run.samp.net.Link;
-import run.samp.net.Messages;
+import run.samp.gta.anim.Animations;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Sprites;
+import run.samp.net.message.HudMessages;
+import run.samp.net.message.Messages;
+import run.samp.net.raknet.Bits;
+import run.samp.net.raknet.Link;
 
 /** State of one SA-MP connection. Everything except the network callbacks runs on the client thread. */
 public final class Session implements Link.Listener, Combat.Host, AutoCloseable {

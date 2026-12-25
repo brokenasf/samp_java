@@ -6,11 +6,11 @@ import org.joml.Matrix3f;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
-import run.samp.gta.GtaMap;
-import run.samp.gta.Look;
-import run.samp.gta.Mesh;
-import run.samp.gta.Texture;
-import run.samp.net.HudMessages.Textdraw;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Mesh;
+import run.samp.gta.model.Texture;
+import run.samp.gta.vehicle.Look;
+import run.samp.net.message.HudMessages.Textdraw;
 
 /** Picture of a map object or a vehicle for a textdraw, drawn on the processor. Skins have no picture. */
 final class ModelPreview {

@@ -8,14 +8,14 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 
-import run.samp.client.world.SampPlayer;
 import run.samp.client.world.People;
+import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Combat;
 import run.samp.client.world.people.OwnPlayer;
-import run.samp.net.Bits;
-import run.samp.net.Link;
-import run.samp.net.Messages;
+import run.samp.net.message.Messages;
+import run.samp.net.raknet.Bits;
+import run.samp.net.raknet.Link;
 
 /** What the client tells the server about its own player every tick. */
 final class Reports {

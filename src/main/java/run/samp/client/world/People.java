@@ -20,11 +20,11 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.ui.Text;
 import run.samp.client.world.people.Gaze;
-import run.samp.gta.Animations;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Transform;
-import run.samp.net.Bits;
-import run.samp.net.Messages;
+import run.samp.gta.anim.Animations;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Transform;
+import run.samp.net.message.Messages;
+import run.samp.net.raknet.Bits;
 
 /** Players and actors of the server. */
 public final class People {

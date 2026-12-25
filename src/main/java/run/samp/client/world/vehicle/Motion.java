@@ -8,8 +8,8 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.Physics;
-import run.samp.gta.Handling;
-import run.samp.gta.VehicleModel;
+import run.samp.gta.vehicle.Handling;
+import run.samp.gta.vehicle.VehicleModel;
 
 /** Place and speed of one vehicle, in game axes and metres per second: driven here, coasting, or following the reports of others. */
 public final class Motion {

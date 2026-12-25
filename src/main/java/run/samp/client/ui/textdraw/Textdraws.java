@@ -23,12 +23,12 @@ import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
-import run.samp.gta.GtaMap;
-import run.samp.gta.Sprites;
-import run.samp.gta.Texture;
-import run.samp.net.HudMessages.Selection;
-import run.samp.net.HudMessages.Textdraw;
-import run.samp.net.HudMessages;
+import run.samp.gta.map.GtaMap;
+import run.samp.gta.model.Sprites;
+import run.samp.gta.model.Texture;
+import run.samp.net.message.HudMessages.Selection;
+import run.samp.net.message.HudMessages.Textdraw;
+import run.samp.net.message.HudMessages;
 
 /** Textdraws of the server on the 640x448 screen of the game, stretched to the window. */
 public final class Textdraws implements AutoCloseable {

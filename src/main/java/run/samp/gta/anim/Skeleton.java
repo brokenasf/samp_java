@@ -1,7 +1,10 @@
-package run.samp.gta;
+package run.samp.gta.anim;
 
 import java.nio.ByteBuffer;
 import java.util.List;
+
+import run.samp.gta.io.Rw;
+import run.samp.gta.map.Transform;
 
 /** Bones of a ped model. Ped axes: x right, y forward, z up, origin at the middle of the body. */
 public final class Skeleton {

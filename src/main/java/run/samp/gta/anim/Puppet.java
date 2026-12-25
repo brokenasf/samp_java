@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.anim;
 
 /**
  * GTA pose carried over to the six boxes of a Minecraft player. Model axes: x left, y down, z back,

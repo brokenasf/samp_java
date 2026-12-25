@@ -1,4 +1,4 @@
-package run.samp.gta;
+package run.samp.gta.map;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -15,6 +15,14 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
+
+import run.samp.gta.io.Archive;
+import run.samp.gta.model.Mesh;
+import run.samp.gta.model.Texture;
+import run.samp.gta.vehicle.Garage;
+import run.samp.gta.vehicle.Look;
+import run.samp.gta.vehicle.Plate;
+import run.samp.gta.vehicle.VehicleModel;
 
 /** Definitions, placements and lazily parsed assets of an installed GTA San Andreas with SA-MP. */
 public final class GtaMap {
@@ -120,7 +128,7 @@ public final class GtaMap {
 		}
 	}
 
-	static List<String> lines(Path file) throws IOException {
+	public static List<String> lines(Path file) throws IOException {
 		if (!Files.isRegularFile(file)) {
 			return List.of();
 		}
@@ -280,12 +288,12 @@ public final class GtaMap {
 	}
 
 	/** Contents of a model file, or null. */
-	ByteBuffer file(String model) {
+	public ByteBuffer file(String model) {
 		return archive.read(model + ".dff");
 	}
 
 	/** Name of the picture in a paintjob dictionary, or null when the vehicle has no such paintjob. */
-	String paintjob(String dictionary) {
+	public String paintjob(String dictionary) {
 		return dictionary(dictionary).keySet().stream().findFirst().orElse(null);
 	}
 

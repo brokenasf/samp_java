@@ -45,9 +45,9 @@ import org.slf4j.LoggerFactory;
 
 import run.samp.client.session.Session;
 import run.samp.client.ui.hud.Hud;
-import run.samp.gta.GtaMap;
-import run.samp.net.Identity;
-import run.samp.net.Query;
+import run.samp.gta.map.GtaMap;
+import run.samp.net.query.Query;
+import run.samp.net.raknet.Identity;
 
 /** Entry point: turns a samp:// address into a session inside an empty private level. */
 public final class Samp implements ClientModInitializer {

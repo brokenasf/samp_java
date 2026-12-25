@@ -11,8 +11,8 @@ import net.minecraft.network.chat.Component;
 
 import run.samp.client.ui.textdraw.Quads;
 import run.samp.client.ui.textdraw.Textdraws;
-import run.samp.net.HudMessages.Column;
-import run.samp.net.HudMessages.Menu;
+import run.samp.net.message.HudMessages.Column;
+import run.samp.net.message.HudMessages.Menu;
 
 /** Server menu on the 640x448 screen of the game. */
 public final class MenuScreen extends Screen {

@@ -89,7 +89,7 @@ public final class PeopleTest implements FabricClientGameTest {
 		server.push(86, clip(1, "ped", "handsup"));
 		server.push(86, clip(2, "dancing", "dance_loop"));
 		server.push(173, clip(1, "ped", "phone_talk"));
-		context.getInput().holdKey(options -> options.keyShift);
+		context.getInput().holdKey(InputConstants.KEY_C);
 		context.waitTicks(20);
 		int[] seen = context.computeOnClient(client -> {
 			People people = Samp.session().people();
@@ -102,7 +102,7 @@ public final class PeopleTest implements FabricClientGameTest {
 		shot("people-clips", 1);
 		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_BACK));
 		shot("people-own-crouch", 5);
-		context.getInput().releaseKey(options -> options.keyShift);
+		context.getInput().releaseKey(InputConstants.KEY_C);
 		// A clip for the own player stays with them.
 		int own = context.computeOnClient(client -> Samp.session().people().own.id);
 		server.push(86, clip(own, "ped", "handsup"));

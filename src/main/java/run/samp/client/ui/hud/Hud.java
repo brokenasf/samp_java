@@ -16,6 +16,7 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.ui.textdraw.Lettering;
+import run.samp.client.ui.textdraw.Patch;
 import run.samp.client.ui.textdraw.Picture;
 import run.samp.client.ui.textdraw.Quads;
 import run.samp.client.world.Costume;
@@ -36,10 +37,10 @@ public final class Hud implements AutoCloseable {
 	}
 
 	private static final float GRID = 448;
-	private static final int GOTHIC = 0;
 	private static final int PLAIN = 1;
 	private static final int PRICEDOWN = 3;
 	private static final int DEATHS = 5;
+	private static final int STARS = 6;
 	private static final int NOBODY = 0xFFFF;
 	private static final float WALK_RANGE = 130;
 	private static final float RIDE_RANGE = 230;
@@ -199,8 +200,14 @@ public final class Hud implements AutoCloseable {
 				status.money < 0 ? 0xFFB4191D : 0xFF36682C);
 		float y = 114 * unit;
 		if (wanted > 0) {
-			// The bracket of the first style is a star.
-			write(graphics, "]".repeat(wanted), GOTHIC, right, y, 0.52f * unit, 0.95f * unit, 0xFFBD9A27);
+			// The letter sheets have a star in some versions of the game and a bracket in others, so it is drawn.
+			for (int i = 0; i < STARS; i++) {
+				float x = right - (i * 18 + 8) * unit;
+				star(graphics, x, y + 8 * unit, 9.5f * unit, i < wanted ? 0xFF000000 : 0x50000000);
+				if (i < wanted) {
+					star(graphics, x, y + 8 * unit, 7.5f * unit, 0xFFBD9A27);
+				}
+			}
 			y += 22 * unit;
 		}
 		drawDeaths(graphics, Math.round(right / gui), Math.round((y + 10 * unit) / gui));
@@ -274,6 +281,21 @@ public final class Hud implements AutoCloseable {
 		mirrored(graphics, picture("sniper", "snipercrosshair"), width / 2, half, half);
 		Quads.fill(graphics, 0, 0, width / 2 - half, height, 0xFF000000);
 		Quads.fill(graphics, width / 2 + half, 0, width, height, 0xFF000000);
+	}
+
+	private static void star(GuiGraphicsExtractor graphics, float x, float y, float radius, int argb) {
+		for (int i = 0; i < 5; i++) {
+			float[] corners = new float[16];
+			corners[0] = x;
+			corners[1] = y;
+			for (int k = 0; k < 3; k++) {
+				double turn = Math.PI * (2 * i + k - 1) / 5 - Math.PI / 2;
+				float reach = k == 1 ? radius : radius * 0.45f;
+				corners[k * 4 + 4] = x + (float) Math.cos(turn) * reach;
+				corners[k * 4 + 5] = y + (float) Math.sin(turn) * reach;
+			}
+			Patch.draw(graphics, corners, null, argb, null);
+		}
 	}
 
 	private static void bar(GuiGraphicsExtractor graphics, float right, float y, float unit, float part, int full, int empty) {

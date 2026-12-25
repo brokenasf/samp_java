@@ -155,12 +155,14 @@ final class Boarding {
 	private void walk(Minecraft client, LocalPlayer player, Acting acting) {
 		boolean changedMind = client.options.keyDown.isDown() || client.options.keyLeft.isDown() || client.options.keyRight.isDown();
 		if (--ticks <= 0 || changedMind || client.gui.screen() != null) {
+			client.options.keyUp.setDown(false);
 			cancel();
 			return;
 		}
 		Vec3 door = traffic.door(vehicle, seat, DOOR_SIDE);
 		Vec3 way = door.subtract(player.position());
 		if (way.horizontalDistance() < DOOR_REACH) {
+			client.options.keyUp.setDown(false);
 			player.setDeltaMovement(Vec3.ZERO);
 			player.setYRot(vehicle.yaw() + (left() ? 90 : -90));
 			stage = Stage.OPENING;

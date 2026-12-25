@@ -109,6 +109,7 @@ public final class GtaMap {
 			int stream = name.indexOf("_stream");
 			stream(archive.read(name), stream < 0 ? List.of() : scenesByName.getOrDefault(name.substring(0, stream), List.of()));
 		}
+		placements.addAll(Furniture.read(this));
 		for (String name : archive.names(n -> n.endsWith(".col"))) {
 			Collision.read(archive.read(name), collisions);
 		}

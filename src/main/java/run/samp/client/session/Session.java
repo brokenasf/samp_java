@@ -802,6 +802,12 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 
 		@Override
+		public float[] position() {
+			LocalPlayer player = client.player;
+			return new float[] {(float) player.getX(), (float) -player.getZ(), (float) player.getY()};
+		}
+
+		@Override
 		public void freeze(boolean on) {
 			controllable = !on;
 		}

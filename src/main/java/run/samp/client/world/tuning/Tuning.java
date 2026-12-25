@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,9 +45,6 @@ public final class Tuning {
 	private static final int FADE = 20;
 	private static final int LOADING = 40;
 	private static final float INSIDE_HEADING = 90;
-	/** Metres at which the door of a shop lets a car in and shuts behind it. */
-	private static final float DOOR_OPENS = 11;
-	private static final float DOOR_SHUTS = 15;
 
 	/** The menus of the shop on the grid of the game. */
 	private static final float MENU_X = 29;
@@ -69,6 +67,9 @@ public final class Tuning {
 
 		/** Alive and not watching anybody. */
 		boolean playing();
+
+		/** Coordinates of the game. */
+		float[] position();
 
 		void freeze(boolean on);
 
@@ -100,7 +101,7 @@ public final class Tuning {
 	private final Map<String, float[]> cameras = new HashMap<>();
 	private final Map<String, String> names = new HashMap<>();
 	private final Map<Site, GtaMap.Placement> doors = new HashMap<>();
-	private final Map<Site, Boolean> opened = new HashMap<>();
+	private final Set<Site> opened = new HashSet<>();
 	private final int[] palette;
 
 	private Stage stage = Stage.IDLE;
@@ -219,16 +220,18 @@ public final class Tuning {
 		timer = 0;
 	}
 
+	/** The door opens only for the vehicles of its shop and stays open until the player is far. */
 	private void doors(Traffic.@Nullable Vehicle driven) {
-		float[] at = driven == null ? null : driven.position();
+		float[] at = host.position();
 		doors.forEach((shop, door) -> {
-			boolean open = opened.getOrDefault(shop, false);
-			boolean near = at != null && Math.hypot(at[0] - door.transform.x, at[1] - door.transform.y) < (open ? DOOR_SHUTS : DOOR_OPENS)
-					&& Math.abs(at[2] - door.transform.z) < DOOR_OPENS;
-			// A door that the server has removed stays away.
-			if (near != open && (open || !door.removed)) {
-				door.removed = near;
-				opened.put(shop, near);
+			boolean open = opened.contains(shop);
+			if (open && shop.shuts(at)) {
+				door.removed = false;
+				opened.remove(shop);
+			} else if (!open && !door.removed && driven != null && shop.opens(at) && catalogue.kind(driven.model) == shop.shop()) {
+				// A door that the server has removed is not ours to bring back.
+				door.removed = true;
+				opened.add(shop);
 			}
 		});
 	}

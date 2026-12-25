@@ -85,7 +85,12 @@ public final class Catalogue {
 
 	/** The shop that takes the vehicle: 1 TransFender, 2 Loco Low Co., 3 Wheel Arch Angels; 0 when nothing fits it. */
 	public int shop(GtaMap.Model vehicle) {
-		return fitting.containsKey(vehicle.name()) ? shops.getOrDefault(vehicle.name(), 1) : 0;
+		return fitting.containsKey(vehicle.name()) ? kind(vehicle) : 0;
+	}
+
+	/** The shop whose door opens for the vehicle, even when it sells nothing for it, 0x1565260. */
+	public int kind(GtaMap.Model vehicle) {
+		return shops.getOrDefault(vehicle.name(), 1);
 	}
 
 	/** What a shop has for the vehicle, in the order of its shelf. */

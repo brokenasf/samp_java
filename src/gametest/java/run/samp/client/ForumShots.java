@@ -116,55 +116,66 @@ public final class ForumShots implements FabricClientGameTest {
 
 	private void grove() {
 		light(18, 1);
-		stand(2493, -1672, 13.4f, 195, 6);
-		player(1, "Sweet_Johnson", 270, 2494.4f, -1677.2f, 13.35f, 20, 0x33AA33FF);
-		player(2, "Big_Smoke", 269, 2496.2f, -1676.4f, 13.35f, 40, 0x33AA33FF);
-		player(3, "Lance_Wilson", 271, 2491.6f, -1677.6f, 13.35f, 350, 0x33AA33FF);
-		player(4, "Kendl_Johnson", 65, 2490.2f, -1675.6f, 13.35f, 320, 0xFFAA33FF);
-		vehicle(10, 567, 2499.5f, -1681, 13.2f, 60, 86, 86);
-		vehicle(11, 492, 2487, -1682.5f, 13.2f, 300, 86, 86);
+		stand(2493, -1671, 13.4f, 5, 7);
+		player(1, "Sweet_Johnson", 270, 2494.6f, -1677.4f, 13.35f, 15, 0x33AA33FF);
+		player(2, "Big_Smoke", 269, 2496.6f, -1676.6f, 13.35f, 40, 0x33AA33FF);
+		player(3, "Lance_Wilson", 271, 2490.4f, -1677.4f, 13.35f, 340, 0x33AA33FF);
+		player(4, "Kendl_Johnson", 65, 2488.6f, -1676, 13.35f, 320, 0xFFAA33FF);
+		vehicle(10, 567, 2499.5f, -1682, 13.2f, 60, 86, 86);
+		vehicle(11, 492, 2486, -1682.5f, 13.2f, 300, 86, 86);
 		context.waitTicks(20);
 		act(1, "GANGS", "prtial_gngtlkH");
 		act(3, "DANCING", "dnce_M_b");
 		act(4, "ped", "phone_talk");
 		shot("01-grove-street", 30);
+		turn(330, 12);
+		shot("01-grove-street-b", 5);
+		light(22, 8);
+		shot("09-rain-night", 80);
 		for (int id = 1; id <= 4; id++) {
 			server.push(138, new Bits().u16(id).u8(1));
 		}
 	}
 
+
 	private void strip() {
 		light(23, 1);
-		stand(2057, 1290, 10.7f, 180, 2);
-		player(1, "Tommy_Vercetti", 113, 2058.8f, 1294, 10.7f, 200, 0x3399FFFF);
-		vehicle(12, 541, 2061, 1298, 10.4f, 20, 3, 3);
-		shot("02-las-venturas-night", 60);
-		server.push(138, new Bits().u16(1).u8(1));
+		float[][] places = {{2075, 1160, 0}, {2075, 1500, 180}, {2045, 1700, 0}, {2075, 2000, 0}};
+		for (int i = 0; i < places.length; i++) {
+			stand(places[i][0], places[i][1], 10.7f, places[i][2], 0);
+			vehicle(12, 541, places[i][0] + 2.5f, places[i][1] + (places[i][2] == 0 ? -5 : 5), 10.4f, 20, 3, 3);
+			shot("02-las-venturas-night-" + i, 60);
+			server.push(165, new Bits().u16(12));
+		}
 	}
 
+
 	private void highway() {
-		light(19, 1);
-		stand(1600, -1870, 13.5f, 270, 5);
-		vehicle(CAR, 411, 1600, -1872, 13.4f, 270, 3, 1);
+		light(17, 1);
+		stand(1250, -1712, 13.5f, 270, 5);
+		vehicle(CAR, 411, 1240, -1712, 13.4f, 270, 3, 1);
 		context.waitTicks(20);
 		sit(CAR);
 		context.getInput().holdKey(options -> options.keyUp);
-		shot("03-infernus", 45);
+		shot("03-infernus", 28);
+		shot("03-infernus-b", 18);
 		context.getInput().releaseKey(options -> options.keyUp);
 		out(CAR);
 	}
 
+
 	private void bike() {
-		light(8, 1);
-		stand(1250, -1712, 13.5f, 270, 5);
-		vehicle(CAR + 1, 522, 1250, -1712, 13.2f, 270, 7, 79);
+		light(17, 1);
+		stand(330, -1800, 5, 90, 5);
+		vehicle(CAR + 1, 522, 330, -1800, 5, 90, 7, 79);
 		context.waitTicks(20);
 		sit(CAR + 1);
 		context.getInput().holdKey(options -> options.keyUp);
-		shot("04-nrg", 35);
+		shot("04-nrg", 25);
 		context.getInput().releaseKey(options -> options.keyUp);
 		out(CAR + 1);
 	}
+
 
 	private void sky() {
 		light(17, 1);
@@ -179,7 +190,7 @@ public final class ForumShots implements FabricClientGameTest {
 	}
 
 	private void sea() {
-		light(19, 1);
+		light(18, 1);
 		stand(330, -2050, 2, 90, 10);
 		vehicle(CAR + 3, 446, 330, -2050, 0.5f, 90, 1, 5);
 		context.waitTicks(5);
@@ -195,20 +206,23 @@ public final class ForumShots implements FabricClientGameTest {
 		server.push(156, new Bits().u8(17));
 		server.push(12, FakeServer.vector(new Bits(), -25.9f, -185.9f, 1003.55f));
 		context.waitTicks(30);
-		player(1, "Mike_Toreno", 295, -25.2f, -181.5f, 1003.55f, 200, 0xFFCC33FF);
-		turn(180, 8);
+		player(1, "Mike_Toreno", 295, -25.6f, -178.5f, 1003.55f, 180, 0xFFCC33FF);
+		stand(-25.9f, -183.5f, 1002.6f, 180, 8);
+		context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
 		shot("07-shop", 30);
+		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_BACK));
 		server.push(138, new Bits().u16(1).u8(1));
 		server.push(156, new Bits().u8(0));
 	}
 
 	private void fight() {
 		light(16, 1);
-		stand(2790, -2470, 13.7f, 90, 3);
+		stand(1850, -2494, 13.6f, 90, 2);
 		server.push(22, new Bits().u32(31).u32(300));
-		player(1, "Officer_Tenpenny", 265, 2780, -2466.5f, 13.6f, 270, 0x3366FFFF);
-		player(2, "Officer_Hernandez", 267, 2779, -2473, 13.6f, 270, 0x3366FFFF);
-		vehicle(13, 596, 2776, -2470, 13.4f, 0, 0, 1);
+		player(1, "Officer_Tenpenny", 265, 1838, -2491, 13.55f, 270, 0x3366FFFF);
+		player(2, "Officer_Hernandez", 267, 1837, -2498.5f, 13.55f, 270, 0x3366FFFF);
+		vehicle(13, 596, 1834, -2494.5f, 13.3f, 20, 0, 1);
+		vehicle(16, 596, 1833, -2487, 13.3f, 340, 0, 1);
 		context.waitTicks(25);
 		turn(90, 1);
 		server.push(133, new Bits().u8(4));
@@ -228,11 +242,6 @@ public final class ForumShots implements FabricClientGameTest {
 	}
 
 	private void rain() {
-		light(22, 8);
-		stand(1545, -1675, 13.5f, 270, 4);
-		vehicle(14, 596, 1550, -1679, 13.3f, 0, 0, 1);
-		vehicle(15, 560, 1552, -1668, 13.3f, 160, 79, 79);
-		shot("09-rain-night", 80);
 		context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
 		light(6, 1);
 		stand(1480, -1720, 60, 180, 10);

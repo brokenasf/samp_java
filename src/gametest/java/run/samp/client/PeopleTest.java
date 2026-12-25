@@ -55,10 +55,10 @@ public final class PeopleTest implements FabricClientGameTest {
 			context.waitFor(client -> server.log.contains("spawned"), 200);
 			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.waitTicks(40);
+			walks();
 			clips();
 			names();
 			objects();
-			walks();
 			others();
 			own();
 			list();
@@ -97,7 +97,7 @@ public final class PeopleTest implements FabricClientGameTest {
 			People people = Samp.session().people();
 			return new int[] {packed(people.player(1)), packed(people.player(2)), packed(people.actorsById().get(1)), packed(people.player(3)), packed(people.own)};
 		});
-		int[] wanted = {number("ped", "handsup"), number("dancing", "dance_loop"), number("ped", "phone_talk"), number("ped", "idle_stance"),
+		int[] wanted = {number("ped", "handsup"), number("dancing", "dance_loop"), number("ped", "phone_talk"), number("ped", "idle_gang1"),
 				number(Gait.CROUCH.library, Gait.CROUCH.clip)};
 		check(Arrays.equals(seen, wanted), "clips " + Arrays.toString(seen) + " instead of " + Arrays.toString(wanted));
 		check(context.computeOnClient(client -> Samp.session().people().player(3).acting.quiet()), "the idle player is posed by a clip");

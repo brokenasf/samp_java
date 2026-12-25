@@ -26,6 +26,7 @@ import run.samp.net.raknet.Tables;
 public final class FakeServer implements AutoCloseable {
 	private static final int COOKIE = 0x1234;
 	private static final int FOOT_BYTES = 68;
+	private static final int DRIVER_BYTES = 62;
 	private static final String CHALLENGE = "abc";
 
 	public final List<String> log = new CopyOnWriteArrayList<>();
@@ -39,6 +40,8 @@ public final class FakeServer implements AutoCloseable {
 	public volatile int stats;
 	public volatile int drunk;
 	public volatile int vehicle = -1;
+	/** Body of the last packet of the driver. */
+	public volatile byte[] driving;
 	public volatile float[] vehiclePosition;
 
 	/** For the fight: the way hits are measured, no running player, and what the client has sent. */
@@ -155,9 +158,11 @@ public final class FakeServer implements AutoCloseable {
 				syncs++;
 			}
 			case 200 -> {
-				vehicle = in.u16();
-				in.raw(22);
-				vehiclePosition = in.vector();
+				driving = in.raw(DRIVER_BYTES);
+				Bits body = new Bits(driving);
+				vehicle = body.u16();
+				body.raw(22);
+				vehiclePosition = body.vector();
 			}
 			case 206 -> bullets.add(in.bytes());
 			case 204 -> inventories.add(in.bytes());
@@ -282,6 +287,7 @@ public final class FakeServer implements AutoCloseable {
 			case 62 -> log.add("dialog " + in.u16() + " " + in.u8() + " " + in.i16() + " " + in.string8());
 			case 26 -> log.add("enter " + in.u16() + " " + in.u8());
 			case 154 -> log.add("exit " + in.u16());
+			case 119 -> log.add("map " + Math.round(in.f32()) + " " + Math.round(in.f32()));
 			case 118 -> log.add("interior " + in.u8());
 			case 131 -> log.add("pickup " + in.u32());
 			case 83 -> log.add("textdraw " + in.u16());

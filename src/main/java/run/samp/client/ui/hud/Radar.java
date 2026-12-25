@@ -1,16 +1,18 @@
 package run.samp.client.ui.hud;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.player.LocalPlayer;
 
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.ui.textdraw.Patch;
 import run.samp.client.ui.textdraw.Picture;
 import run.samp.client.ui.textdraw.Quads;
 import run.samp.gta.map.GtaMap;
@@ -27,6 +29,8 @@ final class Radar implements AutoCloseable {
 	private static final int FRAME = 0xFF000000;
 	private static final int CHECKPOINT = 0xFFE03030;
 	private static final long FLASH = 500;
+	private static final int CIRCLE = 48;
+	private static final float SEA_EDGE = 20_000;
 	/** Icon numbers of the original game; the first and the coloured one have no picture. */
 	private static final String[] ICONS = {"", "", "centre", "", "north", "airyard", "ammugun", "barbers", "bigsmoke", "boatyard", "burgershot",
 			"bulldozer", "catalinapink", "cesarviapando", "chicken", "cj", "crash1", "diner", "emmetgun", "enemyattack", "fire", "girlfriend",
@@ -60,6 +64,7 @@ final class Radar implements AutoCloseable {
 	private final Map<Integer, Zone> zones = new TreeMap<>();
 	private final Map<Integer, Icon> icons = new HashMap<>();
 	private final Map<String, Picture> pictures = new HashMap<>();
+	private float @Nullable [] waypoint;
 
 	Radar(GtaMap map, Sprites sprites) {
 		this.map = map;
@@ -111,101 +116,181 @@ final class Radar implements AutoCloseable {
 		});
 	}
 
-	/** The square is in window pixels; range is the distance to its side in metres. */
-	void draw(GuiGraphicsExtractor graphics, float left, float top, float size, float range, float guiScale, LocalPlayer player,
-			List<Dot> dots, float @Nullable [] checkpoint) {
-		float half = size / 2;
-		float cx = left + half;
-		float cy = top + half;
-		float scale = half / range;
-		float px = (float) player.getX();
-		float py = (float) -player.getZ();
-		double angle = Math.toRadians(180 - player.getYRot());
-		ScreenRectangle clip = new ScreenRectangle(Math.round(left / guiScale), Math.round(top / guiScale), Math.round(size / guiScale),
-				Math.round(size / guiScale));
-		Quads.fill(graphics, left - 3, top - 3, left + size + 3, top + size + 3, FRAME);
-		Quads.fill(graphics, left, top, left + size, top + size, SEA);
+	/**
+	 * What part of the map is shown and where: the middle and half of the sizes in window pixels, the shown point in game axes, pixels per
+	 * metre and the turn of the picture. A round view is cut to a circle and keeps far marks on its edge.
+	 */
+	record View(float cx, float cy, float halfWidth, float halfHeight, float east, float north, float scale, double angle, boolean round) {
+		/** Offset of a place from the middle in pixels. */
+		float[] offset(float x, float y) {
+			double sin = Math.sin(angle);
+			double cos = Math.cos(angle);
+			float dx = x - east;
+			float dy = y - north;
+			return new float[] {(float) ((dx * cos + dy * sin) * scale), (float) ((dx * sin - dy * cos) * scale)};
+		}
 
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(cx / guiScale, cy / guiScale);
-		graphics.pose().rotate((float) angle);
-		float reach = range * 1.5f;
-		for (int row = tile(EDGE - py - reach); row <= tile(EDGE - py + reach); row++) {
-			for (int column = tile(px + EDGE - reach); column <= tile(px + EDGE + reach); column++) {
+		/** Place in the window, or null outside; far marks may stay on the edge. */
+		float @Nullable [] place(float x, float y, boolean keep) {
+			float[] at = offset(x, y);
+			double far = round ? Math.hypot(at[0], at[1]) / halfWidth : Math.max(Math.abs(at[0]) / halfWidth, Math.abs(at[1]) / halfHeight);
+			if (far > 1) {
+				if (!keep) {
+					return null;
+				}
+				at[0] /= (float) far;
+				at[1] /= (float) far;
+			}
+			return new float[] {cx + at[0], cy + at[1]};
+		}
+	}
+
+	/** Corners of the outline of a view around its middle, clockwise. */
+	private static float[][] outline(View view) {
+		if (!view.round) {
+			float w = view.halfWidth;
+			float h = view.halfHeight;
+			return new float[][] {{-w, -h}, {w, -h}, {w, h}, {-w, h}};
+		}
+		float[][] corners = new float[CIRCLE][];
+		for (int i = 0; i < CIRCLE; i++) {
+			double turn = 2 * Math.PI * i / CIRCLE;
+			corners[i] = new float[] {(float) Math.cos(turn) * view.halfWidth, (float) Math.sin(turn) * view.halfWidth};
+		}
+		return corners;
+	}
+
+	/** A rectangle of the map, cut by the outline of the view; the picture covers all of it. */
+	private static void area(GuiGraphicsExtractor graphics, View view, float[][] outline, float west, float south, float east, float north,
+			@Nullable Picture picture, int argb) {
+		float[][] places = {{west, north, 0, 0}, {east, north, 1, 0}, {east, south, 1, 1}, {west, south, 0, 1}};
+		List<float[]> shape = new ArrayList<>();
+		for (float[] place : places) {
+			float[] at = view.offset(place[0], place[1]);
+			shape.add(new float[] {at[0], at[1], place[2], place[3]});
+		}
+		for (int i = 0; i < outline.length && !shape.isEmpty(); i++) {
+			shape = cut(shape, outline[i], outline[(i + 1) % outline.length]);
+		}
+		float[] corners = new float[shape.size() * 4];
+		for (int i = 0; i < shape.size(); i++) {
+			float[] c = shape.get(i);
+			corners[i * 4] = view.cx + c[0];
+			corners[i * 4 + 1] = view.cy + c[1];
+			corners[i * 4 + 2] = c[2];
+			corners[i * 4 + 3] = c[3];
+		}
+		Patch.draw(graphics, corners, picture, argb, null);
+	}
+
+	/** Keeps what lies to the right of the line from a to b, which is inside on a clockwise outline with y down. */
+	private static List<float[]> cut(List<float[]> shape, float[] a, float[] b) {
+		List<float[]> result = new ArrayList<>();
+		for (int i = 0; i < shape.size(); i++) {
+			float[] from = shape.get(i);
+			float[] to = shape.get((i + 1) % shape.size());
+			float before = side(from, a, b);
+			float after = side(to, a, b);
+			if (before >= 0) {
+				result.add(from);
+			}
+			if (before >= 0 != after >= 0) {
+				float part = before / (before - after);
+				float[] middle = new float[4];
+				for (int k = 0; k < 4; k++) {
+					middle[k] = from[k] + (to[k] - from[k]) * part;
+				}
+				result.add(middle);
+			}
+		}
+		return result;
+	}
+
+	private static float side(float[] point, float[] a, float[] b) {
+		return (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
+	}
+
+	/** The map with zones, players and icons; mark is half the size of an icon in pixels. */
+	void draw(GuiGraphicsExtractor graphics, View view, float mark, LocalPlayer player, List<Dot> dots, float @Nullable [] checkpoint) {
+		float[][] outline = outline(view);
+		area(graphics, view, outline, -SEA_EDGE, -SEA_EDGE, SEA_EDGE, SEA_EDGE, null, SEA);
+		float reach = (float) Math.hypot(view.halfWidth, view.halfHeight) / view.scale;
+		for (int row = tile(EDGE - view.north - reach); row <= tile(EDGE - view.north + reach); row++) {
+			for (int column = tile(view.east + EDGE - reach); column <= tile(view.east + EDGE + reach); column++) {
 				String name = String.format("radar%02d", row * TILES + column);
 				Picture picture = picture(name, name);
 				if (picture != null) {
-					float x = (column * TILE - EDGE - px) * scale;
-					float y = (row * TILE - EDGE + py) * scale;
-					Quads tile = new Quads(picture);
-					tile.add(x, y, x + TILE * scale, y + TILE * scale, 0, 0, 1, 1, -1);
-					tile.draw(graphics, clip);
+					float west = column * TILE - EDGE;
+					float north = EDGE - row * TILE;
+					area(graphics, view, outline, west, north - TILE, west + TILE, north, picture, -1);
 				}
 			}
 		}
 		boolean lit = System.nanoTime() / 1_000_000 / FLASH % 2 == 0;
-		Quads areas = new Quads(null);
 		for (Zone zone : zones.values()) {
 			float[] c = zone.corners;
-			areas.add((Math.min(c[0], c[2]) - px) * scale, (py - Math.max(c[1], c[3])) * scale, (Math.max(c[0], c[2]) - px) * scale,
-					(py - Math.min(c[1], c[3])) * scale, 0, 0, 0, 0, lit ? zone.flash : zone.colour);
+			area(graphics, view, outline, Math.min(c[0], c[2]), Math.min(c[1], c[3]), Math.max(c[0], c[2]), Math.max(c[1], c[3]), null,
+					lit ? zone.flash : zone.colour);
 		}
-		areas.draw(graphics, clip);
-		graphics.pose().popMatrix();
 
-		float dot = size / 40;
 		for (Dot other : dots) {
-			float[] at = place(other.x - px, other.y - py, angle, scale, half, false);
+			float[] at = view.place(other.x, other.y, false);
 			if (at != null) {
-				square(graphics, cx + at[0], cy + at[1], dot, 0xFF000000 | other.rgb);
+				square(graphics, at[0], at[1], mark * 0.45f, 0xFF000000 | other.rgb);
 			}
 		}
 		if (checkpoint != null) {
-			float[] at = place(checkpoint[0] - px, checkpoint[1] - py, angle, scale, half, true);
-			square(graphics, cx + at[0], cy + at[1], dot * 1.5f, CHECKPOINT);
+			float[] at = view.place(checkpoint[0], checkpoint[1], true);
+			square(graphics, at[0], at[1], mark * 0.7f, CHECKPOINT);
 		}
 		for (Icon icon : icons.values()) {
-			float[] at = place(icon.x - px, icon.y - py, angle, scale, half, icon.global);
+			float[] at = view.place(icon.x, icon.y, icon.global);
 			if (at == null) {
 				continue;
 			}
 			Picture picture = icon.picture < ICONS.length && !ICONS[icon.picture].isEmpty() ? picture("hud", "radar_" + ICONS[icon.picture]) : null;
 			if (picture == null) {
-				square(graphics, cx + at[0], cy + at[1], dot * 1.2f, icon.colour);
+				square(graphics, at[0], at[1], mark * 0.55f, icon.colour);
 			} else {
-				sprite(graphics, picture, cx + at[0], cy + at[1], size / 18);
+				sprite(graphics, picture, at[0], at[1], mark);
 			}
 		}
-		float[] north = place(0, 1e6f, angle, scale, half, true);
+		if (waypoint != null) {
+			float[] at = view.place(waypoint[0], waypoint[1], true);
+			Picture flag = picture("hud", "radar_waypoint");
+			if (flag != null) {
+				sprite(graphics, flag, at[0], at[1], mark);
+			}
+		}
 		Picture letter = picture("hud", "radar_north");
-		if (letter != null) {
-			sprite(graphics, letter, cx + north[0], cy + north[1], size / 22);
+		if (letter != null && view.round) {
+			float[] at = view.place(view.east, view.north + 1e6f, true);
+			sprite(graphics, letter, at[0], at[1], mark * 0.85f);
 		}
 		Picture arrow = picture("hud", "radar_centre");
-		if (arrow != null) {
-			sprite(graphics, arrow, cx, cy, size / 22);
+		float[] own = view.place((float) player.getX(), (float) -player.getZ(), false);
+		if (arrow != null && own != null) {
+			// On the radar the picture turns, on the big map the arrow does.
+			float gui = Minecraft.getInstance().getWindow().getGuiScale();
+			graphics.pose().pushMatrix();
+			graphics.pose().translate(own[0] / gui, own[1] / gui);
+			graphics.pose().rotate((float) (view.angle - Math.toRadians(180 - player.getYRot())));
+			sprite(graphics, arrow, 0, 0, mark * 0.9f);
+			graphics.pose().popMatrix();
 		}
+	}
+
+	/** The mark the player has put on the big map, or null. */
+	float @Nullable [] waypoint() {
+		return waypoint;
+	}
+
+	void waypoint(float @Nullable [] place) {
+		waypoint = place;
 	}
 
 	private static int tile(float distance) {
 		return Math.clamp((int) Math.floor(distance / TILE), 0, TILES - 1);
-	}
-
-	/** Offset from the centre in pixels, or null outside; east and north are in metres. */
-	private static float @Nullable [] place(float east, float north, double angle, float scale, float half, boolean clamp) {
-		double sin = Math.sin(angle);
-		double cos = Math.cos(angle);
-		double x = (east * cos + north * sin) * scale;
-		double y = (east * sin - north * cos) * scale;
-		double far = Math.max(Math.abs(x), Math.abs(y)) / half;
-		if (far > 1) {
-			if (!clamp) {
-				return null;
-			}
-			x /= far;
-			y /= far;
-		}
-		return new float[] {(float) x, (float) y};
 	}
 
 	private static void square(GuiGraphicsExtractor graphics, float x, float y, float half, int argb) {
@@ -222,6 +307,7 @@ final class Radar implements AutoCloseable {
 	void clear() {
 		zones.clear();
 		icons.clear();
+		waypoint = null;
 	}
 
 	@Override

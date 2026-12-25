@@ -81,10 +81,10 @@ final class Reports {
 			}
 			sent = now;
 			int keys = (client.options.keyUp.isDown() ? SPRINT : 0) | (client.options.keyDown.isDown() ? JUMP : 0)
-					| (client.options.keyJump.isDown() ? HANDBRAKE : 0);
+					| (client.options.keyJump.isDown() ? HANDBRAKE : 0) | (Keys.horn() ? CROUCH : 0) | Keys.extra(true);
 			int upDown = axis(client.options.keyDown, client.options.keyUp) * STICK;
-			Bits packet = traffic.seat() == 0 ? traffic.driverSync(leftRight(), 0, keys, life, shield, own.costume.weapon())
-					: traffic.passengerSync(player.position(), life, shield, own.costume.weapon(), leftRight(), upDown, keys);
+			Bits packet = traffic.seat() == 0 ? traffic.driverSync(leftRight(), 0, keys, life, shield, own.costume.weapon() | Keys.answer())
+					: traffic.passengerSync(player.position(), life, shield, own.costume.weapon() | Keys.answer(), leftRight(), upDown, keys);
 			byte[] bytes = packet.bytes();
 			// The original is silent as long as nothing changes.
 			if (!Arrays.equals(bytes, last)) {
@@ -98,11 +98,11 @@ final class Reports {
 		}
 		sent = now;
 		int keys = (player.isSprinting() ? SPRINT : 0) | (client.options.keyJump.isDown() ? JUMP : 0)
-				| combat.keys() | (player.isShiftKeyDown() ? CROUCH : 0) | (Keys.walking() ? WALK : 0);
+				| combat.keys() | (player.isShiftKeyDown() ? CROUCH : 0) | (Keys.walking() ? WALK : 0) | Keys.extra(false);
 		double half = Math.toRadians(180 - player.getYRot()) / 2;
 		Bits packet = Messages.foot(new Messages.Foot(leftRight(), axis(client.options.keyDown, client.options.keyUp) * STICK, keys,
 				new float[] {(float) player.getX(), (float) -player.getZ(), (float) (player.getY() + SampPlayer.CENTRE)},
-				new float[] {(float) Math.cos(half), 0, 0, (float) -Math.sin(half)}, life, shield, own.costume.weapon(),
+				new float[] {(float) Math.cos(half), 0, 0, (float) -Math.sin(half)}, life, shield, own.costume.weapon() | Keys.answer(),
 				body.action(player.isShiftKeyDown()), body.velocity(), body.surface(), body.offset(), own.acting.packed()));
 		byte[] bytes = packet.bytes();
 		if (Arrays.equals(bytes, last) && ++idle < IDLE_TICKS) {

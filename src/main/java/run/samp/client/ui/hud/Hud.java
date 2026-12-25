@@ -43,6 +43,8 @@ public final class Hud implements AutoCloseable {
 	private static final float RIDE_RANGE = 230;
 	private static final int RADAR = 92;
 	private static final int MARGIN = 14;
+	/** The ring of the radar goes a little over the edge of the map. */
+	private static final float DISC = 1.06f;
 
 	private record Death(@Nullable String killer, int killerColour, String victim, int victimColour) {
 	}
@@ -123,6 +125,34 @@ public final class Hud implements AutoCloseable {
 		return result;
 	}
 
+	private List<Radar.Dot> dots() {
+		List<Radar.Dot> dots = new ArrayList<>();
+		for (People.Person person : people.players()) {
+			float[] dot = people.dot(person);
+			if (dot != null) {
+				dots.add(new Radar.Dot(dot[0], dot[1], person.colour));
+			}
+		}
+		return dots;
+	}
+
+	private float @Nullable [] target() {
+		return checkpoint != null ? checkpoint : race;
+	}
+
+	/** The map over the whole window around a point, with the north up; scale is in pixels per metre. */
+	void map(GuiGraphicsExtractor graphics, Radar.View view, LocalPlayer player) {
+		radar.draw(graphics, view, client.getWindow().getHeight() / GRID * 7, player, dots(), target());
+	}
+
+	float @Nullable [] waypoint() {
+		return radar.waypoint();
+	}
+
+	void waypoint(float @Nullable [] place) {
+		radar.waypoint(place);
+	}
+
 	public void prepare(CameraRenderState camera) {
 		texts.prepare(camera);
 	}
@@ -142,41 +172,34 @@ public final class Hud implements AutoCloseable {
 		float unit = client.getWindow().getHeight() / GRID;
 		float gui = client.getWindow().getGuiScale();
 		if (!(client.gui.screen() instanceof ChatScreen)) {
-			List<Radar.Dot> dots = new ArrayList<>();
-			for (People.Person person : people.players()) {
-				float[] dot = people.dot(person);
-				if (dot != null) {
-					dots.add(new Radar.Dot(dot[0], dot[1], person.colour));
-				}
-			}
-			radar.draw(graphics, MARGIN * unit, (GRID - RADAR - MARGIN) * unit, RADAR * unit, traffic.ridden() == null ? WALK_RANGE : RIDE_RANGE,
-					gui, player, dots, checkpoint != null ? checkpoint : race);
+			float half = RADAR * unit / 2;
+			float cx = MARGIN * unit + half;
+			float cy = (GRID - MARGIN) * unit - half;
+			float range = traffic.ridden() == null ? WALK_RANGE : RIDE_RANGE;
+			radar.draw(graphics, new Radar.View(cx, cy, half, half, (float) player.getX(), (float) -player.getZ(), half / range,
+					Math.toRadians(180 - player.getYRot()), true), half / 9, player, dots(), target());
+			mirrored(graphics, picture("hud", "radardisc"), cx, cy, half * DISC);
 		}
-		float right = width - 24 * unit;
-		float y = 14 * unit;
-		if (traffic.ridden() == null) {
-			weapon(graphics, status.combat, right - 64 * unit, y, unit);
-		}
+		// The places and sizes of the original on its grid of 640 by 448, counted from the right edge.
+		float right = width - 32 * unit;
+		weapon(graphics, status.combat, width - 143 * unit, 20 * unit, unit);
 		if (status.combat.aiming() && !status.combat.scoped() && !client.options.getCameraType().isFirstPerson()) {
 			mirrored(graphics, picture("hud", "sitem16"), width * Combat.SIGHT_X, GRID * unit * Combat.SIGHT_Y, 14 * unit);
 		}
 		if (clock) {
-			write(graphics, String.format("%02d:%02d", status.hour, status.minute), right, y, 0.95f * unit, 0xFFE1E1E1);
-			y += 24 * unit;
+			write(graphics, String.format("%02d:%02d", status.hour, status.minute), right, 22 * unit, 0.95f * unit, 0xFFE1E1E1);
 		}
 		if (status.armour > 0) {
-			bar(graphics, right, y, unit, status.armour / 100, 0xFFE1E1E1, 0xFF6A6A6A);
-			y += 11 * unit;
+			bar(graphics, right, 48 * unit, unit, status.armour / 100, 0xFFE1E1E1, 0xFF6A6A6A);
 		}
-		bar(graphics, right, y, unit, status.health / 100, 0xFFB4191D, 0xFF5A0C0E);
-		// The money goes below the icon of the weapon.
-		y = Math.max(y + 12 * unit, (14 + 48) * unit);
-		write(graphics, (status.money < 0 ? "-$" : "$") + String.format("%08d", Math.abs((long) status.money)), right, y, 0.95f * unit,
+		bar(graphics, right, 77 * unit, unit, status.health / 100, 0xFFB4191D, 0xFF5A0C0E);
+		write(graphics, (status.money < 0 ? "-$" : "$") + String.format("%08d", Math.abs((long) status.money)), right, 89 * unit, 0.95f * unit,
 				status.money < 0 ? 0xFFB4191D : 0xFF36682C);
-		y += 24 * unit;
+		float y = 114 * unit;
 		if (wanted > 0) {
-			graphics.text(client.font, "★".repeat(wanted), Math.round((right / gui) - client.font.width("★".repeat(wanted))), Math.round(y / gui), 0xFFBD9A27);
-			y += 16 * unit;
+			// The bracket of this font is a star.
+			write(graphics, "]".repeat(wanted), right, y, 0.95f * unit, 0xFFBD9A27);
+			y += 22 * unit;
 		}
 		drawDeaths(graphics, Math.round(right / gui), Math.round((y + 10 * unit) / gui));
 		Traffic.Vehicle ridden = traffic.ridden();
@@ -208,23 +231,24 @@ public final class Hud implements AutoCloseable {
 	}
 
 	/** The icon of the weapon left of the bars, with the clip and the rest of the ammunition below. */
-	private void weapon(GuiGraphicsExtractor graphics, Combat combat, float right, float y, float unit) {
+	private void weapon(GuiGraphicsExtractor graphics, Combat combat, float left, float y, float unit) {
 		int weapon = combat.arsenal.weapon();
 		GtaMap.Model model = map.models.get(Costume.model(weapon));
 		Picture icon = model == null ? picture("hud", "fist") : picture(model.txd(), model.name() + "icon");
-		float size = 46 * unit;
+		float wide = 47 * unit;
+		float high = 58 * unit;
 		if (icon != null) {
 			Quads quads = new Quads(icon);
-			quads.add(right - size, y, right, y + size, 0, 0, 1, 1, -1);
+			quads.add(left, y, left + wide, y + high, 0, 0, 1, 1, -1);
 			quads.draw(graphics);
 		}
 		float gui = client.getWindow().getGuiScale();
-		int middle = Math.round((right - size / 2) / gui);
+		int middle = Math.round((left + wide / 2) / gui);
 		if (Guns.counted(weapon)) {
 			int clip = combat.arsenal.clip();
 			int rest = combat.arsenal.total();
 			graphics.centeredText(client.font, combat.arsenal.clips() ? rest - clip + "-" + clip : String.valueOf(rest), middle,
-					Math.round((y + size - 6 * unit) / gui), 0xFFAFC7E1);
+					Math.round((y + high - 8 * unit) / gui), 0xFFAFC7E1);
 		}
 	}
 
@@ -252,7 +276,7 @@ public final class Hud implements AutoCloseable {
 
 	private static void bar(GuiGraphicsExtractor graphics, float right, float y, float unit, float part, int full, int empty) {
 		float left = right - 62 * unit;
-		float bottom = y + 8 * unit;
+		float bottom = y + 9 * unit;
 		Quads.fill(graphics, left - unit, y - unit, right + unit, bottom + unit, 0xFF000000);
 		Quads.fill(graphics, left, y, right, bottom, empty);
 		Quads.fill(graphics, left, y, left + (right - left) * Math.clamp(part, 0, 1), bottom, full);

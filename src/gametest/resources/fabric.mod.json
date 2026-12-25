@@ -5,7 +5,7 @@
   "name": "SAMP World tests",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["run.samp.client.SampTest", "run.samp.client.LoginTest", "run.samp.client.WeaponTest", "run.samp.client.PeopleTest", "run.samp.client.VehicleTest"]
+    "fabric-client-gametest": ["run.samp.client.SampTest", "run.samp.client.LoginTest", "run.samp.client.WeaponTest", "run.samp.client.PeopleTest", "run.samp.client.VehicleTest", "run.samp.client.ControlsTest"]
   },
   "depends": {
     "sampworld": "*"

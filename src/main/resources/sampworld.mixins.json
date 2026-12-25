@@ -11,6 +11,7 @@
     "GameRendererMixin",
     "HumanoidMobRendererMixin",
     "JoinMultiplayerScreenMixin",
+    "PauseScreenMixin",
     "PlayerMixin",
     "PlayerModelMixin",
     "ScreenMixin",

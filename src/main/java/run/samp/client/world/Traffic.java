@@ -690,6 +690,11 @@ public final class Traffic {
 		}
 	}
 
+	/** Whether the own vehicle leaves the ground. */
+	public boolean flying() {
+		return ridden != null && (ridden.type.kind == Kind.HELI || ridden.type.kind == Kind.PLANE);
+	}
+
 	/** The horn button switches the siren, lets a trailer go and works the hook of a tow truck. */
 	private void signal(Vehicle v) {
 		if (v.horned) {

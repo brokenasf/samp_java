@@ -59,6 +59,7 @@ public final class Samp implements ClientModInitializer {
 
 	/** The vanilla "swap hands" key, F, takes the driver's seat. */
 	public static final KeyMapping PASSENGER = new KeyMapping("Сесть в машину пассажиром", InputConstants.KEY_G, KeyMapping.Category.GAMEPLAY);
+	public static final KeyMapping MAP = new KeyMapping("Карта GTA", InputConstants.KEY_M, KeyMapping.Category.GAMEPLAY);
 
 	private static final List<Identifier> INDICATORS = List.of(VanillaHudElements.CROSSHAIR, VanillaHudElements.HOTBAR,
 			VanillaHudElements.ARMOR_BAR, VanillaHudElements.HEALTH_BAR, VanillaHudElements.FOOD_BAR, VanillaHudElements.AIR_BAR,
@@ -80,6 +81,7 @@ public final class Samp implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		KeyMappingHelper.registerKeyMapping(PASSENGER);
+		KeyMappingHelper.registerKeyMapping(MAP);
 		ClientTickEvents.START_CLIENT_TICK.register(client -> {
 			if (session != null) {
 				session.startTick();

@@ -12,6 +12,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
@@ -35,6 +36,7 @@ import run.samp.client.render.MapRenderer;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.hud.Hud;
+import run.samp.client.ui.hud.MapScreen;
 import run.samp.client.world.Objects;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
@@ -61,6 +63,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private static final int GREY = 0xA9C4E4;
 	private static final int NOBODY = 0xFFFF;
 	private static final int BULLET = 206;
+	private static final int MAP_MARK = 119;
 	/** Reasons of damage and death, and the part of the body, by the numbers of the protocol. */
 	private static final int EXPLOSION = 51;
 	private static final int FALL = 54;
@@ -388,6 +391,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				board(player, false);
 			}
 		}
+		while (Samp.MAP.consumeClick()) {
+			openMap(null);
+		}
 		while (Samp.PASSENGER.consumeClick()) {
 			board(player, true);
 		}
@@ -398,7 +404,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		traffic.tick();
 		if (controllable) {
 			traffic.drive(Reports.axis(client.options.keyUp, client.options.keyDown), Reports.axis(client.options.keyRight, client.options.keyLeft),
-					client.options.keyJump.isDown(), client.options.keyShift.isDown(), boarding.leaving());
+					client.options.keyJump.isDown(),
+					traffic.flying() ? client.options.keyShift.isDown() : Keys.horn(), boarding.leaving());
 		}
 		Traffic.Vehicle own = traffic.ridden();
 		if (own != null) {
@@ -427,6 +434,17 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		people.ride();
 		body.before(player, !frozen(), Keys.walking());
 		combat.slow(player);
+	}
+
+	/** Opens the map of the game over a menu, or on its own when there is none. */
+	public void openMap(@Nullable Screen parent) {
+		client.gui.setScreen(new MapScreen(overlay.hud(), this, parent));
+	}
+
+	/** Tells the server about a mark put on the map. */
+	public void marked(float x, float y) {
+		double floor = physics.floor(x, -y, 1000);
+		link.rpc(MAP_MARK, new Bits().f32(x).f32(y).f32(Double.isNaN(floor) ? 0 : (float) floor));
 	}
 
 	/** Gets into the nearest vehicle or out of the current one. */

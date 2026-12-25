@@ -22,6 +22,10 @@ public final class Shell {
 	private static final float LID_ANGLE = 0.95f;
 	private static final float DOOR_STEP = 0.16f;
 	private static final int BLINK = 6;
+	/** Angles of the arm of a tow truck from its place in the model, and the way it goes in a tick. */
+	private static final float ARM_UP = 0.41f;
+	private static final float ARM_DOWN = 0.82f;
+	private static final float ARM_STEP = 0.02f;
 	private static final int ALL_LAMPS = 15;
 	/** Rotors above this share of their speed are drawn as a blurred disc. */
 	private static final float BLURRED = 0.6f;
@@ -61,6 +65,10 @@ public final class Shell {
 	public int lights;
 	public int tyres;
 	public boolean gearUp;
+	private float arm = ARM_UP;
+	private float armBefore = ARM_UP;
+	/** Doors with the glass down, by bits. */
+	private int windows;
 	public boolean wrecked;
 
 	public Shell(GtaMap map, GtaMap.Model model, int seed) {
@@ -124,6 +132,24 @@ public final class Shell {
 		opened = on ? opened | 1 << door : opened & ~(1 << door);
 	}
 
+	public void window(int door, boolean down) {
+		windows = down ? windows | 1 << door : windows & ~(1 << door);
+	}
+
+	/** Moves the arm of a tow truck: 1 lifts it, -1 lets it down. */
+	public void lift(int direction) {
+		arm = Math.clamp(arm - direction * ARM_STEP, ARM_UP, ARM_DOWN);
+	}
+
+	/** Where the hook of the arm is, from the model's places of the arm and of the hook. */
+	public float[] hook(float[] joint, float[] end) {
+		float sin = (float) Math.sin(arm);
+		float cos = (float) Math.cos(arm);
+		float y = end[1] - joint[1];
+		float z = end[2] - joint[2];
+		return new float[] {end[0], joint[1] + y * cos - z * sin, joint[2] + y * sin + z * cos};
+	}
+
 	/** Opens a door for somebody who gets in or out. */
 	public void openFor(int door, int time) {
 		openFor[door] = time;
@@ -136,6 +162,7 @@ public final class Shell {
 
 	public void tick() {
 		ticks++;
+		armBefore = arm;
 		for (int i = 0; i < swing.length; i++) {
 			swingBefore[i] = swing[i];
 			boolean ajar = i < 4 && (doors >>> i * 8 & 1) != 0;
@@ -152,7 +179,7 @@ public final class Shell {
 		}
 		int lit = blinking ? ticks / BLINK % 2 == 0 ? 0b1001 : 0b0110 : lampsOn ? ALL_LAMPS : 0;
 		return new Look(Look.BODY, colours[0], colours[1], colours[2], colours[3], paintjob, extras, panels, doors, lights, lit, apart, gearUp, wrecked,
-				List.copyOf(upgrades), plate);
+				List.copyOf(upgrades), plate, windows);
 	}
 
 	/** The old mesh stays on the screen until the new one has been built. */
@@ -196,6 +223,7 @@ public final class Shell {
 				case ROTOR -> at.rotateZ(motion.spin(partial));
 				case TAIL_ROTOR -> at.rotateX(motion.spin(partial) * 2);
 				case PROPELLER -> at.rotateY(motion.spin(partial));
+				case ARM -> at.rotateX(armBefore + (arm - armBefore) * partial);
 				case DOOR -> swing(at, piece.index(), swingBefore[piece.index()] + (swing[piece.index()] - swingBefore[piece.index()]) * partial);
 				default -> {
 				}

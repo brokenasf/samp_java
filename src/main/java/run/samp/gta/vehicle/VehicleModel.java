@@ -26,7 +26,7 @@ public final class VehicleModel {
 
 	/** How a part moves. Rotors turn around the height, tail rotors across, propellers along the vehicle. */
 	public enum Role {
-		WHEEL, ROTOR, TAIL_ROTOR, PROPELLER, FORK, DOOR
+		WHEEL, ROTOR, TAIL_ROTOR, PROPELLER, FORK, ARM, DOOR
 	}
 
 	/**
@@ -41,6 +41,7 @@ public final class VehicleModel {
 	private static final List<String> PANELS = List.of("wing_lf", "wing_rf", "wing_lr", "wing_rr", "windscreen", "bump_front", "bump_rear");
 	/** Part of a look that is a wheel from the tuning shop; its model number follows. */
 	public static final String TUNED = "wheel:";
+	public static final int TOWTRUCK = 525;
 	private static final int MISSING_PANEL = 3;
 	private static final int MISSING_DOOR = 4;
 
@@ -206,6 +207,7 @@ public final class VehicleModel {
 			case "static_rotor", "moving_rotor" -> Role.ROTOR;
 			case "static_rotor2", "moving_rotor2" -> Role.TAIL_ROTOR;
 			case "static_prop", "moving_prop", "static_prop2", "moving_prop2" -> Role.PROPELLER;
+			case "misc_a" -> model.id() == TOWTRUCK ? Role.ARM : null;
 			default -> null;
 		};
 	}
@@ -388,7 +390,11 @@ public final class VehicleModel {
 			}
 			boolean exchanged = replaced.contains(name) || replaced.contains(component) && name.startsWith(component);
 			if (shown(atomic.frame, look) && !exchanged) {
+				int before = mesh.parts.size();
 				add(mesh, geometry, body ? whole(atomic.frame) : relative(atomic.frame, doorFrames.get(door)), look, "");
+				if (in >= 0 && (look.windows() >> in & 1) != 0) {
+					mesh.parts.subList(before, mesh.parts.size()).removeIf(part -> part.material().alpha() < 255);
+				}
 			}
 		}
 		if (body || door >= 0) {

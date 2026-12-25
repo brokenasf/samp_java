@@ -109,7 +109,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		server.push(96, new Bits().u16(0).u32(3).u32(1).u32(130).u32(1));
 		server.push(96, new Bits().u16(0).u32(1).u32(3).u32(0).u32(0));
 		server.push(57, new Bits().u16(2).u16(1147));
-		shot("plate", 1938.95f, -2497.7f, 14.3f, 1938.2f, -2494, 13.6f);
+		shot("plate", 1936.95f, -2491.1f, 14.4f, 1937.16f, -2491.69f, 14.28f);
 		shot("vehicles-changed", 1944, -2486, 15.5f, 1944, -2495, 14);
 	}
 
@@ -169,6 +169,9 @@ public final class VehicleTest implements FabricClientGameTest {
 		coupling();
 		jacking();
 		sinking();
+		windows();
+		train();
+		towing();
 		trailer();
 		aircraft();
 		boat();
@@ -256,6 +259,8 @@ public final class VehicleTest implements FabricClientGameTest {
 			Samp.session().traffic().horn(true);
 			Samp.session().traffic().siren();
 			Samp.session().traffic().horn(false);
+			Samp.session().traffic().gear(true);
+			Samp.session().traffic().gear(false);
 		});
 		context.waitTicks(5);
 		Vec3 after = context.computeOnClient(client -> Samp.session().traffic().vehicle(24).centre(1));
@@ -354,6 +359,93 @@ public final class VehicleTest implements FabricClientGameTest {
 		server.push(165, new Bits().u16(26));
 	}
 
+	/** The same car twice, the second with all the glass of its doors down. */
+	private void windows() {
+		server.push(164, vehicle(27, 560, 1938, -2494, 200, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+		server.push(164, vehicle(28, 560, 1943, -2494, 200, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+		byte[] parameters = new byte[16];
+		java.util.Arrays.fill(parameters, (byte) -1);
+		java.util.Arrays.fill(parameters, 12, 16, (byte) 0);
+		server.push(24, new Bits().u16(28).raw(parameters));
+		shot("windows", 1941, -2487, 15, 1941, -2494, 13.8f);
+		server.push(162, new Bits());
+		server.push(165, new Bits().u16(27));
+		server.push(165, new Bits().u16(28));
+	}
+
+	/** Follows a bend of the railway without steering. */
+	private void train() {
+		take(90, 537, 2555.46f, 2292.25f, 3.5f, 194);
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 160);
+		context.takeScreenshot("train");
+		Bits last = new Bits(server.received.get(200).getLast());
+		last.raw(25);
+		float[] at = last.vector();
+		Samp.LOG.info("train {} m/s at {}", follow(200), at);
+		check(at[1] < 2280, "the train does not go: " + at[1]);
+		context.runOnClient(client -> {
+			Traffic traffic = Samp.session().traffic();
+			check(traffic.vehicle(90).railed(), "the train has left the rails");
+			for (int id = 91; id <= 93; id++) {
+				check(traffic.vehicle(id).railed(), "the carriage has left the rails: " + id);
+				double gap = traffic.vehicle(id).centre(1).distanceTo(traffic.vehicle(id - 1).centre(1));
+				check(gap > 10 && gap < 25, "the carriage is not behind: " + gap);
+			}
+		});
+		server.push(165, new Bits().u16(90));
+		context.waitTicks(5);
+	}
+
+	/** The arm of a tow truck takes a car along; a passenger moves neither the arm nor the hook. */
+	private void towing() {
+		server.push(164, vehicle(34, 525, 1850, -2494, 270, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
+		server.push(164, vehicle(35, 411, 1843, -2494, 270, 3, 1, 0, 0, 0, 0, false, new int[0], 0));
+		server.push(70, new Bits().u16(34).u8(1));
+		context.waitTicks(20);
+		context.runOnClient(client -> {
+			Traffic traffic = Samp.session().traffic();
+			float height = traffic.vehicle(34).coupling()[2];
+			tap(traffic, -1);
+			check(traffic.vehicle(34).coupling()[2] == height, "a passenger moves the arm");
+			check(traffic.vehicle(34).trailer() == null, "a passenger hooks a car");
+		});
+		server.push(70, new Bits().u16(34).u8(0));
+		context.waitTicks(20);
+		context.runOnClient(client -> {
+			Traffic traffic = Samp.session().traffic();
+			float height = traffic.vehicle(34).coupling()[2];
+			tap(traffic, -1);
+			check(traffic.vehicle(34).coupling()[2] < height - 0.5f, "the arm does not go down");
+			check(traffic.vehicle(34).trailer() == traffic.vehicle(35), "the car is not on the hook");
+		});
+		context.waitTicks(3);
+		context.takeScreenshot("tow-down");
+		context.runOnClient(client -> {
+			for (int i = 0; i < 30; i++) {
+				Samp.session().traffic().arm(1);
+			}
+		});
+		server.received.clear();
+		context.getInput().holdKeyFor(options -> options.keyUp, 30);
+		context.takeScreenshot("tow-up");
+		Bits driver = new Bits(server.received.get(200).getLast());
+		driver.raw(58);
+		check(driver.u16() == 35, "no towed car in the driver packet");
+		server.push(165, new Bits().u16(35));
+		server.push(165, new Bits().u16(34));
+		context.waitTicks(5);
+	}
+
+	/** The arm all the way and one press of the horn. */
+	private static void tap(Traffic traffic, int direction) {
+		for (int i = 0; i < 30; i++) {
+			traffic.arm(direction);
+		}
+		traffic.horn(true);
+		traffic.horn(false);
+	}
+
 	private void trailer() {
 		server.push(164, vehicle(31, 435, 1880, -2494, 270, 1, 1, 0, 0, 0, 0, false, new int[0], 0));
 		take(30, 403, 1900, -2494, RUNWAY + 1.3f, 270);
@@ -397,6 +489,15 @@ public final class VehicleTest implements FabricClientGameTest {
 		at = last.vector();
 		Samp.LOG.info("plane {} m/s at {}", speed, at);
 		check(at[2] > RUNWAY + 5, "did not fly: " + at[2]);
+		context.runOnClient(client -> {
+			Samp.session().traffic().gear(true);
+			Samp.session().traffic().gear(false);
+		});
+		context.waitTicks(4);
+		context.takeScreenshot("gear-up");
+		last = new Bits(server.received.get(200).getLast());
+		last.raw(57);
+		check(last.u8() == 1, "the landing gear is not in the driver packet");
 	}
 
 	private void boat() {

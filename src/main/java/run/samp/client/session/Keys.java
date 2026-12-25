@@ -8,7 +8,7 @@ import net.minecraft.client.Options;
 
 /**
  * Controls while playing on a server: Shift sprints, Alt walks, C or Ctrl crouches; in a vehicle H is the horn, Ctrl and Alt are the
- * two fire buttons, Q and E look aside. Y, N and H answer the server everywhere. The settings of Minecraft stay as they are.
+ * two fire buttons, Q and E look aside, 2 works the landing gear, Num 2 and Num 8 lift and lower the arm of a tow truck. Y, N and H answer the server everywhere. The settings of Minecraft stay as they are.
  */
 final class Keys {
 	private static final int ACTION = 1;
@@ -35,6 +35,16 @@ final class Keys {
 		return down(InputConstants.KEY_H);
 	}
 
+	/** The landing gear of aircraft. */
+	static boolean gear() {
+		return down(InputConstants.KEY_2) || down(InputConstants.KEY_ADD);
+	}
+
+	/** The arm of a tow truck: 1 up, -1 down. */
+	static int arm() {
+		return (down(InputConstants.KEY_NUMPAD2) ? 1 : 0) - (down(InputConstants.KEY_NUMPAD8) ? 1 : 0);
+	}
+
 	/** Bits of the buttons that only the server reads; the numbers come from CPed::GetKeys. */
 	static int extra(boolean riding) {
 		Options options = Minecraft.getInstance().options;
@@ -44,7 +54,7 @@ final class Keys {
 		return riding
 				? keys | (down(InputConstants.KEY_LCONTROL) ? ACTION : 0) | (down(InputConstants.KEY_LALT) ? FIRE : 0)
 						| (down(InputConstants.KEY_Q) ? LOOK_LEFT : 0) | (down(InputConstants.KEY_E) ? LOOK_RIGHT : 0)
-						| (down(InputConstants.KEY_2) ? SUBMISSION : 0)
+						| (gear() ? SUBMISSION : 0)
 				: keys | (options.keyPickItem.isDown() ? SUBMISSION : 0);
 	}
 

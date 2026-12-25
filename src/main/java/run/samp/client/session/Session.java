@@ -433,6 +433,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			traffic.drive(Reports.axis(client.options.keyUp, client.options.keyDown), Reports.axis(client.options.keyRight, client.options.keyLeft),
 					client.options.keyJump.isDown(),
 					traffic.flying() ? client.options.keyShift.isDown() : Keys.horn(), boarding.leaving());
+			traffic.gear(Keys.gear());
+			traffic.arm(Keys.arm());
 		}
 		Traffic.Vehicle own = traffic.ridden();
 		if (own != null) {

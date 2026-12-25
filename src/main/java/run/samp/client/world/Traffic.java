@@ -1,5 +1,7 @@
 package run.samp.client.world;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -26,6 +28,7 @@ import run.samp.client.world.vehicle.Motion;
 import run.samp.client.world.vehicle.Shell;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
+import run.samp.gta.vehicle.Rails;
 import run.samp.gta.vehicle.VehicleModel.Kind;
 import run.samp.gta.vehicle.VehicleModel;
 import run.samp.net.raknet.Bits;
@@ -79,7 +82,6 @@ public final class Traffic {
 	private static final int BRAKE = 32;
 	private static final int HANDBRAKE = 128;
 	private static final int STICK = 128;
-	private static final int TOWTRUCK = 525;
 	private static final List<Integer> TRACTORS = List.of(403, 514, 515, 583, 531, 552);
 	/** Locomotives and the carriages that come with them. */
 	private static final Map<Integer, Integer> TRAINS = Map.of(537, 569, 538, 570);
@@ -120,14 +122,16 @@ public final class Traffic {
 		private int burning;
 		private int sinking;
 		private boolean driven;
+		/** The arm of the tow truck moves. */
+		private boolean lifting;
 
-		private Vehicle(GtaMap map, Physics physics, int id, GtaMap.Model model, float[] position, float angle, float health) {
+		private Vehicle(GtaMap map, Physics physics, Rails rails, int id, GtaMap.Model model, float[] position, float angle, float health) {
 			this.id = id;
 			this.model = model;
 			this.health = health;
 			type = map.vehicle(model);
 			shell = new Shell(map, model, id);
-			motion = new Motion(type, physics, position, angle);
+			motion = new Motion(type, physics, rails, position, angle);
 			placement = new GtaMap.Placement(model, 13, new Transform());
 			body = new GtaMap.Placement(model, 13, new Transform());
 			settle();
@@ -208,6 +212,20 @@ public final class Traffic {
 			return siren;
 		}
 
+		/** What hangs on the hook. */
+		public @Nullable Vehicle trailer() {
+			return trailer;
+		}
+
+		/** Where the hook is, in the axes of the vehicle. */
+		public float[] coupling() {
+			return Traffic.hook(this);
+		}
+
+		public boolean railed() {
+			return motion.railed();
+		}
+
 		/** Metres in a tick, in Minecraft axes. */
 		public Vec3 velocity() {
 			return world(motion.velocity).scale(Motion.TICK);
@@ -231,6 +249,8 @@ public final class Traffic {
 
 	private final GtaMap map;
 	private final Physics physics;
+	private final Rails rails;
+	private boolean gearKey;
 	private final Map<Integer, Vehicle> vehicles = new HashMap<>();
 	private BiPredicate<Vehicle, Integer> occupants = (vehicle, seat) -> false;
 	private @Nullable Vehicle ridden;
@@ -255,6 +275,11 @@ public final class Traffic {
 	public Traffic(GtaMap map, Physics physics) {
 		this.map = map;
 		this.physics = physics;
+		try {
+			rails = new Rails(map.root);
+		} catch (IOException error) {
+			throw new UncheckedIOException(error);
+		}
 	}
 
 	/** Tells who sits where. */
@@ -362,7 +387,7 @@ public final class Traffic {
 			return;
 		}
 		remove(index);
-		Vehicle vehicle = new Vehicle(map, physics, index, model, position, angle, health);
+		Vehicle vehicle = new Vehicle(map, physics, rails, index, model, position, angle, health);
 		vehicles.put(index, vehicle);
 		vehicle.motion.drop();
 		vehicle.interior = in.u8();
@@ -393,10 +418,13 @@ public final class Traffic {
 		if (carriage != null) {
 			Vehicle ahead = vehicle;
 			for (int i = 1; i <= CARRIAGES; i++) {
-				Vehicle next = new Vehicle(map, physics, index + i, map.models.get(carriage), position, angle, health);
+				Vehicle next = new Vehicle(map, physics, rails, index + i, map.models.get(carriage), position, angle, health);
 				remove(index + i);
 				vehicles.put(index + i, next);
-				next.motion.place(vector(ahead.local(new float[] {0, ahead.type.low[1] - next.type.high[1], 0})));
+				if (!ahead.motion.pull(next.motion)) {
+					next.motion.place(vector(ahead.local(new float[] {0, ahead.type.low[1] - next.type.high[1], 0})));
+				}
+				next.motion.rest();
 				hitch(ahead, next);
 				ahead = next;
 			}
@@ -454,6 +482,11 @@ public final class Traffic {
 		for (int[] lid : lids) {
 			if (p[lid[0]] == 0 || p[lid[0]] == 1) {
 				vehicle.shell.open(lid[1], p[lid[0]] == 1);
+			}
+		}
+		for (int i = 0; i < 4; i++) {
+			if (p[12 + i] == 0 || p[12 + i] == 1) {
+				vehicle.shell.window(FIRST_SEAT_DOOR + i, p[12 + i] == 0);
 			}
 		}
 	}
@@ -612,6 +645,7 @@ public final class Traffic {
 			return null;
 		}
 		ridden = null;
+		vehicle.lifting = false;
 		if (seat == 0) {
 			last = vehicle.id;
 			vehicle.loose = true;
@@ -783,6 +817,23 @@ public final class Traffic {
 		}
 	}
 
+	/** The key of the landing gear; only aircraft in flight draw it in. */
+	public void gear(boolean pressed) {
+		if (pressed && !gearKey && ridden != null && seat == 0 && ridden.type.kind == Kind.PLANE && ridden.type.point("gear_l") != null
+				&& aloft(ridden)) {
+			ridden.shell.gearUp = !ridden.shell.gearUp;
+		}
+		gearKey = pressed;
+	}
+
+	/** The keys of the arm of a tow truck: 1 lifts it, -1 lets it down. */
+	public void arm(int direction) {
+		if (ridden != null && seat == 0) {
+			ridden.lifting = direction != 0;
+			ridden.shell.lift(direction);
+		}
+	}
+
 	/** Switches the siren of the driven vehicle if it has one. */
 	public void siren() {
 		if (ridden != null && seat == 0 && ridden.horned) {
@@ -795,7 +846,7 @@ public final class Traffic {
 		Vehicle v = ridden;
 		if (v.trailer != null) {
 			unhitch(v);
-		} else if (v.model.id() == TOWTRUCK) {
+		} else if (v.model.id() == VehicleModel.TOWTRUCK) {
 			couple(v, TOW_REACH, false);
 		}
 	}
@@ -943,9 +994,12 @@ public final class Traffic {
 	}
 
 	private static float[] hook(Vehicle tractor) {
+		if (tractor.model.id() == VehicleModel.TOWTRUCK) {
+			return tractor.shell.hook(tractor.type.point("misc_a"), tractor.type.point("misc_b"));
+		}
 		for (String name : new String[] {"misc_b", "misc_a"}) {
 			float[] point = tractor.type.point(name);
-			if (point != null && point[1] < 0 && (TRACTORS.contains(tractor.model.id()) || tractor.model.id() == TOWTRUCK)) {
+			if (point != null && point[1] < 0 && TRACTORS.contains(tractor.model.id())) {
 				return point;
 			}
 		}
@@ -972,14 +1026,21 @@ public final class Traffic {
 	/** The front of a trailer hangs on the hook, its wheels follow over the road. */
 	private void tow(Vehicle tractor) {
 		Vehicle trailer = tractor.trailer;
-		if (tractor.motion.distance() == 0 && trailer.aligned) {
+		if (tractor.motion.distance() == 0 && !tractor.lifting && trailer.aligned) {
 			trailer.motion.rest();
 		} else if (!reported(trailer) || tractor == ridden) {
 			trailer.aligned = true;
 			solid(trailer, false);
+			if (trailer.type.kind == Kind.TRAIN && tractor.motion.pull(trailer.motion)) {
+				if (trailer.trailer != null) {
+					tow(trailer);
+				}
+				return;
+			}
 			Vector3f hook = tractor.local(hook(tractor));
 			float[] bar = drawbar(trailer);
-			float axles = trailer.type.axles;
+			// A car on the hook of a tow truck rolls on its rear wheels.
+			float axles = trailer.type.axles - (trailer.type.kind == Kind.TRAILER || trailer.type.kind == Kind.TRAIN ? 0 : trailer.type.wheelbase / 2);
 			Vector3f wheels = trailer.local(new float[] {0, axles, 0});
 			if (trailer.type.kind != Kind.TRAIN) {
 				double road = physics.floor(wheels.x, -wheels.y, wheels.z + 1);
@@ -1016,7 +1077,7 @@ public final class Traffic {
 				: kind == Kind.TRAIN ? Float.floatToRawIntBits(v.motion.forward() / Motion.WIRE) : 0;
 		return new Bits().u8(200).u16(v.id).u16(leftRight).u16(stick).u16(pressed)
 				.f32(q.w).f32(-q.x).f32(-q.y).f32(-q.z).f32(at.x).f32(at.y).f32(at.z).f32(speed.x).f32(speed.y).f32(speed.z)
-				.f32(v.health).u8(health).u8(armour).u8(weapon).u8(v.siren ? 1 : 0).u8(0)
+				.f32(v.health).u8(health).u8(armour).u8(weapon).u8(v.siren ? 1 : 0).u8(v.shell.gearUp ? 1 : 0)
 				.u16(v.trailer == null || kind == Kind.TRAIN ? 0 : v.trailer.id).u32(extra);
 	}
 

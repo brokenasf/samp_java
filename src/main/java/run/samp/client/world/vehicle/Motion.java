@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.Physics;
 import run.samp.gta.vehicle.Handling;
+import run.samp.gta.vehicle.Rails;
 import run.samp.gta.vehicle.VehicleModel;
 
 /** Place and speed of one vehicle, in game axes and metres per second: driven here, coasting, or following the reports of others. */
@@ -61,6 +62,11 @@ public final class Motion {
 	private final Vector3f target;
 	private final Quaternionf targetTurn;
 	private int silent = SILENCE;
+	private final Rails rails;
+	/** Place on the railway; null for everything else and while the reports of others move the train. */
+	private Rails.@Nullable Spot spot;
+	/** 1 or -1: whether the nose points along the line. */
+	private int along;
 
 	private float heading;
 	/** Heights of the road under the corners; null until the vehicle moves by itself. */
@@ -76,9 +82,10 @@ public final class Motion {
 	private float lean;
 	private float pitch;
 
-	public Motion(VehicleModel type, Physics physics, float[] position, float angle) {
+	public Motion(VehicleModel type, Physics physics, Rails rails, float[] position, float angle) {
 		this.type = type;
 		this.physics = physics;
+		this.rails = rails;
 		at = new Vector3f(position);
 		from = new Vector3f(at);
 		target = new Vector3f(at);
@@ -97,6 +104,7 @@ public final class Motion {
 		}
 		silent = 0;
 		ground = null;
+		spot = null;
 		if (Math.abs(target.x - at.x) > SNAP || Math.abs(target.y - at.y) > SNAP || Math.abs(target.z - at.z) > SNAP_HEIGHT) {
 			at.set(target);
 			turn.set(targetTurn);
@@ -111,8 +119,13 @@ public final class Motion {
 		rest();
 	}
 
-	/** A new vehicle comes down on its wheels when the road is near. */
+	/** A new vehicle comes down on its wheels when the road is near, a train is put on the rails. */
 	public void drop() {
+		if (type.kind == VehicleModel.Kind.TRAIN && locate()) {
+			stand();
+			rest();
+			return;
+		}
 		double road = physics.floor(at.x, -at.y, at.z + 0.5);
 		float height = (float) road + type.ride;
 		if (type.kind != VehicleModel.Kind.BOAT && type.kind != VehicleModel.Kind.TRAIN && Math.abs(height - at.z) < DROP) {
@@ -135,6 +148,7 @@ public final class Motion {
 		targetTurn.set(turn);
 		silent = SILENCE;
 		ground = null;
+		spot = null;
 	}
 
 	/** Pose given by something else, such as the truck in front of a trailer. */
@@ -144,6 +158,7 @@ public final class Motion {
 		target.set(at);
 		targetTurn.set(turn);
 		ground = null;
+		spot = null;
 		velocity.set(at).sub(from).div(TICK);
 	}
 
@@ -208,11 +223,15 @@ public final class Motion {
 
 	/** One tick of the vehicle's own movement; the result tells what it has run into. */
 	public @Nullable Impact move(Controls controls, boolean engine, int burst) {
+		if (ground == null && type.kind == VehicleModel.Kind.TRAIN) {
+			locate();
+		}
 		corners();
 		Impact impact = switch (type.kind) {
 			case BOAT -> sail(controls, engine);
 			case HELI -> hover(controls, engine);
 			case PLANE -> fly(controls, engine);
+			case TRAIN -> spot == null ? roll(controls, engine, burst) : railway(spot, controls, engine);
 			default -> roll(controls, engine, burst);
 		};
 		target.set(at);
@@ -282,6 +301,53 @@ public final class Motion {
 		velocity.y = newCos * along + newSin * across;
 		lean += ((type.kind.twoWheeled() ? Math.clamp((float) Math.tan(steer) * along * along / type.wheelbase / GRAVITY, -0.8f, 0.8f) : 0) + lean) * -0.2f;
 		return sweep(next, true);
+	}
+
+	/** Finds the railway under the train. */
+	private boolean locate() {
+		spot = rails.nearest(at);
+		if (spot != null) {
+			Vector3f way = spot.line().at(spot.place() + 1).sub(spot.line().at(spot.place()));
+			along = way.dot(turn.transform(new Vector3f(0, 1, 0))) >= 0 ? 1 : -1;
+		}
+		return spot != null;
+	}
+
+	/** Both ends of a train are on the rails. Returns the direction of its nose. */
+	private Vector3f stand() {
+		float half = type.high[1] * 0.7f;
+		Vector3f front = spot.line().at(spot.place() + along * half);
+		Vector3f rear = spot.line().at(spot.place() - along * half);
+		Vector3f way = new Vector3f(front).sub(rear);
+		heading = (float) Math.atan2(-way.x, way.y);
+		at.set(front).add(rear).mul(0.5f);
+		at.z += type.ride;
+		turn.identity().rotateZ(heading).rotateX((float) Math.atan2(way.z, Math.hypot(way.x, way.y)));
+		return way.normalize();
+	}
+
+	/** Puts a carriage on the rails right behind this train or carriage; false when there are none. */
+	public boolean pull(Motion carriage) {
+		if (spot == null && !locate()) {
+			return false;
+		}
+		carriage.along = along;
+		carriage.spot = new Rails.Spot(spot.line(), spot.place() - along * (carriage.type.high[1] - type.low[1]));
+		carriage.stand();
+		Rails.Spot place = carriage.spot;
+		carriage.hold(new Vector3f(carriage.at), new Quaternionf(carriage.turn));
+		carriage.spot = place;
+		return true;
+	}
+
+	/** Nothing turns or stops a train but its driver and the end of the line. */
+	private @Nullable Impact railway(Rails.Spot now, Controls controls, boolean engine) {
+		float speed = accelerate(forward(), controls, engine, type.handling.topSpeed(), REVERSE);
+		float wanted = now.place() + along * speed * TICK;
+		float place = now.line().limit(wanted);
+		spot = new Rails.Spot(now.line(), place);
+		velocity.set(stand()).mul(place == wanted ? speed : 0);
+		return null;
 	}
 
 	/** Boats float at the height of the water and stop at the shore. */
@@ -492,6 +558,11 @@ public final class Motion {
 	}
 
 	// ---------- what others see ----------
+
+	/** Whether the train stands on a railway. */
+	public boolean railed() {
+		return spot != null;
+	}
 
 	/** Speed along the vehicle. */
 	public float forward() {

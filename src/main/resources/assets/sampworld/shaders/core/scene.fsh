@@ -158,7 +158,7 @@ void main() {
                 if (tone.a > 0.5) {
                     fall *= smoothstep(0.82, 0.97, dot(-to, Lamps[i * 3 + 2].xyz)) * smoothstep(0.0, 2.5, far);
                 }
-                added += tone.rgb * fall * (0.25 + 0.75 * max(dot(normal, to), 0.0));
+                added += tone.rgb * fall * (0.1 + 0.9 * max(dot(normal, to), 0.0));
                 shine += tone.rgb * fall * pow(max(dot(back, to), 0.0), 24.0);
             }
         }

@@ -117,8 +117,8 @@ public final class Atmosphere implements AutoCloseable {
 		return builder.build();
 	}
 
-	/** beam: where a headlight points, null for lamps that shine all around. glow: size of the flare. */
-	private record Lamp(Vector3f place, float reach, Vector3f colour, float glow, @Nullable Vector3f beam) {
+	/** beam: where a headlight points, null for lamps that shine all around. glow: size of the flare. power: share of the light that reaches the ground. */
+	private record Lamp(Vector3f place, float reach, Vector3f colour, float glow, float power, @Nullable Vector3f beam) {
 	}
 
 	private final MapRenderer renderer;
@@ -275,7 +275,7 @@ public final class Atmosphere implements AutoCloseable {
 		for (float[] light : lights) {
 			Vector3f place = place(t, light[0], light[1], light[2]);
 			if (place.lengthSquared() < GLOW_DISTANCE * GLOW_DISTANCE) {
-				lamps.add(new Lamp(place, Math.clamp(light[7] * 1.6f, 14, 34), new Vector3f(light[3], light[4], light[5]), light[6], null));
+				lamps.add(new Lamp(place, Math.clamp(light[7] * 1.6f, 14, 34), new Vector3f(light[3], light[4], light[5]), light[6], 1, null));
 			}
 		}
 	}
@@ -301,8 +301,8 @@ public final class Atmosphere implements AutoCloseable {
 				}
 				Vector3f place = place(t, lamp % 2 == 0 ? -at[0] : at[0], at[1], at[2]);
 				if (place.lengthSquared() < GLOW_DISTANCE * GLOW_DISTANCE) {
-					lamps.add(lamp < 2 ? new Lamp(place, 30, new Vector3f(1, 0.95f, 0.8f), 0.7f, ahead)
-							: new Lamp(place, 3.5f, new Vector3f(0.9f, 0.05f, 0.03f), 0.4f, null));
+					lamps.add(lamp < 2 ? new Lamp(place, 30, new Vector3f(1, 0.95f, 0.8f), 0.7f, 0.55f, ahead)
+							: new Lamp(new Vector3f(ahead).mul(-0.5f).add(place), 3.5f, new Vector3f(0.9f, 0.05f, 0.03f), 0.4f, 0.3f, null));
 				}
 			}
 		}
@@ -391,7 +391,7 @@ public final class Atmosphere implements AutoCloseable {
 			out.putVec4(near.size(), fine ? 1 : 0, 1f / resolution(), indoors ? 1 : 0);
 			for (Lamp lamp : near) {
 				// Lamps far away come in slowly.
-				float fade = 1 - Math.clamp((lamp.place.length() / LAMP_DISTANCE - 0.7f) / 0.3f, 0, 1);
+				float fade = lamp.power * (1 - Math.clamp((lamp.place.length() / LAMP_DISTANCE - 0.7f) / 0.3f, 0, 1));
 				out.putVec4(new Vector4f(lamp.place, lamp.reach));
 				out.putVec4(new Vector4f(new Vector3f(lamp.colour).mul(fade), lamp.beam == null ? 0 : 1));
 				out.putVec4(lamp.beam == null ? new Vector4f() : new Vector4f(lamp.beam, 0));

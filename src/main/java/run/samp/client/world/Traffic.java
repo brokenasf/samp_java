@@ -140,6 +140,8 @@ public final class Traffic {
 		private boolean solid;
 		/** Ticks during which bodies pass through. */
 		private int passable;
+		/** The car of this player has come to rest partly inside; solid again it would throw that car to and fro in every tick. */
+		private boolean wedged;
 		private int burning;
 		private int sinking;
 		private boolean driven;
@@ -812,12 +814,30 @@ public final class Traffic {
 			boolean towed = vehicle.tractor != null && (vehicle.tractor == ridden || vehicle.motion.distance() > 0);
 			boolean blocks = vehicle.passable == 0 && vehicle != ridden && !vehicle.loose && !towed && vehicle.interior == area
 					&& !(ghosts && ridden != null && vehicle.driven);
+			vehicle.wedged = blocks && !vehicle.solid && ridden != null && seat == 0 && (inside(ridden, vehicle) || inside(vehicle, ridden));
+			blocks &= !vehicle.wedged;
 			if (vehicle.solid && vehicle.motion.distance() > 0) {
 				vehicle.settle();
 				physics.changed(vehicle.body);
 			}
 			solid(vehicle, blocks);
 		}
+	}
+
+	/** Whether a corner or the middle of a side of one vehicle is within the other. */
+	private static boolean inside(Vehicle one, Vehicle other) {
+		float[] low = one.type.low;
+		float[] high = one.type.high;
+		for (int i = 0; i < 9; i++) {
+			float x = low[0] + (high[0] - low[0]) * (i % 3) / 2;
+			float y = low[1] + (high[1] - low[1]) * (i / 3) / 2;
+			Vector3f p = other.motion.turn.transformInverse(one.local(new float[] {x, y, 0}).sub(other.motion.at));
+			if (p.x > other.type.low[0] && p.x < other.type.high[0] && p.y > other.type.low[1] && p.y < other.type.high[1]
+					&& p.z > other.type.low[2] - 0.8f && p.z < other.type.high[2] + 0.8f) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private void solid(Vehicle vehicle, boolean on) {
@@ -947,7 +967,7 @@ public final class Traffic {
 		float ahead = Math.signum(v.motion.forward()) * 0.3f + v.motion.forward() * Motion.TICK;
 		float y = v.motion.forward() > 0 ? type.high[1] : type.low[1];
 		for (Vehicle other : vehicles.values()) {
-			if (other == v || other.tractor != null || !other.solid && !other.loose || other.driven || other.type.kind == Kind.TRAIN
+			if (other == v || other.tractor != null || !other.solid && !other.loose && !other.wedged || other.driven || other.type.kind == Kind.TRAIN
 					|| other.motion.at.distanceSquared(v.motion.at) > 400) {
 				continue;
 			}

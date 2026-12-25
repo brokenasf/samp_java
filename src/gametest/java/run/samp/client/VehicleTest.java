@@ -166,6 +166,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		Bits pushed = new Bits(server.received.get(209).getLast());
 		check(pushed.u8() == 209 && pushed.u16() == 21 && pushed.u8() == 0 && pushed.bits() == 68 * 8, "unoccupied packet");
 		context.waitTicks(60);
+		check(context.computeOnClient(client -> Samp.session().traffic().vehicle(20).speed()) < 1, "the car shakes against the one it has hit");
 
 		server.log.clear();
 		server.received.clear();

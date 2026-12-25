@@ -13,6 +13,7 @@ import run.samp.client.session.ServerCamera;
 import run.samp.client.session.Session;
 import run.samp.client.world.Costume;
 import run.samp.client.world.Objects;
+import run.samp.client.world.People;
 import run.samp.client.world.SampObject;
 import run.samp.gta.map.Transform;
 import run.samp.net.raknet.Bits;
@@ -42,7 +43,7 @@ public final class Editor {
 
 	private final Session session;
 	private final Objects objects;
-	private final Costume costume;
+	private final People people;
 	private final Matrix4f projection = new Matrix4f();
 	private Vec3 eye = Vec3.ZERO;
 	private @Nullable Screen screen;
@@ -57,10 +58,10 @@ public final class Editor {
 	private float pitch;
 	private double distance;
 
-	public Editor(Session session, Objects objects, Costume costume) {
+	public Editor(Session session, Objects objects, People people) {
 		this.session = session;
 		this.objects = objects;
-		this.costume = costume;
+		this.people = people;
 	}
 
 	// ---------- the server ----------
@@ -82,7 +83,7 @@ public final class Editor {
 
 	public void editAccessory(int slot) {
 		forget();
-		if (costume.accessory(slot) != null) {
+		if (accessoryAt(slot) != null) {
 			object = -1;
 			this.slot = slot;
 			yaw = Minecraft.getInstance().player.getYRot() + 180;
@@ -111,7 +112,7 @@ public final class Editor {
 			if (object >= 0) {
 				report(answer);
 			} else {
-				answer(answer, costume.accessory(slot));
+				answer(answer, accessoryAt(slot));
 			}
 		}
 		forget();
@@ -142,10 +143,15 @@ public final class Editor {
 
 	/** The screen that belongs over the world now; what is edited may have been taken away by the server. */
 	public @Nullable Screen screen() {
-		if (screen instanceof EditScreen && (object >= 0 ? objects.get(object) == null : costume.accessory(slot) == null)) {
+		if (screen instanceof EditScreen && (object >= 0 ? objects.get(object) == null : accessoryAt(slot) == null)) {
 			forget();
 		}
 		return screen;
+	}
+
+	/** The own person is another one after the server has let the player in, so nothing of it is kept here. */
+	private Costume.@Nullable Item accessoryAt(int slot) {
+		return people.own.costume.accessory(slot);
 	}
 
 	// ---------- the work ----------
@@ -170,7 +176,7 @@ public final class Editor {
 		if (object >= 0) {
 			return objects.get(object).placement.transform;
 		}
-		Costume.Item item = costume.accessory(slot);
+		Costume.Item item = accessoryAt(slot);
 		Transform placed = item.placement().transform;
 		// An accessory moves along the axes of its bone.
 		return mode == Mode.MOVE ? item.joint().position(placed.x, placed.y, placed.z) : placed;
@@ -186,7 +192,7 @@ public final class Editor {
 			report(UPDATE);
 			return;
 		}
-		Costume.Item item = costume.accessory(slot);
+		Costume.Item item = accessoryAt(slot);
 		switch (mode) {
 			case MOVE -> item.offset()[axis] += pixels * SMALL;
 			case TURN -> item.turn()[axis] = SampObject.normal(item.turn()[axis] + pixels * DEGREES);

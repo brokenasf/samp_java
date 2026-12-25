@@ -82,7 +82,7 @@ public final class Overlay implements AutoCloseable {
 		hud = new Hud(map, sprites, letters, people, traffic, physics);
 		tags = new NameTags(people, physics);
 		this.people = people;
-		editor = new Editor(session, session.objects(), people.own.costume);
+		editor = new Editor(session, session.objects(), people);
 		select = new SelectScreen(this);
 		classes = new ClassScreen(session, this);
 	}

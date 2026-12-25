@@ -258,6 +258,8 @@ public final class LoginTest implements FabricClientGameTest {
 		expect("spawned");
 		context.waitTicks(20);
 		check(screen() == null, "a screen is open after the spawn");
+		// From behind the mod has a camera of its own, so the one of the server is looked for from the eyes.
+		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 		check(context.computeOnClient(client -> Samp.session().view(1)) == null, "the camera of the login stayed");
 		Vec3 feet = context.computeOnClient(client -> client.player.position());
 		check(feet.y > 11 && feet.y < 14, "did not land on the street: " + feet);

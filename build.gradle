@@ -2,10 +2,16 @@ plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
 }
 
+repositories {
+	mavenCentral()
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	// Decodes MP3 for the audio streams of servers; LGPL, shipped as a separate jar inside.
+	implementation include("javazoom:jlayer:1.0.1") { transitive = false }
 }
 
 fabricApi {

@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.Samp;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.render.Weather;
+import run.samp.client.sound.Sounds;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.hud.Hud;
@@ -106,6 +107,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Traffic traffic;
 	private final Boarding boarding;
 	private final Combat combat;
+	private final Sounds sounds;
 	private final List<SampObject.Custom> visible = new ArrayList<>();
 	private @Nullable MapRenderer renderer;
 	private @Nullable Link link;
@@ -160,6 +162,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		try {
 			sprites = new Sprites(map);
 			Animations animations = new Animations(map.root);
+			sounds = new Sounds(map.root, line -> show(Component.literal(line)));
 			people = new People(map, animations, traffic, objects, physics, nick);
 			combat = new Combat(map, animations, physics, objects, people, traffic, this);
 			body = new OwnPlayer(people, traffic, objects, physics);
@@ -324,6 +327,14 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	/** Whether a camera away from the eyes shows the player. */
 	public boolean bodyVisible() {
 		return !spectating && !combat.scoped();
+	}
+
+	public GtaMap map() {
+		return map;
+	}
+
+	public Sounds sounds() {
+		return sounds;
 	}
 
 	public Combat combat() {
@@ -940,7 +951,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				}
 			}
 			default -> {
-				if (!overlay.handle(id, in) && !combat.handle(id, in) && !body.handle(id, in) && !people.handle(id, in) && !objects.handle(id, in)
+				if (!sounds.handle(id, in) && !overlay.handle(id, in) && !combat.handle(id, in) && !body.handle(id, in) && !people.handle(id, in) && !objects.handle(id, in)
 						&& !pickups.handle(id, in) && !traffic.handle(id, in)) {
 					Samp.LOG.debug("RPC {} is not supported, {} bits", id, in.bits());
 				}
@@ -993,6 +1004,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		gaze.want(false);
 		boarding.cancel();
 		combat.clear();
+		sounds.clear();
 		if (overlay != null) {
 			overlay.clear();
 		}

@@ -97,7 +97,6 @@ public final class Overlay implements AutoCloseable {
 				}
 			}
 			case 61 -> show(Messages.dialog(in));
-			case 41 -> stream(in);
 			case 111 -> wide = in.u8() != 0;
 			case 27 -> {
 				unselect();
@@ -118,7 +117,7 @@ public final class Overlay implements AutoCloseable {
 				tick();
 			}
 			// Known messages with nothing to show; docs/protocol.md tells why for each.
-			case 16, 33, 42, 48, 64, 92, 102, 104, 112, 125, 150 -> {
+			case 33, 48, 64, 92, 102, 104, 112, 125, 150 -> {
 			}
 			case 73 -> texts.show(HudMessages.gameText(in));
 			case 76 -> {
@@ -156,11 +155,6 @@ public final class Overlay implements AutoCloseable {
 
 	private void note(String text) {
 		client.gui.hud.getChat().addClientSystemMessage(Component.literal(text).withColor(NOTE));
-	}
-
-	/** The original plays the stream; here only its address is shown, and nothing is opened. */
-	private void stream(Bits in) {
-		note("Сервер включил музыку: " + in.string8());
 	}
 
 	private void unselect() {

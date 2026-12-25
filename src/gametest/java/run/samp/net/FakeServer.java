@@ -309,7 +309,7 @@ public final class FakeServer implements AutoCloseable {
 	}
 
 	private static Bits init(int compensation) {
-		return new Bits().bit(true).bit(true).bit(false).bit(false).f32(0).bit(false).f32(70).bit(false).bit(true).bit(false)
+		return new Bits().bit(true).bit(false).bit(false).bit(false).f32(0).bit(false).f32(70).bit(false).bit(true).bit(false)
 				.u32(1).u16(0).bit(true).u32(1).u8(12).u8(1).f32(0.008f).bit(false).u32(0).bit(false).raw(new byte[16]).u32(compensation)
 				.string8("Тестовый сервер").raw(new byte[212]).u32(0);
 	}

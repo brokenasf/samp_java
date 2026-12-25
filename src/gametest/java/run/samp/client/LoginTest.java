@@ -117,6 +117,7 @@ public final class LoginTest implements FabricClientGameTest {
 		picture(OTHER_COLOURS, 5, 450, 295, 60, 60, 411, WHITE, "_");
 		text(16, 16, 1, 0.3f, 1.2f, 640, 0, 20, 400, WHITE, 0, 0, 1, "~k~~CONVERSATION_YES~ ~k~~PED_SPRINT~ ~k~~GROUP_CONTROL_BWD~");
 		server.push(134, draw(BUTTON, 25, 2, 0.4f, 1.8f, 20, 120, 320, 360, WHITE, 0xC0208020, 0, 0, true, 0, "MACHO"));
+		text(17, 16, 1, 0.3f, 1.2f, 640, 0, 20, 380, 0xFF40A040, 0, 0, 1, "base ~h~brighter ~h~twice ~b~blue ~h~brighter");
 	}
 
 	private void text(int id, int flags, int style, float width, float height, float lineWidth, float lineHeight, float x, float y, int colour,

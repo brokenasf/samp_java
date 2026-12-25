@@ -221,7 +221,7 @@ public final class Textdraws implements AutoCloseable {
 		} else if (draw.shadow() > 0) {
 			pass(quads, item, draw.shadow() * item.sx, draw.shadow() * item.sy, draw.background(), true);
 		}
-		pass(quads, item, 0, 0, hovered ? hover : draw.colour(), hovered);
+		pass(quads, item, 0, 0, hovered ? hover : draw.colour(), false);
 		quads.draw(graphics);
 	}
 
@@ -324,7 +324,7 @@ public final class Textdraws implements AutoCloseable {
 				run.append(c == '_' ? ' ' : c);
 			} else if (token.equals("h")) {
 				flush(line, run, colour);
-				colour = brighter(colour == Lettering.BASE ? 0xE1E1E1 : colour);
+				colour = colour < 0 ? colour - 1 : Lettering.brighter(colour);
 			} else if (colour(token) >= 0) {
 				flush(line, run, colour);
 				colour = colour(token);
@@ -381,15 +381,6 @@ public final class Textdraws implements AutoCloseable {
 			case "l" -> 0;
 			default -> -1;
 		};
-	}
-
-	private static int brighter(int rgb) {
-		int result = 0;
-		for (int shift = 0; shift < 24; shift += 8) {
-			int value = rgb >> shift & 255;
-			result |= Math.min(255, value + value / 2) << shift;
-		}
-		return result;
 	}
 
 	/** Name of the key bound to an action of the game. */

@@ -12,6 +12,7 @@ import run.samp.gta.model.Mesh;
 import run.samp.gta.model.Texture;
 import run.samp.gta.skin.SkinBaker;
 import run.samp.gta.vehicle.Look;
+import run.samp.gta.vehicle.VehicleModel;
 import run.samp.net.message.HudMessages.Textdraw;
 
 /** Picture of a map object, a vehicle or a skin for a textdraw, drawn on the processor. */
@@ -56,6 +57,9 @@ final class ModelPreview {
 		float distance = (vehicle ? 1 + 2 * radius : 0.1f + 2.25f * radius) * draw.zoom();
 		if (vehicle) {
 			centre.zero();
+			if (map.vehicle(model).kind == VehicleModel.Kind.BOAT) {
+				distance = 5.5f + 2.5f * radius;
+			}
 		} else if (statue != null) {
 			centre.set(0, 0, draw.model() == TALLER ? -0.15f : -0.05f);
 			distance = 2.25f * draw.zoom();

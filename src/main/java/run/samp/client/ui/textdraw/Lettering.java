@@ -25,7 +25,7 @@ import run.samp.net.raknet.Bits;
  * face: the sheets have no Russian alphabet, and localized ones replace Latin capitals with Russian ones.
  */
 public final class Lettering implements AutoCloseable {
-	/** Colour of a run that keeps the colour of the whole text. */
+	/** Colour of a run that keeps the colour of the whole text; each number below is one step brighter. */
 	public static final int BASE = -1;
 	/** Heights in units of the vertical letter scale. */
 	static final float HEIGHT = 20;
@@ -343,13 +343,30 @@ public final class Lettering implements AutoCloseable {
 		return new Quads(layout.alphabet.picture);
 	}
 
+	static int brighter(int rgb) {
+		int result = 0;
+		for (int shift = 0; shift < 24; shift += 8) {
+			int value = rgb >> shift & 255;
+			result |= Math.min(255, value + value / 2) << shift;
+		}
+		return result;
+	}
+
+	private static int colour(int run, int argb) {
+		int rgb = run < 0 ? argb & 0xFFFFFF : run;
+		for (int step = run; step < BASE; step++) {
+			rgb = brighter(rgb);
+		}
+		return argb & 0xFF000000 | rgb;
+	}
+
 	/** Adds one line; a forced colour replaces the colours of the runs. */
 	public static void paint(Quads quads, Layout layout, Line line, float x, float y, int argb, boolean forced) {
 		for (Placed placed : line.glyphs) {
 			Glyph glyph = placed.glyph;
 			float left = x + placed.x + glyph.left * layout.cell;
 			quads.add(left, y, left + glyph.width * layout.cell, y + glyph.height * layout.rise, glyph.u0, glyph.v0, glyph.u1, glyph.v1,
-					forced || placed.rgb == BASE ? argb : argb & 0xFF000000 | placed.rgb);
+					forced ? argb : colour(placed.rgb, argb));
 		}
 	}
 }

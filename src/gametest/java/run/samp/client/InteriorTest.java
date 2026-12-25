@@ -54,9 +54,9 @@ public final class InteriorTest implements FabricClientGameTest {
 			look("office", 90);
 
 			// Furnished by the map itself.
-			enter(10, 363, -75, 1002.5f);
+			enter(10, 363, -75, 1001.5f);
 			look("burger-shot", 315);
-			enter(15, 207.7f, -111, 1006.1f);
+			enter(15, 207.7f, -109, 1005.5f);
 			look("clothes", 180);
 		} catch (IOException error) {
 			throw new IllegalStateException(error);

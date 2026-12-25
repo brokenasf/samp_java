@@ -64,6 +64,8 @@ public final class Traffic {
 	/** Metres per second from which wheels throw up water, and those sideways at which tyres smoke. */
 	private static final float SPRAY = 5;
 	private static final float SLIDE = 3.5f;
+	/** Drops from one wheel in a tick. */
+	private static final int SPLASHES = 8;
 	/** A wheel higher than this over the ground touches nothing. */
 	private static final double GROUNDED = 1.6;
 	private static final int BURN_TICKS = 100;
@@ -1090,7 +1092,7 @@ public final class Traffic {
 				level.addParticle(ParticleTypes.POOF, at.x, floor + 0.15, at.z, speed.x * 0.004, 0.03, -speed.y * 0.004);
 			}
 			if (wet) {
-				for (int i = 0; i < 3; i++) {
+				for (int i = 0; i < SPLASHES; i++) {
 					level.addParticle(ParticleTypes.SPLASH, at.x, floor + 0.1, at.z, -speed.x * 0.01, 0.15, speed.y * 0.01);
 				}
 			}

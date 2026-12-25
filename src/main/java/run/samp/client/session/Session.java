@@ -108,6 +108,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final GtaMap map;
 	private final InetSocketAddress server;
 	private final String nick;
+	private final String password;
 	private final String key;
 	private final Queue<Runnable> events = new ConcurrentLinkedQueue<>();
 	private final Physics physics;
@@ -166,7 +167,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private Vec3 anchor = new Vec3(2495.3, 12.5, 1687.0);
 	private boolean closed;
 
-	public Session(GtaMap map, InetSocketAddress server, String nick, String key) {
+	public Session(GtaMap map, InetSocketAddress server, String nick, String password, String key) {
+		this.password = password;
 		this.map = map;
 		this.server = server;
 		this.nick = nick;
@@ -598,7 +600,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		for (Runnable event = events.poll(); event != null; event = events.poll()) {
 			event.run();
-			if (closed) {
+			// The server may have closed the connection just now, and the player is gone with the level.
+			if (closed || client.player != player) {
 				return;
 			}
 		}
@@ -677,7 +680,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		time(hour);
 		try {
-			link = new Link(server, "", this);
+			link = new Link(server, password, this);
 			reports = new Reports(link);
 			link.start();
 			notice(Words.of("connecting", server.getHostString() + ":" + server.getPort()));

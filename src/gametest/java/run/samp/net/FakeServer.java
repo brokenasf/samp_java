@@ -47,6 +47,8 @@ public final class FakeServer implements AutoCloseable {
 	/** For the fight: the way hits are measured, no running player, and what the client has sent. */
 	public volatile int compensation;
 	public volatile boolean still;
+	/** Empty when everybody may enter. */
+	public volatile String password = "";
 	/** An empty world without the usual scene. */
 	public volatile boolean empty;
 	public volatile int keys;
@@ -104,7 +106,7 @@ public final class FakeServer implements AutoCloseable {
 	private void receive(DatagramPacket packet) throws IOException {
 		byte[] wire = Arrays.copyOf(packet.getData(), packet.getLength());
 		if (wire.length > 4 && wire[0] == 'S' && wire[1] == 'A' && wire[2] == 'M' && wire[3] == 'P') {
-			byte[] reply = new Bits().raw(Arrays.copyOf(wire, 11)).u8(0).u16(37).u16(500).string32("Тестовый сервер")
+			byte[] reply = new Bits().raw(Arrays.copyOf(wire, 11)).u8(password.isEmpty() ? 0 : 1).u16(37).u16(500).string32("Тестовый сервер")
 					.string32("freeroam").string32("Russian").bytes();
 			socket.send(new DatagramPacket(reply, reply.length, packet.getSocketAddress()));
 			return;
@@ -137,7 +139,11 @@ public final class FakeServer implements AutoCloseable {
 		int id = in.u8();
 		received.computeIfAbsent(id, key -> new CopyOnWriteArrayList<>()).add(in.bytes());
 		switch (id) {
-			case 11 -> delivery.send(new Bits().u8(12).string8(CHALLENGE), Datagram.RELIABLE, 0);
+			case 11 -> {
+				byte[] rest = in.bytes();
+				String given = rest.length < 2 ? "" : new String(rest, 1, rest.length - 1, Bits.TEXT).replace("\0", "");
+				delivery.send(given.equals(password) ? new Bits().u8(12).string8(CHALLENGE) : new Bits().u8(37), Datagram.RELIABLE, 0);
+			}
 			case 12 -> {
 				String answer = in.string8();
 				log.add("auth " + answer.equals("4597211CAB0D1A5B6D39E461B0C598D005D95090"));

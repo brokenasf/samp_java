@@ -1,5 +1,8 @@
 package run.samp.client.world;
 
+import java.util.Locale;
+import java.util.Set;
+
 import net.minecraft.util.Util;
 
 import org.jspecify.annotations.Nullable;
@@ -7,8 +10,8 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.world.people.Gait;
 import run.samp.gta.anim.Animation;
 import run.samp.gta.anim.Animations;
-import run.samp.gta.anim.Walks;
 import run.samp.gta.anim.Puppet;
+import run.samp.gta.anim.Walks;
 import run.samp.net.raknet.Bits;
 
 /** The clips of the original game that a player or an actor performs over the movement of Minecraft. */
@@ -48,7 +51,9 @@ public final class Acting {
 	private static final String[][] DANCES = {{"wop", "dance_loop"}, {"gfunk", "dance_loop"}, {"runningman", "dance_loop"},
 			{"strip", "str_loop_b"}};
 	/** Movements that the packets do not tell from ordinary steps, by the beginnings of the clip names. */
-	private static final String[] TOLD = {"car_", "climb_", "ev_", "crouch_roll", "getup", "kd_", "ko_"};
+	private static final String[] TOLD = {"car_", "climb_", "ev_", "crouch_roll", "getup", "kd_", "ko_", "jump_", "fall_"};
+	/** Those of them that go on until the next one. */
+	private static final Set<String> ENDLESS = Set.of("jump_glide", "fall_glide", "fall_fall");
 
 	/** One clip with its own clock. */
 	private final class Track {
@@ -309,7 +314,7 @@ public final class Acting {
 		if (clip == null) {
 			steps.end();
 		} else if (!steps.running() || steps.clip != clip) {
-			boolean loop = told == 0 && next.loop;
+			boolean loop = told == 0 ? next.loop : ENDLESS.contains(clip.name.toLowerCase(Locale.ROOT));
 			steps.play(clip, STEP_RATE, loop, true, true, !loop, 0);
 		}
 	}

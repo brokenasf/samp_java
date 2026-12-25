@@ -174,6 +174,11 @@ public final class Samp implements ClientModInitializer {
 
 	/** Opens the server; problems are shown over the given screen. */
 	public static void connect(Screen parent, String address, String nick) {
+		connect(parent, address, nick, "");
+	}
+
+	/** The password goes to the server only and is kept nowhere. */
+	public static void connect(Screen parent, String address, String nick, String password) {
 		Minecraft client = Minecraft.getInstance();
 		InetSocketAddress target = Query.parse(address);
 		Path root = gamePath();
@@ -188,7 +193,7 @@ public final class Samp implements ClientModInitializer {
 		client.gui.setScreen(new GenericMessageScreen(Component.literal(Words.of("loading"))));
 		map(root).thenApplyAsync(loaded -> {
 			try {
-				return new Session(loaded, Query.resolve(target), nick, key());
+				return new Session(loaded, Query.resolve(target), nick, password, key());
 			} catch (UnknownHostException error) {
 				throw new java.io.UncheckedIOException(Words.of("unknown_address", target.getHostString()), error);
 			}

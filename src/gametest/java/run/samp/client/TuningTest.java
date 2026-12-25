@@ -66,13 +66,26 @@ public final class TuningTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		context.waitFor(client -> Samp.session().settled(), 1200);
 		context.takeScreenshot("tuning-door");
-		context.getInput().holdKey(options -> options.keyUp);
-		context.waitFor(client -> Samp.session().traffic().ridden().position()[0] < -2717, 200);
-		context.getInput().releaseKey(options -> options.keyUp);
-		context.getInput().holdKey(options -> options.keyJump);
-		for (int i = 0; i < 100 && !context.computeOnClient(client -> tuning().busy()); i++) {
+		// Slowly in, as a player would, and a full stop on the place of the shop.
+		boolean pressed = false;
+		for (int i = 0; i < 300 && !context.computeOnClient(client -> tuning().busy()); i++) {
+			boolean push = context.computeOnClient(client -> {
+				var car = Samp.session().traffic().ridden();
+				return car.position()[0] > -2721 && car.speed() < 12;
+			});
+			if (push != pressed) {
+				pressed = push;
+				if (push) {
+					context.getInput().releaseKey(options -> options.keyJump);
+					context.getInput().holdKey(options -> options.keyUp);
+				} else {
+					context.getInput().releaseKey(options -> options.keyUp);
+					context.getInput().holdKey(options -> options.keyJump);
+				}
+			}
 			context.waitTick();
 		}
+		context.getInput().releaseKey(options -> options.keyUp);
 		check(context.computeOnClient(client -> tuning().busy()), "the shop did not take the car at " + context.computeOnClient(
 				client -> Arrays.toString(Samp.session().traffic().ridden().position()) + ", speed " + Samp.session().traffic().ridden().speed()));
 		context.getInput().releaseKey(options -> options.keyJump);

@@ -139,7 +139,7 @@ public final class EditorTest implements FabricClientGameTest {
 		float[] at = context.computeOnClient(client -> editor().spot(BARREL, client.getWindow().getWidth(), client.getWindow().getHeight()));
 		cursor(at);
 		context.takeScreenshot("editor-choice");
-		context.getInput().pressMouse(0);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
 		context.waitTicks(10);
 		check(server.received.containsKey(1000 + SELECT), "the choice was not sent");
 		Bits in = new Bits(server.received.get(1000 + SELECT).getLast());

@@ -76,7 +76,7 @@ public final class MapScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
-		if (event.button() != 1) {
+		if (!event.isRightMouse()) {
 			return super.mouseClicked(event, twice);
 		}
 		float[] at = place(event.x(), event.y());

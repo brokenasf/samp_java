@@ -70,7 +70,11 @@ public final class TuningTest implements FabricClientGameTest {
 		context.waitFor(client -> Samp.session().traffic().ridden().position()[0] < -2717, 200);
 		context.getInput().releaseKey(options -> options.keyUp);
 		context.getInput().holdKey(options -> options.keyJump);
-		context.waitFor(client -> tuning().busy(), 200);
+		for (int i = 0; i < 100 && !context.computeOnClient(client -> tuning().busy()); i++) {
+			context.waitTick();
+		}
+		check(context.computeOnClient(client -> tuning().busy()), "the shop did not take the car at " + context.computeOnClient(
+				client -> Arrays.toString(Samp.session().traffic().ridden().position()) + ", speed " + Samp.session().traffic().ridden().speed()));
 		context.getInput().releaseKey(options -> options.keyJump);
 		context.waitFor(client -> tuning().page() != null, 200);
 		shot("tuning-menu");

@@ -97,7 +97,7 @@ public final class ControlsTest implements FabricClientGameTest {
 		context.takeScreenshot("map");
 		int marks = server.log.size();
 		context.getInput().setCursorPos(500, 200);
-		context.getInput().pressMouse(1);
+		context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_RIGHT);
 		context.waitTicks(10);
 		check(server.log.subList(marks, server.log.size()).stream().anyMatch(line -> line.startsWith("map ")), "the mark was not sent: " + server.log);
 		context.takeScreenshot("map-mark");

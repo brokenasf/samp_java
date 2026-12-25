@@ -13,7 +13,6 @@ import run.samp.gta.map.Transform;
 
 /** A free cursor over the world: the right button turns the camera, the movement keys walk. */
 public abstract class WorldScreen extends Screen {
-	private static final int RIGHT_BUTTON = 1;
 	private static final float THICK = 1.5f;
 
 	final Editor editor;
@@ -51,7 +50,7 @@ public abstract class WorldScreen extends Screen {
 
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-		if (event.button() == RIGHT_BUTTON) {
+		if (event.isRightMouse()) {
 			editor.look(dx * gui(), dy * gui());
 			return true;
 		}

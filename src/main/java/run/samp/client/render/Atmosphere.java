@@ -302,7 +302,8 @@ public final class Atmosphere implements AutoCloseable {
 
 	/** Lamps of an object of the map; each has a place, a colour, the size of its glow and its reach. */
 	void shine(List<float[]> lights, Transform t) {
-		float burning = indoors ? 0.35f : weather.lamps();
+		// The light of interiors is painted on their walls already.
+		float burning = indoors ? 0 : weather.lamps();
 		for (float[] light : lights) {
 			if (light[8] > 0) {
 				signal(light, t);

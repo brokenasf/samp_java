@@ -345,6 +345,22 @@ public final class SampTest implements FabricClientGameTest {
 	/** Places where the light is hard: poses, hands, water in the fog, dry ground under a bridge, traffic lights, other cameras. */
 	private static void corners(ClientGameTestContext context, FakeServer server) {
 		context.runOnClient(client -> client.getWindow().setWindowed(1920, 1080));
+		say(context, "/interior");
+		stand(context, -25.9, -185.9, 1003.5, 0, 5, net.minecraft.client.CameraType.FIRST_PERSON);
+		for (int hour : new int[] {0, 12, 19}) {
+			say(context, "/st " + hour);
+			for (String quality : new String[] {"low", "high"}) {
+				say(context, "/effects " + quality);
+				context.waitTicks(20);
+				context.takeScreenshot("shop-" + hour + "-" + quality);
+			}
+		}
+		say(context, "/street");
+		say(context, "/sw 8");
+		say(context, "/st 22");
+		stand(context, 2495, -1680, 13.5, 90, 8, net.minecraft.client.CameraType.THIRD_PERSON_BACK);
+		context.waitTicks(130);
+		context.takeScreenshot("rain-night");
 		say(context, "/sw 1");
 		say(context, "/st 8");
 		server.push(156, new Bits().u8(0));
@@ -359,6 +375,7 @@ public final class SampTest implements FabricClientGameTest {
 		pose(context, server, "ped", "seat_idle");
 		context.waitTicks(30);
 		context.takeScreenshot("pose-sitting");
+		server.push(87, new Bits().u16(context.computeOnClient(client -> Samp.session().people().own.id)));
 		say(context, "/street");
 		say(context, "/st 10");
 		stand(context, 2488, -1665, 13.5, 60, 5, net.minecraft.client.CameraType.FIRST_PERSON);
@@ -385,19 +402,20 @@ public final class SampTest implements FabricClientGameTest {
 		say(context, "/sw 8");
 		// The nearest road under a bridge, looking out of it.
 		double[] bridge = context.computeOnClient(client -> {
-			for (int far = 10; far < 160; far += 4) {
+			for (int far = 10; far < 260; far += 4) {
 				for (int turn = 0; turn < 64; turn++) {
 					double x = 2490 + Math.cos(turn * Math.PI / 32) * far;
 					double z = 1668 + Math.sin(turn * Math.PI / 32) * far;
 					double road = Samp.session().floor(x, z, 15);
 					// Wide enough for a road, and the open sky further on.
-					if (!under(x, z, road) || !under(x + 3, z, road) || !under(x - 3, z, road) || !under(x, z + 3, road) || !under(x, z - 3, road)) {
+					if (!under(x, z, road) || !under(x + 5, z, road) || !under(x - 5, z, road) || !under(x, z + 5, road) || !under(x, z - 5, road)) {
 						continue;
 					}
-					for (int side = 0; side < 4; side++) {
+					for (int side = 0; side < 2; side++) {
 						double outX = x - Math.sin(side * Math.PI / 2) * 14;
 						double outZ = z + Math.cos(side * Math.PI / 2) * 14;
-						if (Math.abs(Samp.session().floor(outX, outZ, 60) - road) < 1) {
+						if (Math.abs(Samp.session().floor(outX, outZ, 60) - road) < 1
+								&& Math.abs(Samp.session().floor(2 * x - outX, 2 * z - outZ, 60) - road) < 1) {
 							return new double[] {x, -z, road, side * 90};
 						}
 					}

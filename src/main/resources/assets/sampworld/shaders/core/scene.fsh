@@ -103,7 +103,7 @@ void main() {
     if (wet > 0.01) {
         puddle = smoothstep(0.42, 0.68, noise(ground * 0.23) * 0.7 + noise(ground * 0.9) * 0.3);
         float mirror = pow(1.0 - max(dot(-look, normal), 0.0), 3.0);
-        color *= 1.0 - wet * (0.1 + 0.18 * puddle);
+        color *= 1.0 - wet * (0.1 + 0.18 * puddle) * mix(0.4, 1.0, day);
         color = mix(color, SkyBottom.rgb * 1.5 + 0.03, wet * mirror * (0.3 + 0.6 * puddle) * (1.0 - smoothstep(60.0, 220.0, away)));
     }
 
@@ -130,7 +130,7 @@ void main() {
         }
         // Many lamps together do not burn the ground out.
         added /= 1.0 + 0.9 * max(added.r, max(added.g, added.b));
-        color += (base * 6.0 + 0.03) * added * Air.z + shine * wet * (0.3 + 0.9 * puddle) * Air.z;
+        color += (base * 8.0 + 0.045) * added * Air.z + shine * wet * (0.3 + 0.9 * puddle) * Air.z;
     }
 
     color = aired(color, position, look, away);

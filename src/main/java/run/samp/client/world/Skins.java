@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 
 import com.mojang.blaze3d.platform.NativeImage;
 
@@ -22,6 +23,7 @@ import net.minecraft.world.entity.player.PlayerSkin;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
+import run.samp.gta.skin.Figurine;
 import run.samp.gta.skin.SkinBaker;
 
 /** Player skins painted from GTA peds, one texture for every ped seen so far. Used from the render thread only. */
@@ -36,6 +38,8 @@ public final class Skins implements AutoCloseable {
 
 	private final CompletableFuture<SkinBaker> baker;
 	private final Map<Integer, Slot> slots = new HashMap<>();
+	/** Asked for from any thread. */
+	private final Map<Integer, Figurine> figurines = new ConcurrentHashMap<>();
 	private boolean closed;
 
 	public Skins(Path game) {
@@ -62,13 +66,15 @@ public final class Skins implements AutoCloseable {
 		return slot == null ? null : slot.skin;
 	}
 
-	/** The ped for a picture; null when it has none. Waits for the files, so not for the render thread. */
-	public SkinBaker.@Nullable Statue statue(int id) {
-		try {
-			return UNDRESSED.contains(id) ? null : baker.join().statue(id);
-		} catch (IOException error) {
-			throw new UncheckedIOException(error);
-		}
+	/** The figure for a picture; null when the skin has none. Waits for the files, so not for the render thread. */
+	public @Nullable Figurine figurine(int id) {
+		return UNDRESSED.contains(id) ? null : figurines.computeIfAbsent(id, skin -> {
+			try {
+				return Figurine.of(baker.join().bake(skin));
+			} catch (IOException error) {
+				throw new UncheckedIOException(error);
+			}
+		});
 	}
 
 	private void paint(int id, Slot slot) {

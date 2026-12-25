@@ -165,40 +165,6 @@ public final class SkinBaker {
 		return figure;
 	}
 
-	/** The ped itself, standing straight; the slot of a part is the number of its texture. */
-	public record Statue(Mesh mesh, List<Texture> textures) {
-	}
-
-	/** Triangles of a skin for pictures of it. Safe from any thread. */
-	public Statue statue(int id) throws IOException {
-		Figure figure = figure(id);
-		Map<Paint, List<Triangle>> painted = new LinkedHashMap<>();
-		for (Triangle triangle : figure.triangles) {
-			painted.computeIfAbsent(triangle.paint, paint -> new ArrayList<>()).add(triangle);
-		}
-		int corners = figure.triangles.size() * 3;
-		Mesh mesh = new Mesh();
-		mesh.positions = new float[corners * 3];
-		mesh.coords = new float[corners * 2];
-		mesh.indices = new int[corners];
-		List<Texture> textures = new ArrayList<>();
-		int next = 0;
-		for (Map.Entry<Paint, List<Triangle>> entry : painted.entrySet()) {
-			Paint paint = entry.getKey();
-			int first = next;
-			for (Triangle triangle : entry.getValue()) {
-				for (int k = 0; k < 3; k++) {
-					System.arraycopy(triangle.corners, k * 5, mesh.positions, next * 3, 3);
-					System.arraycopy(triangle.corners, k * 5 + 3, mesh.coords, next * 2, 2);
-					mesh.indices[next] = next++;
-				}
-			}
-			mesh.parts.add(new Mesh.Part(textures.size(), new Mesh.Material(null, paint.red, paint.green, paint.blue, 255), first, next - first));
-			textures.add(paint.texture);
-		}
-		return new Statue(mesh, textures);
-	}
-
 	private void dress(Figure figure, String model, String txd) throws IOException {
 		ByteBuffer data = archive.read(model + ".dff");
 		if (data == null) {

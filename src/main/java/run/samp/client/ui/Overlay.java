@@ -174,6 +174,11 @@ public final class Overlay implements AutoCloseable {
 		return editor;
 	}
 
+	/** Number of the textdraws written into the log. */
+	public int describe() {
+		return textdraws.describe();
+	}
+
 	public Hud hud() {
 		return hud;
 	}

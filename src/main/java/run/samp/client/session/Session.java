@@ -700,6 +700,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	/** Sends a chat line or a command; false keeps it from Minecraft. */
 	public boolean say(String text) {
+		if (text.strip().equalsIgnoreCase("/tdlog") && overlay != null) {
+			show(Component.literal(Words.of("tdlog", overlay.describe())));
+			return false;
+		}
 		String effects = Atmosphere.command(text);
 		if (effects != null) {
 			client.gui.hud.getChat().addClientSystemMessage(Component.translatable(effects));

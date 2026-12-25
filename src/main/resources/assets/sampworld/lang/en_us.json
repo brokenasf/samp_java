@@ -253,5 +253,6 @@
   "sampworld.effects.usage": "Usage: /effects off, low or high",
   "sampworld.effects.off": "Effects are off",
   "sampworld.effects.low": "Effects: simple",
-  "sampworld.effects.high": "Effects: all"
+  "sampworld.effects.high": "Effects: all",
+  "sampworld.tdlog": "Textdraws written into logs/latest.log: %s"
 }

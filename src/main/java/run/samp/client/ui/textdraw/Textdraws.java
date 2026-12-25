@@ -1,6 +1,7 @@
 package run.samp.client.ui.textdraw;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -115,6 +116,13 @@ public final class Textdraws implements AutoCloseable {
 	public void clear() {
 		items.clear();
 		selection = new Selection(false, 0);
+	}
+
+	/** Writes everything shown into the log, for a menu of a server that looks wrong. */
+	public int describe() {
+		items.values().forEach(item -> Samp.LOG.info("{}, colour {}, box {}, back {}, rotation {}", item.draw, Integer.toHexString(item.draw.colour()),
+				Integer.toHexString(item.draw.boxColour()), Integer.toHexString(item.draw.background()), Arrays.toString(item.draw.rotation())));
+		return items.size();
 	}
 
 	/** Test hook: every visible picture is loaded. */

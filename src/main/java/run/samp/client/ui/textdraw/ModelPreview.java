@@ -10,12 +10,12 @@ import run.samp.client.world.Skins;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Mesh;
 import run.samp.gta.model.Texture;
-import run.samp.gta.skin.SkinBaker;
+import run.samp.gta.skin.Figurine;
 import run.samp.gta.vehicle.Look;
 import run.samp.gta.vehicle.VehicleModel;
 import run.samp.net.message.HudMessages.Textdraw;
 
-/** Picture of a map object, a vehicle or a skin for a textdraw, drawn on the processor. */
+/** Picture of a map object, a vehicle or a player of Minecraft in a skin for a textdraw, drawn on the processor. */
 final class ModelPreview {
 	private static final int SIZE = 256;
 	private static final float NEAR = 0.01f;
@@ -36,13 +36,13 @@ final class ModelPreview {
 
 	/** Null when the game has no such model. */
 	static Picture.@Nullable Source render(GtaMap map, Skins skins, Textdraw draw) {
-		SkinBaker.Statue statue = draw.model() > LAST_SKIN ? null : skins.statue(draw.model());
+		Figurine figurine = draw.model() > LAST_SKIN ? null : skins.figurine(draw.model());
 		GtaMap.Model model = map.models.get(draw.model());
 		boolean vehicle = model != null && model.vehicle();
 		if (vehicle && draw.firstColour() >= 0 && draw.secondColour() >= 0) {
 			model = model.with(Look.plain(draw.firstColour(), draw.secondColour()));
 		}
-		Mesh mesh = statue != null ? statue.mesh() : model == null ? null : map.mesh(model);
+		Mesh mesh = figurine != null ? figurine.mesh() : model == null ? null : map.mesh(model);
 		if (mesh == null) {
 			return null;
 		}
@@ -60,7 +60,7 @@ final class ModelPreview {
 			if (map.vehicle(model).kind == VehicleModel.Kind.BOAT) {
 				distance = 5.5f + 2.5f * radius;
 			}
-		} else if (statue != null) {
+		} else if (figurine != null) {
 			centre.set(0, 0, draw.model() == TALLER ? -0.15f : -0.05f);
 			distance = 2.25f * draw.zoom();
 		}
@@ -78,7 +78,7 @@ final class ModelPreview {
 		}
 		ModelPreview preview = new ModelPreview(draw.background());
 		for (Mesh.Part part : mesh.parts) {
-			Texture texture = statue != null ? statue.textures().get(part.slot())
+			Texture texture = figurine != null ? figurine.textures().get(part.slot())
 					: part.material().texture() == null ? null : map.texture(model.txd(), part.material().texture());
 			for (int i = part.first(); i < part.first() + part.count(); i += 3) {
 				preview.triangle(mesh, screen, mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2], part.material(), texture);

@@ -253,5 +253,6 @@
   "sampworld.effects.usage": "Использование: /effects off, low или high",
   "sampworld.effects.off": "Эффекты выключены",
   "sampworld.effects.low": "Эффекты: простые",
-  "sampworld.effects.high": "Эффекты: все"
+  "sampworld.effects.high": "Эффекты: все",
+  "sampworld.tdlog": "Текстдравы записаны в logs/latest.log: %s"
 }

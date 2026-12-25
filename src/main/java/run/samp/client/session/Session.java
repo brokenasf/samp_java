@@ -68,7 +68,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private static final int BULLET = 206;
 	private static final int MAP_MARK = 119;
 	/** Reasons of damage and death, and the part of the body, by the numbers of the protocol. */
-	private static final int EXPLOSION = 51;
+	private static final int UNKNOWN = 255;
 	private static final int FALL = 54;
 	private static final int TORSO = 3;
 	private static final int DEATH_TICKS = 60;
@@ -423,7 +423,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return;
 		}
 		Keys.apply(client);
-		combat.control(player, stage == Stage.PLAYING && !frozen());
+		boolean alive = stage == Stage.PLAYING && !spectating;
+		combat.control(player, alive && controllable && !boarding.held(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
 		while (client.options.keySwapOffhand.consumeClick()) {
 			if (!body.cancel()) {
 				board(player, false);
@@ -454,8 +455,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			float yaw = own.yaw();
 			player.setYRot(player.getYRot() + Mth.wrapDegrees(yaw - course));
 			course = yaw;
-			player.setYBodyRot(yaw);
-			player.setYHeadRot(yaw);
+			player.setYBodyRot(combat.leaning() ? player.getYRot() : yaw);
+			player.setYHeadRot(combat.leaning() ? player.getYRot() : yaw);
 		}
 		if (own != null && traffic.jacked()) {
 			teleport(traffic.leave());
@@ -563,7 +564,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				&& (traffic.ridden() == null ? body.confine(player) : traffic.seat() == 0 && body.confine(traffic.ridden()))) {
 			overlay.message("Stay within the ~r~world boundries", 1000, 5);
 		}
-		if (stage == Stage.DEAD && --deathTicks <= 0) {
+		if (stage == Stage.DEAD && !spectating && --deathTicks <= 0) {
 			revive();
 		}
 		if (!selecting()) {
@@ -577,18 +578,18 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (spectating && stage != Stage.JOINING) {
 			reports.spectating(player);
 		} else if (stage == Stage.PLAYING) {
-			reports.playing(player, traffic, people.own, body, combat, health, armour, money);
 			Bits target = gaze.tick(player.getEyePosition(), player.getLookAngle());
 			if (target != null) {
 				link.rpc(168, target);
 			}
+			reports.playing(player, traffic, people.own, body, combat, health, armour, money);
 			if (traffic.ridden() == null) {
 				pickups.touch(player.position(), index -> link.rpc(131, new Bits().u32(index)));
 			}
 		}
 		if (stage != Stage.JOINING && traffic.report(link, player.position()) && stage == Stage.PLAYING) {
 			health = 0;
-			die(EXPLOSION, NOBODY);
+			die(UNKNOWN, NOBODY);
 		}
 	}
 
@@ -624,6 +625,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		// Armour does not help against falls.
 		link.rpc(115, new Bits().bit(true).u16(NOBODY).f32(damage).u32(FALL).u32(TORSO));
+		combat.fallen();
 		health = Math.max(0, health - damage);
 		if (health <= 0) {
 			die(FALL, NOBODY);
@@ -786,7 +788,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			case 139 -> {
 				Messages.Init init = Messages.init(in);
 				people.own(init.player());
-				combat.begin(init.player(), init.compensation());
+				combat.begin(init.player(), init.compensation(), init.friendlyFire() != 0);
 				traffic.manual(init.manualVehicles());
 				classes = init.classes();
 				time(init.hour());
@@ -906,7 +908,15 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			case 15 -> controllable = in.u8() != 0;
 			case 14 -> {
 				health = in.f32();
-				if (health <= 0 && stage == Stage.PLAYING && !spectating) {
+				if (health <= 0 && stage == Stage.PLAYING) {
+					if (spectating) {
+						// The original spawns the watcher and lets him die at once.
+						spectating = false;
+						if (!reselect) {
+							enter();
+						}
+						health = 0;
+					}
 					die(combat.death().reason(), combat.death().killer());
 				}
 			}
@@ -974,8 +984,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	private void die(int reason, int killer) {
+		if (traffic.ridden() != null && traffic.seat() == 0) {
+			reports.lost(traffic, people.own, armour);
+		}
 		traffic.leave();
 		link.rpc(53, new Bits().u8(reason).u16(killer));
+		body.sober();
+		controllable = true;
 		anchor = client.player.position();
 		stage = Stage.DEAD;
 		deathTicks = DEATH_TICKS;

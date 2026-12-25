@@ -67,6 +67,14 @@ public final class Combat {
 	private static final int TORSO = 3;
 	private static final int KEY_FIRE = 4;
 	private static final int KEY_AIM = 128;
+	/** The second fire button of a vehicle and the two that look aside. */
+	private static final int KEY_ACTION = 1;
+	private static final int KEY_RIGHT = 64;
+	private static final int KEY_LEFT = 256;
+	private static final int FALL = 54;
+	/** Milliseconds between the shots of a driver. */
+	private static final int SIDE_PERIOD = 70;
+	private static final double SIDE_SPREAD = 0.05;
 	/** Players take a third of the damage in weapon.dat. */
 	private static final float SCALE = 0.33f;
 	private static final int NO_TEAM = 255;
@@ -92,6 +100,8 @@ public final class Combat {
 	private static final int CAMERA_ROCKET = 8;
 	private static final int CAMERA_PHOTO = 46;
 	private static final int CAMERA_AIM = 53;
+	private static final int CAMERA_CAR = 18;
+	private static final int CAMERA_LEANING = 55;
 	private static final int FULL_ZOOM = 63;
 	/** Metres per tick, as the clips of walking with a raised weapon go. */
 	private static final double AIM_WALK = 1.85;
@@ -118,7 +128,18 @@ public final class Combat {
 	private int ownId = -1;
 	/** 0 when the server does not take hits from the client, 1 and 2 are the two ways to measure offsets. */
 	private int compensation;
+	/** Bullets of the own team do not hurt the own vehicle. */
+	private boolean friendly;
 	private boolean active;
+	/** The player may use the hands. */
+	private boolean able;
+	/** A passenger who has leaned out with a weapon. */
+	private boolean leaning;
+	private boolean driving;
+	/** The weapon from before the player took the wheel. */
+	private int kept;
+	/** Buttons of the vehicle. */
+	private int pressed;
 	private boolean trigger;
 	private boolean aiming;
 	private double recoil;
@@ -159,8 +180,9 @@ public final class Combat {
 	}
 
 	/** Start of a game mode. */
-	public void begin(int player, int shots) {
+	public void begin(int player, int shots, boolean friendlyFire) {
 		ownId = player;
+		friendly = friendlyFire;
 		compensation = shots == 1 || shots == 2 ? shots : 0;
 	}
 
@@ -211,18 +233,40 @@ public final class Combat {
 		}
 	}
 
+	/** The next death without another cause is the end of this fall. */
+	public void fallen() {
+		death = new Death(FALL, Arsenal.NOBODY);
+	}
+
 	public Death death() {
 		return death;
 	}
 
 	// ---------- controls ----------
 
-	/** Reads the controls before the player moves and keeps Minecraft from using them. */
-	public void control(LocalPlayer player, boolean allowed) {
+	/**
+	 * Reads the controls before the player moves and keeps Minecraft from using them.
+	 *
+	 * @param alive a player who cannot move can still be hurt
+	 * @param buttons those of {@code Keys.extra}
+	 */
+	public void control(LocalPlayer player, boolean allowed, boolean alive, int buttons, boolean horn) {
+		boolean riding = traffic.ridden() != null;
+		boolean wheel = riding && traffic.seat() == 0;
+		if (wheel && !driving) {
+			kept = arsenal.weapon();
+		} else if (!wheel && driving) {
+			arsenal.arm(kept);
+		}
+		driving = wheel;
+		if (wheel) {
+			arsenal.drive();
+		}
+		pressed = buttons;
 		Options options = client.options;
 		for (int i = 0; i < Inventory.getSelectionSize(); i++) {
 			while (options.keyHotbarSlots[i].consumeClick()) {
-				if (allowed) {
+				if (allowed && !riding) {
 					arsenal.select(i);
 				}
 			}
@@ -232,16 +276,20 @@ public final class Combat {
 		boolean clicked = drain(options.keyAttack);
 		drain(options.keyUse);
 		boolean free = allowed && client.gui.screen() == null;
-		active = allowed;
-		trigger = free && (options.keyAttack.isDown() || clicked);
+		active = alive;
+		able = allowed;
+		trigger = free && (options.keyAttack.isDown() || clicked || riding && (buttons & KEY_FIRE) != 0);
 		boolean first = options.getCameraType().isFirstPerson();
 		int weapon = arsenal.weapon();
-		aiming = free && Guns.aimed(weapon) && (options.keyUse.isDown() || first && (trigger || self.pending) && Guns.bullets(weapon));
+		boolean ready = weapon != Guns.FISTS && weapon != Guns.PARACHUTE && arsenal.loaded();
+		leaning = alive && riding && !wheel && ready && (leaning || free && horn);
+		traffic.lean(leaning);
+		aiming = free && !riding && Guns.aimed(weapon) && (options.keyUse.isDown() || first && (trigger || self.pending) && Guns.bullets(weapon));
 		if (scoped()) {
 			zoom = Math.clamp(zoom * (float) Math.pow(1.25, -turn), 1.5f, 12);
 		} else {
 			zoom = 4;
-			if (turn != 0 && allowed) {
+			if (turn != 0 && allowed && !riding) {
 				arsenal.turn(turn > 0 ? 1 : -1);
 			}
 		}
@@ -271,7 +319,12 @@ public final class Combat {
 	}
 
 	public boolean aiming() {
-		return aiming;
+		return aiming || leaning;
+	}
+
+	/** Whether the player shoots out of a vehicle as a passenger. */
+	public boolean leaning() {
+		return leaning;
 	}
 
 	/** The camera is in the scope of the weapon. */
@@ -290,6 +343,9 @@ public final class Combat {
 
 	/** Keys of the movement packet that belong to combat. */
 	public int keys() {
+		if (traffic.ridden() != null) {
+			return trigger ? KEY_FIRE : 0;
+		}
 		return (trigger && arsenal.loaded() ? KEY_FIRE : 0) | (aiming ? KEY_AIM : 0);
 	}
 
@@ -300,7 +356,7 @@ public final class Combat {
 	}
 
 	public int cameraMode() {
-		return !aiming ? CAMERA_FOLLOW : switch (arsenal.weapon()) {
+		return leaning ? CAMERA_LEANING : traffic.ridden() != null ? CAMERA_CAR : !aiming ? CAMERA_FOLLOW : switch (arsenal.weapon()) {
 			case Guns.SNIPER -> CAMERA_SNIPER;
 			case Guns.ROCKET, Guns.HEAT_ROCKET -> CAMERA_ROCKET;
 			case Guns.CAMERA -> CAMERA_PHOTO;
@@ -310,7 +366,7 @@ public final class Combat {
 
 	/** Pitch of the raised weapon: down is positive, the place of the crosshair is taken into account. */
 	public float aimHeight() {
-		return aiming ? (float) Math.toRadians(host.look().pitch) - (centred() ? 0 : (float) Math.atan((1 - 2 * SIGHT_Y) * tangent())) : 0;
+		return aiming() ? (float) Math.toRadians(host.look().pitch) - (centred() ? 0 : (float) Math.atan((1 - 2 * SIGHT_Y) * tangent())) : 0;
 	}
 
 	/** Zoom in the low bits, then 0 for an empty clip, 1 for the last round, 2 for more and 3 for reloading. */
@@ -345,7 +401,8 @@ public final class Combat {
 
 	public void tick(LocalPlayer player) {
 		long now = now();
-		boolean fists = !active || traffic.ridden() != null;
+		boolean riding = traffic.ridden() != null;
+		boolean idle = !able || riding && !leaning && !driving;
 		boolean wasReloading = arsenal.reloading();
 		arsenal.tick(now);
 		people.own.costume.arm(arsenal.weapon(), twin(arsenal.weapon(), self));
@@ -353,21 +410,23 @@ public final class Combat {
 		if (wasReloading && !arsenal.reloading()) {
 			stance.reload(0);
 		}
-		stance.update(guns.get(arsenal.weapon(), self.skill(arsenal.weapon())), aiming, player.isCrouching(),
+		stance.update(guns.get(arsenal.weapon(), self.skill(arsenal.weapon())), aiming(), player.isCrouching(),
 				player.input.getMoveVector().lengthSquared() > 0.01f);
 		recoil *= Math.pow(CALM, (now - calmed) / 20.0);
 		calmed = now;
-		if (fists) {
+		if (idle) {
 			self.next = 0;
 			self.pending = false;
 			self.blow = null;
+		} else if (driving) {
+			aside(ownId, people.own, self, traffic.ridden(), pressed | keys(), now);
 		} else {
 			shoot(player, now);
-			fight(self, people.own, player, arsenal.weapon(), trigger && !aiming, now);
+			fight(self, people.own, player, arsenal.weapon(), trigger && !aiming && !riding, now);
 		}
 		int aimedPlayer = Arsenal.NOBODY;
 		int aimedActor = Arsenal.NOBODY;
-		if (active && aiming) {
+		if (active && aiming()) {
 			Look look = host.look();
 			Hit hit = ballistics.cast(look.eye, look.eye.add(sight(look).scale(arsenal.gun().range())), people.own, traffic.ridden(), 0);
 			aimedPlayer = hit != null && hit.kind() == Kind.PLAYER ? hit.id() : aimedPlayer;
@@ -459,7 +518,7 @@ public final class Combat {
 			return;
 		}
 		boolean rocket = weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET;
-		if (!trigger || self.pending || now < self.chainAt || rocket && !aiming || arsenal.reloading() || !arsenal.loaded()) {
+		if (!trigger || self.pending || now < self.chainAt || rocket && !aiming() || arsenal.reloading() || !arsenal.loaded()) {
 			return;
 		}
 		self.chainAt = now + THROW_TIME;
@@ -478,7 +537,7 @@ public final class Combat {
 		Vec3 muzzle = muzzle(player, client.options.getCameraType().isFirstPerson());
 		Vec3 from;
 		Vec3 to;
-		if (aiming) {
+		if (aiming()) {
 			Look look = host.look();
 			Vec3 way = sight(look);
 			if (gun.id() == Guns.SNIPER) {
@@ -502,7 +561,13 @@ public final class Combat {
 			host.bullet(bullet(gun.id(), Ballistics.game(from), hit));
 		}
 		// The line is three times longer than the reach of the bullet.
-		if (hit == null || hit.person() == null || gun.id() != Guns.SNIPER && hit.point().distanceTo(muzzle) > gun.range()) {
+		if (hit == null || gun.id() != Guns.SNIPER && hit.point().distanceTo(muzzle) > gun.range()) {
+			return;
+		}
+		if (hit.kind() == Kind.VEHICLE) {
+			traffic.hit(traffic.vehicle(hit.id()), hit.point(), gun.damage() * load(gun), false);
+		}
+		if (hit.person() == null) {
 			return;
 		}
 		int pellets = Guns.pellets(gun.id()) ? pellets(gun, muzzle, hit.point(), hit.person().body) : 1;
@@ -549,9 +614,13 @@ public final class Combat {
 		return out.u8(weapon);
 	}
 
+	private static int load(Guns.Gun gun) {
+		return !Guns.pellets(gun.id()) ? 1 : gun.id() == Guns.COMBAT_SHOTGUN ? 8 : 15;
+	}
+
 	/** How many pellets of a shotgun meet the body: one goes straight, the others spread around it. */
 	private static int pellets(Guns.Gun gun, Vec3 from, Vec3 point, AbstractClientPlayer body) {
-		int count = gun.id() == Guns.COMBAT_SHOTGUN ? 8 : 15;
+		int count = load(gun);
 		Vec3 way = point.subtract(from);
 		double wide = way.length() * PELLETS / gun.accuracy() * PELLETS_WIDE;
 		Vec3 right = way.cross(new Vec3(0, 1, 0)).normalize();
@@ -659,6 +728,7 @@ public final class Combat {
 				Transform place = vehicle.placement.transform;
 				end = Ballistics.minecraft(Ballistics.world(place, offset, turned));
 				hit = Kind.VEHICLE;
+				strike(vehicle, person, end, gun);
 			}
 		}
 		if (end == null) {
@@ -688,13 +758,64 @@ public final class Combat {
 		}
 	}
 
+	/** A bullet of another player meets a vehicle; the own team spares the own one when the server says so. */
+	private void strike(Traffic.Vehicle vehicle, People.Person by, Vec3 at, Guns.Gun gun) {
+		boolean own = vehicle == traffic.ridden() && traffic.seat() == 0;
+		if (!own || !friendly || by.team == NO_TEAM || by.team != people.own.team) {
+			traffic.hit(vehicle, at, gun.damage() * load(gun), false);
+		}
+	}
+
+	/**
+	 * A driver shoots straight to the side where he looks, and only with a submachine gun. The original sends no bullet packets about
+	 * it: the others make the shots up from the keys.
+	 */
+	private void aside(int id, People.Person person, Fighter fighter, Traffic.Vehicle vehicle, int keys, long now) {
+		int weapon = person == people.own ? arsenal.weapon() : person.costume.weapon();
+		int side = ((keys & KEY_RIGHT) != 0 ? 1 : 0) - ((keys & KEY_LEFT) != 0 ? 1 : 0);
+		if (side == 0 || (keys & (KEY_FIRE | KEY_ACTION)) == 0 || !Guns.driveBy(weapon)) {
+			fighter.next = 0;
+			return;
+		}
+		if (fighter.next == 0) {
+			fighter.next = now;
+		}
+		Guns.Gun gun = guns.get(weapon, fighter.skill(weapon));
+		Vec3 out = vehicle.point(new float[] {side, 0, 0}).subtract(vehicle.point(new float[3])).normalize();
+		ThreadLocalRandom random = ThreadLocalRandom.current();
+		while (now >= fighter.next) {
+			if (person == people.own && !arsenal.fire(now)) {
+				fighter.next = now;
+				return;
+			}
+			fighter.next += SIDE_PERIOD;
+			Vec3 from = person.body == null ? client.player.position().add(0, 1, 0) : person.body.position().add(0, 1, 0);
+			Vec3 way = out.add(random.nextGaussian() * SIDE_SPREAD, random.nextGaussian() * SIDE_SPREAD, random.nextGaussian() * SIDE_SPREAD);
+			from = from.add(out.scale(0.8));
+			Vec3 to = from.add(way.scale(gun.range()));
+			if (person != people.own) {
+				guess(id, person, gun, from, to, vehicle);
+				continue;
+			}
+			Hit hit = ballistics.cast(from, to, person, vehicle, 0);
+			stance(person).shot();
+			effects.shot(weapon, from, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), true);
+			if (hit != null && hit.kind() == Kind.VEHICLE) {
+				traffic.hit(traffic.vehicle(hit.id()), hit.point(), gun.damage(), false);
+			} else if (hit != null && hit.person() != null) {
+				harm(hit.kind(), hit.id(), hit.person(), gun.damage(), weapon, hit.part(), client.player.position());
+			}
+		}
+	}
+
 	/** Poses and blows of another player by the keys of the movement packets. */
 	private void follow(int id, People.Person person, long now) {
 		SampPlayer body = person.body;
 		Fighter fighter = fighter(id);
 		int weapon = person.costume.weapon();
-		boolean fire = (person.keys & KEY_FIRE) != 0 && person.vehicle < 0;
-		boolean aims = person.vehicle < 0 && Guns.aimed(weapon) && ((person.keys & KEY_AIM) != 0 || fire);
+		boolean riding = person.vehicle >= 0;
+		boolean fire = (person.keys & KEY_FIRE) != 0 && (!riding || person.leaning);
+		boolean aims = riding ? person.leaning : Guns.aimed(weapon) && ((person.keys & KEY_AIM) != 0 || fire);
 		Guns.Gun gun = guns.get(weapon, fighter.skill(weapon));
 		person.costume.arm(weapon, gun != null && gun.twin());
 		stance(person).update(gun, aims, body.isCrouching(), body.position().distanceToSqr(body.xo, body.yo, body.zo) > 1e-4);
@@ -702,13 +823,18 @@ public final class Combat {
 			// Minecraft lets the body lag behind the head, but the weapon is raised along the body.
 			body.setYBodyRot(body.getYRot());
 		}
+		Traffic.Vehicle vehicle = riding ? traffic.vehicle(person.vehicle) : null;
+		if (vehicle != null && person.seat == 0) {
+			aside(id, person, fighter, vehicle, vehicle.keys(), now);
+			return;
+		}
 		if (compensation == 0) {
 			spray(id, person, fighter, gun, fire && Guns.bullets(weapon), now);
 		}
 		if (Guns.thrown(weapon) || weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET) {
 			launch(id, person, fighter, weapon, fire, now);
 		} else {
-			fight(fighter, person, body, weapon, fire && !Guns.aimed(weapon), now);
+			fight(fighter, person, body, weapon, fire && !riding && !Guns.aimed(weapon), now);
 		}
 	}
 
@@ -743,8 +869,13 @@ public final class Combat {
 		fighter.next += cycle.period();
 		Vec3 from = muzzle(person.body, false);
 		Vec3 to = from.add(person.body.getViewVector(1).scale(gun.range()));
+		guess(id, person, gun, from, to, person.vehicle < 0 ? null : traffic.vehicle(person.vehicle));
+	}
+
+	/** A shot of another player that no packet tells about. */
+	private void guess(int id, People.Person person, Guns.Gun gun, Vec3 from, Vec3 to, Traffic.@Nullable Vehicle around) {
 		double[] met = Ballistics.body(client.player, from, to, 0);
-		Hit hit = ballistics.cast(from, to, person, null, 0);
+		Hit hit = ballistics.cast(from, to, person, around, 0);
 		stance(person).shot();
 		if (met != null && (hit == null || from.distanceTo(hit.point()) > met[0] * from.distanceTo(to))) {
 			Vec3 end = from.lerp(to, met[0]);
@@ -752,6 +883,9 @@ public final class Combat {
 			hitOwn(id, person, gun, from, end);
 		} else {
 			effects.shot(gun.id(), from, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), false);
+			if (hit != null && hit.kind() == Kind.VEHICLE) {
+				strike(traffic.vehicle(hit.id()), person, hit.point(), gun);
+			}
 		}
 	}
 
@@ -896,6 +1030,8 @@ public final class Combat {
 		aiming = false;
 		trigger = false;
 		active = false;
+		leaning = false;
+		driving = false;
 		death = new Death(UNKNOWN, Arsenal.NOBODY);
 	}
 }

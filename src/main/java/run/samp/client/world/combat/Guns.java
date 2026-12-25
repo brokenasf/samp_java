@@ -13,6 +13,7 @@ import java.util.Map;
 public final class Guns {
 	public static final int FISTS = 0;
 	public static final int GRENADE = 16;
+	public static final int TEARGAS = 17;
 	public static final int MOLOTOV = 18;
 	public static final int SHOTGUN = 25;
 	public static final int SAWNOFF = 26;
@@ -23,6 +24,8 @@ public final class Guns {
 	public static final int FLAMETHROWER = 37;
 	public static final int SATCHEL = 39;
 	public static final int DETONATOR = 40;
+	public static final int SPRAYCAN = 41;
+	public static final int EXTINGUISHER = 42;
 	public static final int CAMERA = 43;
 	public static final int PARACHUTE = 46;
 	public static final int EXPLOSION = 51;
@@ -188,6 +191,16 @@ public final class Guns {
 	/** Shoots along a line at once. */
 	static boolean bullets(int weapon) {
 		return weapon >= FIRST_GUN && weapon <= SNIPER || weapon == 38;
+	}
+
+	/** Fired by a driver to the side. */
+	static boolean driveBy(int weapon) {
+		return weapon == 28 || weapon == 29 || weapon == 32;
+	}
+
+	/** Leaves a jet while the trigger is held. */
+	static boolean jet(int weapon) {
+		return weapon == FLAMETHROWER || weapon == SPRAYCAN || weapon == EXTINGUISHER;
 	}
 
 	static boolean thrown(int weapon) {

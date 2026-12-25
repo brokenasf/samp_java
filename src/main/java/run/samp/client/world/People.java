@@ -67,7 +67,9 @@ public final class People {
 		public int keys;
 		/** Number of the vehicle around the player, or -1. */
 		public int vehicle = -1;
-		int seat;
+		public int seat;
+		/** A passenger who has leaned out with a weapon. */
+		public boolean leaning;
 		public @Nullable SampPlayer body;
 		/** Row of the screen where the name over the head begins, or {@link #NO_NAME}; texts over the head go above it. */
 		public int nameTop = NO_NAME;
@@ -396,6 +398,7 @@ public final class People {
 		switch (id) {
 			case 207 -> {
 				person.vehicle = -1;
+				person.leaning = false;
 				if (person.body != null) {
 					Messages.Foot foot = Messages.foot(in);
 					person.health = foot.health();
@@ -416,11 +419,24 @@ public final class People {
 			case 200 -> {
 				person.vehicle = in.u16();
 				person.seat = 0;
+				person.leaning = false;
 				traffic.driven(person.vehicle, in);
+				Traffic.Vehicle driven = traffic.vehicle(person.vehicle);
+				if (driven != null) {
+					person.keys = driven.keys();
+					person.costume.arm(driven.weapon());
+				}
 			}
 			default -> {
 				person.vehicle = in.u16();
-				person.seat = in.u8() & 63;
+				int flags = in.u8();
+				person.seat = flags & 63;
+				person.leaning = (flags & 64) != 0;
+				person.costume.arm(in.u8() & 63);
+				person.health = in.u8();
+				person.armour = in.u8();
+				in.raw(4);
+				person.keys = in.u16();
 			}
 		}
 	}

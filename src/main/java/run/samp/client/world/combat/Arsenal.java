@@ -9,6 +9,8 @@ import run.samp.net.raknet.Bits;
 /** Weapons of the own player in the thirteen slots of the game. */
 public final class Arsenal {
 	static final int SLOTS = 13;
+	/** Submachine guns. */
+	private static final int SMALL = 4;
 	private static final int GIFTS = 10;
 	private static final int LIMIT = 99_999;
 	private static final int REPEAT = 100;
@@ -115,6 +117,11 @@ public final class Arsenal {
 		java.util.Arrays.fill(clip, 0);
 		java.util.Arrays.fill(ready, 0);
 		slot = 0;
+	}
+
+	/** The driver holds the submachine gun, or nothing. */
+	void drive() {
+		slot = usable(SMALL) && Guns.driveBy(weapons[SMALL]) ? SMALL : 0;
 	}
 
 	private boolean usable(int at) {

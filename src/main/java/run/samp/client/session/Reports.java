@@ -67,12 +67,28 @@ final class Reports {
 			reportIn = REPORT_TICKS;
 			link.report(new Bits().u8(205).u32(money).u32(body.drunk()));
 		}
-		if (--aimIn <= 0 || (combat.keys() & FIGHT_KEYS) != 0 && aimIn > FIGHT_TICKS) {
-			aimIn = (combat.keys() & FIGHT_KEYS) != 0 ? FIGHT_TICKS : REPORT_TICKS;
+		move(player, traffic, own, body, combat, health, armour);
+		// The original sends the aim right after the movement.
+		boolean fights = (combat.keys() & FIGHT_KEYS) != 0 && traffic.ridden() == null || combat.leaning();
+		if (--aimIn <= 0 || fights && aimIn > FIGHT_TICKS) {
+			aimIn = fights ? FIGHT_TICKS : REPORT_TICKS;
 			aim(combat);
 		}
-		int life = Math.clamp(Math.round(health), 1, 255);
-		int shield = Math.clamp(Math.round(armour), 0, 255);
+	}
+
+	/** The driver who dies sends the last state of the vehicle before the message about the death. */
+	void lost(Traffic traffic, People.Person own, float armour) {
+		link.sync(traffic.driverSync(leftRight(), 0, 0, 0, whole(armour), own.costume.weapon()));
+	}
+
+	/** The original drops the fraction. */
+	private static int whole(float value) {
+		return Math.clamp((int) value, 0, 255);
+	}
+
+	private void move(LocalPlayer player, Traffic traffic, People.Person own, OwnPlayer body, Combat combat, float health, float armour) {
+		int life = whole(health);
+		int shield = whole(armour);
 		// The original leaves out the packets that would come faster than the server wants.
 		long now = Util.getMillis();
 		if (traffic.ridden() != null) {
@@ -81,7 +97,7 @@ final class Reports {
 			}
 			sent = now;
 			int keys = (client.options.keyUp.isDown() ? SPRINT : 0) | (client.options.keyDown.isDown() ? JUMP : 0)
-					| (client.options.keyJump.isDown() ? HANDBRAKE : 0) | (Keys.horn() ? CROUCH : 0) | Keys.extra(true);
+					| (client.options.keyJump.isDown() ? HANDBRAKE : 0) | (Keys.horn() ? CROUCH : 0) | Keys.extra(true) | combat.keys();
 			int upDown = axis(client.options.keyDown, client.options.keyUp) * STICK;
 			Bits packet = traffic.seat() == 0 ? traffic.driverSync(leftRight(), 0, keys, life, shield, own.costume.weapon() | Keys.answer())
 					: traffic.passengerSync(player.position(), life, shield, own.costume.weapon() | Keys.answer(), leftRight(), upDown, keys);

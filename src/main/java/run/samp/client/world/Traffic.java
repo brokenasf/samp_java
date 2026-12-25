@@ -77,11 +77,18 @@ public final class Traffic {
 	private static final int BUS_SEATS = 9;
 	private static final List<Integer> TOYS = List.of(441, 464, 465, 501, 564, 594);
 
+	private static final float AIRCRAFT_SHARE = 0.4f;
+	/** Wheels in the order of the tyre bits. */
+	private static final String[] WHEELS = {"wheel_rb_dummy", "wheel_rf_dummy", "wheel_lb_dummy", "wheel_lf_dummy"};
+	private static final double WHEEL_REACH = 0.45;
+
 	private static final int HORN = 2;
 	private static final int ACCELERATE = 8;
 	private static final int BRAKE = 32;
 	private static final int HANDBRAKE = 128;
 	private static final int STICK = 128;
+	private static final int LEANING = 64;
+	private static final int TOWTRUCK = 525;
 	private static final List<Integer> TRACTORS = List.of(403, 514, 515, 583, 531, 552);
 	/** Locomotives and the carriages that come with them. */
 	private static final Map<Integer, Integer> TRAINS = Map.of(537, 569, 538, 570);
@@ -124,6 +131,9 @@ public final class Traffic {
 		private boolean driven;
 		/** The arm of the tow truck moves. */
 		private boolean lifting;
+		/** Buttons and weapon of a driver of another client. */
+		private int keys;
+		private int weapon;
 
 		private Vehicle(GtaMap map, Physics physics, Rails rails, int id, GtaMap.Model model, float[] position, float angle, float health) {
 			this.id = id;
@@ -167,6 +177,14 @@ public final class Traffic {
 
 		public float health() {
 			return health;
+		}
+
+		public int keys() {
+			return driven ? keys : 0;
+		}
+
+		public int weapon() {
+			return weapon;
 		}
 
 		/** Distance from the middle at which a camera behind the vehicle sees all of it. */
@@ -271,6 +289,8 @@ public final class Traffic {
 	private boolean jacked;
 	/** Tick at which the player has sat down. */
 	private int since;
+	/** The passenger leans out with a weapon. */
+	private boolean leaning;
 
 	public Traffic(GtaMap map, Physics physics) {
 		this.map = map;
@@ -533,12 +553,14 @@ public final class Traffic {
 	/** The rest of a driver packet after the number of the vehicle. */
 	void driven(int id, Bits in) {
 		int leftRight = in.i16();
-		in.raw(4);
+		in.u16();
+		int keys = in.u16();
 		float[] q = in.quaternion();
 		float[] position = in.vector();
 		float[] velocity = in.velocity();
 		int health = in.u16();
-		in.raw(2);
+		in.u8();
+		int weapon = in.u8() & 63;
 		boolean siren = in.bit();
 		boolean gearUp = in.bit();
 		if (in.bit()) {
@@ -556,6 +578,8 @@ public final class Traffic {
 		// The quaternion of the protocol is inverted.
 		vehicle.motion.report(position, new Quaternionf(-q[1], -q[2], -q[3], q[0]), velocity);
 		vehicle.loose = false;
+		vehicle.keys = keys;
+		vehicle.weapon = weapon;
 		vehicle.steering = Math.clamp(leftRight / (float) STICK, -1, 1);
 		vehicle.siren = siren;
 		vehicle.shell.gearUp = gearUp && vehicle.type.kind == Kind.PLANE;
@@ -596,6 +620,11 @@ public final class Traffic {
 		controls = Controls.NONE;
 		vehicle.loose = false;
 		solid(vehicle, false);
+	}
+
+	/** The passenger leans out with a weapon or gets back. */
+	public void lean(boolean on) {
+		leaning = on;
 	}
 
 	/** True once, when another player has taken the wheel from this one. */
@@ -944,6 +973,27 @@ public final class Traffic {
 		}
 	}
 
+	/**
+	 * A bullet or a blast, as in CVehicle::InflictDamage: the health loses the raw damage, aircraft take less from bullets. A vehicle
+	 * of another driver is left to the reports of that driver.
+	 */
+	public void hit(Vehicle v, Vec3 at, float damage, boolean blast) {
+		if (v.health <= 0 || v.driven && !(v == ridden && seat == 0)) {
+			return;
+		}
+		boolean aircraft = v.type.kind == Kind.HELI || v.type.kind == Kind.PLANE;
+		health(v, Math.max(0, v.health - damage * (aircraft && !blast ? AIRCRAFT_SHARE : 1)));
+		for (int i = 0; i < WHEELS.length && !blast; i++) {
+			float[] wheel = v.type.point(WHEELS[i]);
+			if (wheel != null && v.point(wheel).distanceTo(at) < WHEEL_REACH) {
+				v.shell.tyres |= 1 << i;
+			}
+		}
+		if (v.health <= 0 && !v.driven) {
+			explode(v);
+		}
+	}
+
 	/** Panels go from whole over dented and loose to lost. */
 	private static void panel(Vehicle v, int number, boolean hard) {
 		int state = v.shell.panels >>> number * 4 & 15;
@@ -959,6 +1009,10 @@ public final class Traffic {
 	}
 
 	private void smoke(Vehicle v) {
+		if (!v.driven && v.health < FIRE && v.health > 0 && ++v.burning >= BURN_TICKS) {
+			health(v, 0);
+			explode(v);
+		}
 		ClientLevel level = Minecraft.getInstance().level;
 		if (level == null || v.health >= SMOKE || v.health <= 0 || v.interior != area || ticks % 2 != 0) {
 			return;
@@ -1082,7 +1136,7 @@ public final class Traffic {
 	}
 
 	public Bits passengerSync(Vec3 feet, int health, int armour, int weapon, int leftRight, int upDown, int keys) {
-		return new Bits().u8(211).u16(ridden.id).u8(seat).u8(weapon).u8(health).u8(armour).u16(leftRight).u16(upDown).u16(keys)
+		return new Bits().u8(211).u16(ridden.id).u8(seat | (leaning ? LEANING : 0)).u8(weapon).u8(health).u8(armour).u16(leftRight).u16(upDown).u16(keys)
 				.f32((float) feet.x).f32((float) -feet.z).f32((float) (feet.y + SampPlayer.CENTRE));
 	}
 

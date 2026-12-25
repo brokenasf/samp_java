@@ -182,6 +182,11 @@ public final class OwnPlayer {
 		return special != 0 ? special : acting().performing() ? BOARDING : crouched ? 1 : 0;
 	}
 
+	/** Death ends the effect of the drinks. */
+	public void sober() {
+		drunk = 0;
+	}
+
 	public int drunk() {
 		return drunk;
 	}

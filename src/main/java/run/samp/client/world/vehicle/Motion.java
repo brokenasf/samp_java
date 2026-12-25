@@ -290,6 +290,14 @@ public final class Motion {
 		if (throttle != 0 && speed * throttle < -0.5f) {
 			return approach(speed, 0, Math.max(3, h.braking()) * TICK);
 		}
+		boolean road = type.kind == VehicleModel.Kind.CAR || type.kind.twoWheeled();
+		if (road && throttle != 0 && engine) {
+			boolean bike = type.kind.twoWheeled();
+			float ahead = speed * throttle;
+			float most = h.limit(bike, throttle < 0);
+			float pull = ahead < most ? Math.min(h.thrust(Math.max(0, ahead), bike, throttle < 0), Math.min(h.traction(), 0.85f) * HOLD) : 0;
+			return speed + throttle * Math.min((pull * top / h.topSpeed() - h.air(speed)) * TICK, Math.max(0, most - ahead));
+		}
 		if (throttle == 0 || !engine) {
 			return approach(speed, 0, (0.8f + speed * speed * 0.0012f) * TICK);
 		}

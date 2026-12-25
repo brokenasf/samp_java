@@ -49,6 +49,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
 			objects();
 			camera();
+			speeds();
 			smooth();
 			looks();
 			driving();
@@ -636,6 +637,27 @@ public final class VehicleTest implements FabricClientGameTest {
 			shaken("walking", back, CameraType.THIRD_PERSON_BACK, () -> context.getInput().holdKeyFor(options -> back ? options.keyDown : options.keyUp, 30));
 		}
 		context.runOnClient(client -> client.options.setCameraType(old));
+	}
+
+	// ---------- speeds ----------
+
+	/** A moped is slow and an Infernus is not, and a bike is pushed back by the feet of its rider. */
+	private void speeds() {
+		float[][] cases = {{462, 26, 31.2f, 2.6f}, {522, 40, 49.6f, 2.6f}, {411, 45, 61.8f, 20.1f}};
+		for (float[] one : cases) {
+			take(78, (int) one[0], 1560, -2494, RUNWAY + 0.7f, 270);
+			context.getInput().holdKeyFor(options -> options.keyUp, 200);
+			float ahead = context.computeOnClient(client -> (float) Samp.session().traffic().vehicle(78).velocity().length() * 20);
+			server.push(165, new Bits().u16(78));
+			context.waitTicks(5);
+			take(78, (int) one[0], 1860, -2494, RUNWAY + 0.7f, 270);
+			context.getInput().holdKeyFor(options -> options.keyDown, 100);
+			float back = context.computeOnClient(client -> (float) Samp.session().traffic().vehicle(78).velocity().length() * 20);
+			server.push(165, new Bits().u16(78));
+			context.waitTicks(5);
+			Samp.LOG.info("model {} goes {} km/h after ten seconds, {} km/h back", (int) one[0], ahead * 3.6f, back * 3.6f);
+			check(ahead > one[1] && ahead < one[2] && back > one[3] * 0.8f && back < one[3], "speed of " + (int) one[0] + ": " + ahead + " " + back);
+		}
 	}
 
 	// ---------- smoothness ----------

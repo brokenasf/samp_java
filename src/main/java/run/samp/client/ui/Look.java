@@ -18,6 +18,8 @@ public final class Look {
 	/** Width of a scroll bar and side of a face. */
 	public static final int BAR = 6;
 	public static final int FACE = 8;
+	public static final int BOSS_WIDTH = 182;
+	public static final int BOSS_HEIGHT = 5;
 	/** Colour of the titles of containers. */
 	public static final int TITLE = 0xFF404040;
 	/** The background behind texts that the server has coloured. */
@@ -117,6 +119,19 @@ public final class Look {
 			int x = middle - width / 2;
 			graphics.fill(x - 1, y - 1, x + width, y + font.lineHeight - 1, Minecraft.getInstance().options.getBackgroundColor(TAG));
 			graphics.text(font, text, x, y, -1, false);
+		}
+	}
+
+	/** The bar of a boss cut to a width; part goes from 0 to 1. */
+	public static void boss(GuiGraphicsExtractor graphics, String colour, int x, int y, int width, float part) {
+		boss(graphics, colour + "_background", x, y, width);
+		boss(graphics, colour + "_progress", x, y, Math.round(width * Math.clamp(part, 0, 1)));
+	}
+
+	private static void boss(GuiGraphicsExtractor graphics, String sprite, int x, int y, int width) {
+		if (width > 0) {
+			graphics.blitSprite(GuiPipeline.TEXTURED, Identifier.withDefaultNamespace("boss_bar/" + sprite), BOSS_WIDTH, BOSS_HEIGHT, 0, 0, x, y, width,
+					BOSS_HEIGHT);
 		}
 	}
 

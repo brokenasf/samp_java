@@ -62,6 +62,9 @@ public final class Hud implements AutoCloseable {
 	private static final int OPAQUE = 0xFF000000;
 	private static final int GAP = 2;
 	private static final float DEATH_BACK = 0.35f;
+	/** Top of the name of a boss, and from it to the bar. */
+	private static final int BOSS_TOP = 3;
+	private static final int BOSS_NAME = 9;
 	private static final int CROSSHAIR = 15;
 	private static final Identifier SIGHT = Identifier.withDefaultNamespace("hud/crosshair");
 	private static final String[] STAR = {
@@ -91,6 +94,9 @@ public final class Hud implements AutoCloseable {
 	/** Pictures by dictionary and name; null for those the game does not have. */
 	private final Map<String, @Nullable Picture> pictures = new HashMap<>();
 	private final ArrayDeque<Death> deaths = new ArrayDeque<>();
+	private final Textdraws textdraws;
+	private final Countdown countdown = new Countdown();
+	private Countdown.@Nullable Bar bar;
 	private int wanted;
 	/** The original shows the clock only when the server asks for it. */
 	private boolean clock;
@@ -103,6 +109,7 @@ public final class Hud implements AutoCloseable {
 		this.skins = skins;
 		this.map = map;
 		this.sprites = sprites;
+		this.textdraws = textdraws;
 		radar = new Radar(map, sprites);
 		hotbar = new Hotbar(textdraws, this::icon);
 		texts = new WorldTexts(people, traffic, physics);
@@ -209,11 +216,40 @@ public final class Hud implements AutoCloseable {
 		return Math.max(1, Math.round(LETTERS * client.getWindow().getHeight() / GRID / client.getWindow().getGuiScale() / client.font.lineHeight));
 	}
 
+	/** Boards of the world lie under everything else, also under the names of players. */
+	public void boards(GuiGraphicsExtractor graphics) {
+		texts.boards(graphics);
+	}
+
+	/** Test hook: the part left of the countdown on the screen, negative without one. */
+	public float countdown() {
+		return bar == null ? -1 : bar.part();
+	}
+
+	/** The countdown of the server as the bar of a boss, unless a textdraw lies there. */
+	private void boss(GuiGraphicsExtractor graphics) {
+		bar = countdown.follow(textdraws.texts(), System.nanoTime());
+		if (bar == null) {
+			return;
+		}
+		int width = Math.max(Look.BOSS_WIDTH, client.font.width(bar.text()));
+		int left = (graphics.guiWidth() - width) / 2;
+		int bottom = BOSS_TOP + BOSS_NAME + Look.BOSS_HEIGHT;
+		float gui = client.getWindow().getGuiScale();
+		if (textdraws.covers(left * gui, BOSS_TOP * gui, (left + width) * gui, bottom * gui)) {
+			bar = null;
+			return;
+		}
+		graphics.centeredText(client.font, bar.text(), graphics.guiWidth() / 2, BOSS_TOP, -1);
+		Look.boss(graphics, "yellow", (graphics.guiWidth() - Look.BOSS_WIDTH) / 2, BOSS_TOP + BOSS_NAME, Look.BOSS_WIDTH, bar.part());
+	}
+
 	public void draw(GuiGraphicsExtractor graphics, Status status) {
 		if (status.combat.scoped()) {
 			scope(graphics);
 		}
 		texts.draw(graphics);
+		boss(graphics);
 		LocalPlayer player = client.player;
 		float width = client.getWindow().getWidth();
 		float unit = client.getWindow().getHeight() / GRID;
@@ -363,6 +399,8 @@ public final class Hud implements AutoCloseable {
 	public void clear() {
 		radar.clear();
 		texts.clear();
+		countdown.clear();
+		bar = null;
 		deaths.clear();
 		wanted = 0;
 		clock = false;

@@ -1,6 +1,7 @@
 package run.samp.client.ui.hud;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,9 @@ final class WorldTexts {
 	private static final int BUBBLE_SHORT = 24;
 	/** A label is checked for walls once in so many frames. */
 	private static final int SIGHT_FRAMES = 10;
+	/** Most lines and fewest letters of a text on a board. */
+	private static final int BOARD_LINES = 6;
+	private static final int BOARD_LETTERS = 3;
 
 	private static final class Label {
 		final String[] lines;
@@ -47,6 +51,10 @@ final class WorldTexts {
 		final boolean behindWalls;
 		final int player;
 		final int vehicle;
+		/** Size and place of a text that may get a board; its empty lines at both ends do not count. */
+		final int first;
+		final int count;
+		final int width;
 		boolean visible;
 		int checkIn;
 
@@ -58,6 +66,29 @@ final class WorldTexts {
 			this.behindWalls = behindWalls;
 			this.player = player;
 			this.vehicle = vehicle;
+			int from = 0;
+			int to = lines.length;
+			while (from < to && Text.plain(lines[from]).isBlank()) {
+				from++;
+			}
+			while (to > from && Text.plain(lines[to - 1]).isBlank()) {
+				to--;
+			}
+			first = from;
+			count = to - from;
+			int widest = 0;
+			int letters = 0;
+			for (String line : lines) {
+				String plain = Text.plain(line);
+				widest = Math.max(widest, Minecraft.getInstance().font.width(plain));
+				letters += plain.strip().length();
+			}
+			width = letters < BOARD_LETTERS || player != NOBODY || vehicle != NOBODY ? 0 : widest;
+		}
+
+		/** Short and long texts stay plain, or the street becomes a wall of wood. */
+		boolean board(GuiGraphicsExtractor graphics) {
+			return Board.on() && width > 0 && count <= BOARD_LINES && width <= graphics.guiWidth() / 2;
 		}
 	}
 
@@ -132,15 +163,8 @@ final class WorldTexts {
 	void draw(GuiGraphicsExtractor graphics) {
 		float partial = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(true);
 		for (Label label : labels.values()) {
-			Vec3 at = anchor(label, partial);
-			if (at == null || at.distanceToSqr(eye) > label.distance * label.distance) {
-				continue;
-			}
-			if (!label.behindWalls && --label.checkIn <= 0) {
-				label.checkIn = SIGHT_FRAMES;
-				label.visible = physics.sight(eye, at) > 0.97;
-			}
-			if (label.behindWalls || label.visible) {
+			Vec3 at = label.board(graphics) ? null : anchor(label, partial);
+			if (at != null && seen(label, at)) {
 				write(graphics, at, label.lines, label.rgb, label.player == NOBODY ? null : people.player(label.player), false);
 			}
 		}
@@ -159,6 +183,55 @@ final class WorldTexts {
 		});
 	}
 
+	private boolean seen(Label label, Vec3 at) {
+		if (at.distanceToSqr(eye) > label.distance * label.distance) {
+			return false;
+		}
+		if (!label.behindWalls && --label.checkIn <= 0) {
+			label.checkIn = SIGHT_FRAMES;
+			label.visible = physics.sight(eye, at) > 0.97;
+		}
+		return label.behindWalls || label.visible;
+	}
+
+	/** Texts on boards, the nearest last. */
+	void boards(GuiGraphicsExtractor graphics) {
+		record Placed(Label label, Vec3 at, double far) {
+		}
+		List<Placed> placed = new ArrayList<>();
+		for (Label label : labels.values()) {
+			Vec3 at = label.board(graphics) ? anchor(label, 0) : null;
+			if (at != null && seen(label, at)) {
+				placed.add(new Placed(label, at, at.distanceToSqr(eye)));
+			}
+		}
+		placed.sort(Comparator.comparingDouble(Placed::far).reversed());
+		placed.forEach(one -> board(graphics, one.at, one.label));
+	}
+
+	private void board(GuiGraphicsExtractor graphics, Vec3 at, Label label) {
+		int[] point = point(graphics, at);
+		if (point == null) {
+			return;
+		}
+		int top = point[1] - label.lines.length * LINE / 2;
+		Font font = Minecraft.getInstance().font;
+		Board.draw(graphics, point[0] - label.width / 2, top + label.first * LINE, label.width, label.count * LINE - 1);
+		int colour = label.rgb;
+		for (int i = 0; i < label.lines.length; i++) {
+			Component text = Text.parse(label.lines[i], colour);
+			graphics.text(font, text, point[0] - font.width(text) / 2, top + i * LINE, -1);
+			colour = Text.last(label.lines[i], colour);
+		}
+	}
+
+	/** The place in units of the interface; null behind the camera. */
+	private int @Nullable [] point(GuiGraphicsExtractor graphics, Vec3 at) {
+		Vector4f p = projection.transform(new Vector4f((float) (at.x - eye.x), (float) (at.y - eye.y), (float) (at.z - eye.z), 1));
+		return p.w <= 0.1f ? null
+				: new int[] {Math.round((p.x / p.w + 1) / 2 * graphics.guiWidth()), Math.round((1 - p.y / p.w) / 2 * graphics.guiHeight())};
+	}
+
 	private @Nullable Vec3 anchor(Label label, float partial) {
 		float[] o = label.offset;
 		if (label.player != NOBODY) {
@@ -174,12 +247,12 @@ final class WorldTexts {
 
 	/** Texts over a player make room for the name: a bubble always stands on it, a label moves only when it would cover it. */
 	private void write(GuiGraphicsExtractor graphics, Vec3 at, String[] lines, int rgb, People.@Nullable Person person, boolean bubble) {
-		Vector4f p = projection.transform(new Vector4f((float) (at.x - eye.x), (float) (at.y - eye.y), (float) (at.z - eye.z), 1));
-		if (p.w <= 0.1f) {
+		int[] point = point(graphics, at);
+		if (point == null) {
 			return;
 		}
-		int x = Math.round((p.x / p.w + 1) / 2 * graphics.guiWidth());
-		int y = Math.round((1 - p.y / p.w) / 2 * graphics.guiHeight()) - lines.length * LINE / (bubble ? 1 : 2);
+		int x = point[0];
+		int y = point[1] - lines.length * LINE / (bubble ? 1 : 2);
 		if (person != null && person.nameTop != People.NO_NAME) {
 			int over = person.nameTop - GAP - lines.length * LINE;
 			if (bubble || y > over && y < person.nameTop + NAME) {

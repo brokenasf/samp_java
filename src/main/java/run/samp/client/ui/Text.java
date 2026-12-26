@@ -46,7 +46,7 @@ public final class Text {
 		return colour;
 	}
 
-	static String plain(String text) {
+	public static String plain(String text) {
 		return COLOUR.matcher(text).replaceAll("");
 	}
 }

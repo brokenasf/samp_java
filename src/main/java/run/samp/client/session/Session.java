@@ -13,6 +13,7 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.LevelLoadingScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,6 +21,7 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.resources.language.I18n;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -40,6 +42,7 @@ import run.samp.client.render.Weather;
 import run.samp.client.sound.Sounds;
 import run.samp.client.sound.VehicleSounds;
 import run.samp.client.ui.LoadingArt;
+import run.samp.client.ui.Notice;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.Words;
@@ -229,7 +232,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	public void connected(int token) {
 		int challenge = token ^ VERSION;
 		link.rpc(25, new Bits().u32(VERSION).u8(1).string8(nick).u32(challenge).string8(key).string8(REVISION).u32(challenge));
-		events.add(() -> notice(Words.of("connected")));
+		events.add(() -> Notice.show(Notice.Kind.CONNECTION, Words.of("notice.connected"), Words.of("notice.joining")));
 	}
 
 	@Override
@@ -256,7 +259,16 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		events.add(() -> {
 			if (!closed) {
 				Samp.LOG.info("{}: {}", server, reason);
+				boolean lost = entered;
+				ChatComponent chat = client.gui.hud.getChat();
+				ChatComponent.State lines = chat.storeState();
 				client.disconnectFromWorld(Component.literal(reason));
+				if (lost) {
+					Notice.show(Notice.Kind.LOST, Words.of("notice.lost"), reason);
+				}
+				// The end of the world has emptied the chat, but the last lines often tell the reason of a kick.
+				chat.restoreState(lines);
+				notice(server.getHostString() + ":" + server.getPort() + ": " + reason);
 				Samp.fail(new JoinMultiplayerScreen(new TitleScreen()), reason);
 			}
 		});
@@ -643,6 +655,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		combat.slow(player);
 	}
 
+	/** Null until the world of the session is there. */
+	public @Nullable Overlay overlay() {
+		return overlay;
+	}
+
 	/** Opens the map of the game over a menu, or on its own when there is none. */
 	public void openMap(@Nullable Screen parent) {
 		client.gui.setScreen(new MapScreen(overlay.hud(), this, parent));
@@ -800,7 +817,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			link = new Link(server, password, this);
 			reports = new Reports(link);
 			link.start();
-			notice(Words.of("connecting", server.getHostString() + ":" + server.getPort()));
+			Notice.show(Notice.Kind.CONNECTION, Words.of("notice.connecting"), server.getHostString() + ":" + server.getPort());
 		} catch (IOException error) {
 			closed("link.error", String.valueOf(error.getMessage()));
 		}
@@ -827,14 +844,22 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	public boolean say(String text) {
 		String effects = Atmosphere.command(text);
 		if (effects != null) {
-			client.gui.hud.getChat().addClientSystemMessage(Component.translatable(effects));
+			if (effects.endsWith("usage")) {
+				show(Component.translatable(effects));
+			} else {
+				Notice.show(Notice.Kind.PICTURE, I18n.get(effects), "");
+			}
 			return false;
 		}
 		String answer = sky.command(text);
 		if (answer != null) {
 			weather();
 			clock();
-			client.gui.hud.getChat().addClientSystemMessage(Component.literal(answer));
+			if (answer.equals(Words.of("weather.usage")) || answer.equals(Words.of("hour.usage"))) {
+				show(Component.literal(answer));
+			} else {
+				Notice.show(Notice.Kind.SKY, answer, "");
+			}
 			return false;
 		}
 		if (text.equals("/q") || text.equals("/quit")) {
@@ -1064,7 +1089,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				overlay.rules(init);
 				reports.rules(init);
 				people.cjWalk = init.cjWalk();
-				notice(Words.of("server", init.name()));
+				Notice.show(Notice.Kind.CONNECTION, Words.of("notice.server"), init.name());
 				select();
 			}
 			case 130 -> {
@@ -1152,7 +1177,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				reselect = false;
 				selected = 0;
 				reset();
-				notice(Words.of("restarting"));
+				Notice.show(Notice.Kind.CONNECTION, Words.of("notice.restarting"), Words.of("notice.wait"));
 			}
 			case 12, 13 -> {
 				float[] position = in.vector();

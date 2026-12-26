@@ -163,6 +163,18 @@ public final class Textdraws implements AutoCloseable {
 		return items.values().stream().anyMatch(item -> item.ink != null && item.ink.meets(area));
 	}
 
+	/** Texts by number of the textdraws that can be seen now. */
+	public Map<Integer, String> texts() {
+		fit();
+		Map<Integer, String> texts = new HashMap<>();
+		items.forEach((id, item) -> {
+			if (item.draw.style() < SPRITE && item.ink != null) {
+				texts.put(id, item.draw.text());
+			}
+		});
+		return texts;
+	}
+
 	/** Measures what is new or was made for another size of the window. */
 	private void fit() {
 		Window window = Minecraft.getInstance().getWindow();

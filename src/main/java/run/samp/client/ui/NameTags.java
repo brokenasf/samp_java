@@ -6,10 +6,8 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix4f;
@@ -27,12 +25,9 @@ public final class NameTags {
 	private static final double CLEAR = 0.97;
 	private static final int BAR = 30;
 	private static final int LINE = 6;
-	/** The bars of Minecraft bosses, cut to the width of a name. */
-	private static final int BOSS_WIDTH = 182;
-	private static final int BOSS_HEIGHT = 5;
 	private static final float FULL = 100;
-	private static final String HEALTH = "boss_bar/red_";
-	private static final String ARMOUR = "boss_bar/white_";
+	private static final String HEALTH = "red";
+	private static final String ARMOUR = "white";
 
 	private record Sight(boolean clear, int frame) {
 	}
@@ -117,14 +112,7 @@ public final class NameTags {
 	}
 
 	private static void bar(GuiGraphicsExtractor graphics, int x, int y, float value, String kind) {
-		part(graphics, x - BAR / 2, y, BAR, kind + "background");
-		part(graphics, x - BAR / 2, y, Math.round(BAR * Math.clamp(value / FULL, 0, 1)), kind + "progress");
-	}
-
-	private static void part(GuiGraphicsExtractor graphics, int x, int y, int width, String sprite) {
-		if (width > 0) {
-			graphics.blitSprite(GuiPipeline.TEXTURED, Identifier.withDefaultNamespace(sprite), BOSS_WIDTH, BOSS_HEIGHT, 0, 0, x, y, width, BOSS_HEIGHT);
-		}
+		Look.boss(graphics, kind, x - BAR / 2, y, BAR, value / FULL);
 	}
 
 	void clear() {

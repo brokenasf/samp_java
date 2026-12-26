@@ -9,6 +9,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.session.Session;
 import run.samp.client.ui.Look;
+import run.samp.client.ui.Notice;
 import run.samp.client.ui.Words;
 
 /** The map of the pause menu: dragged by the mouse, zoomed by the wheel, with zones, icons and players. The right button puts a mark. */
@@ -93,6 +94,9 @@ public final class MapScreen extends Screen {
 		hud.waypoint(mark);
 		if (mark != null) {
 			session.marked(mark[0], mark[1]);
+			Notice.show(Notice.Kind.WAYPOINT, Words.of("notice.waypoint"), Math.round(mark[0]) + ", " + Math.round(mark[1]));
+		} else {
+			Notice.show(Notice.Kind.WAYPOINT, Words.of("notice.no_waypoint"), "");
 		}
 		return true;
 	}

@@ -27,6 +27,7 @@
     "ServerStatusPingerMixin",
     "SkyRendererMixin",
     "SoundBufferLibraryMixin",
+    "SoundBufferMixin",
     "SoundEngineMixin",
     "WeatherEffectRendererMixin"
   ],

@@ -1,18 +1,13 @@
 package run.samp.client.sound;
 
 import java.nio.ByteBuffer;
-import java.util.concurrent.CompletableFuture;
 
 import javax.sound.sampled.AudioFormat;
-
-import net.fabricmc.fabric.api.client.sound.v1.FabricSoundInstance;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.Sound;
 import net.minecraft.client.resources.sounds.SoundInstance;
-import net.minecraft.client.sounds.AudioStream;
-import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.Identifier;
@@ -28,10 +23,9 @@ import run.samp.gta.audio.SoundBanks;
 
 /**
  * One sample of the game at a place that moves. Its loudness and speed are set from outside in every tick, distance included, by the
- * rules of the game. A sample lies in the sound memory once for all who play it: Minecraft has few channels for streams, so only a
- * sample that goes on from its middle takes one.
+ * rules of the game. A sample lies in the sound memory once for all who play it: Minecraft has only eight channels for streams.
  */
-final class Voice extends AbstractTickableSoundInstance implements FabricSoundInstance {
+final class Voice extends AbstractTickableSoundInstance {
 	/** Quieter is not heard at all. */
 	static final float SILENT = -60;
 	private static final String FOLDER = "sfx/";
@@ -47,7 +41,7 @@ final class Voice extends AbstractTickableSoundInstance implements FabricSoundIn
 		this.bank = bank;
 		this.index = index;
 		this.sample = sample;
-		looping = sample.loop() == 0;
+		looping = sample.loop() >= 0;
 		attenuation = Attenuation.NONE;
 		relative = around;
 		volume = 0;
@@ -100,7 +94,7 @@ final class Voice extends AbstractTickableSoundInstance implements FabricSoundIn
 	@Override
 	public boolean resolveAndSelectSound(SoundManager manager) {
 		soundEvent = new WeighedSoundEvents(null);
-		sound = new Sound(Samp.id(FOLDER + bank + "/" + index), ConstantFloat.of(1), ConstantFloat.of(1), 1, Sound.Type.FILE, sample.loop() > 0, false, 16);
+		sound = new Sound(Samp.id(FOLDER + bank + "/" + index), ConstantFloat.of(1), ConstantFloat.of(1), 1, Sound.Type.FILE, false, false, 16);
 		return true;
 	}
 
@@ -115,11 +109,6 @@ final class Voice extends AbstractTickableSoundInstance implements FabricSoundIn
 		return new int[] {Integer.parseInt(numbers[0]), Integer.parseInt(numbers[1])};
 	}
 
-	@Override
-	public CompletableFuture<AudioStream> getAudioStream(SoundBufferLibrary loader, Identifier id, boolean looping) {
-		return CompletableFuture.completedFuture(new Endless(sample));
-	}
-
 	static AudioFormat format(SoundBanks.Sample sample) {
 		return new AudioFormat(sample.rate(), 16, 1, true, false);
 	}
@@ -128,35 +117,5 @@ final class Voice extends AbstractTickableSoundInstance implements FabricSoundIn
 		ByteBuffer out = BufferUtils.createByteBuffer(sample.points().length * 2);
 		out.asShortBuffer().put(sample.points());
 		return out;
-	}
-
-	/** Begins at the beginning and goes round from the loop point. */
-	private static final class Endless implements AudioStream {
-		private final SoundBanks.Sample sample;
-		private int at;
-
-		Endless(SoundBanks.Sample sample) {
-			this.sample = sample;
-		}
-
-		@Override
-		public AudioFormat getFormat() {
-			return format(sample);
-		}
-
-		@Override
-		public ByteBuffer read(int expected) {
-			ByteBuffer out = BufferUtils.createByteBuffer(expected & ~1);
-			while (out.hasRemaining()) {
-				out.putShort(sample.points()[at]);
-				at = at + 1 < sample.points().length ? at + 1 : sample.loop();
-			}
-			return out.flip();
-		}
-
-		@Override
-		public void close() {
-			// Nothing to release.
-		}
 	}
 }

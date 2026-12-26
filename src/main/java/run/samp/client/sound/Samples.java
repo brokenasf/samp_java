@@ -52,7 +52,9 @@ public final class Samples {
 		int[] number = Voice.parse(file);
 		return number == null ? null : future(number[0], number[1]).thenApply(found -> {
 			SoundBanks.Sample sample = found.orElseThrow();
-			return new SoundBuffer(Voice.data(sample), Voice.format(sample));
+			SoundBuffer buffer = new SoundBuffer(Voice.data(sample), Voice.format(sample));
+			((LoopPoint) buffer).sampworld$loop(sample.loop());
+			return buffer;
 		});
 	}
 }

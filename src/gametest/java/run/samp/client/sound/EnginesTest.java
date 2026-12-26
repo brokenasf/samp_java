@@ -125,8 +125,11 @@ public final class EnginesTest implements FabricClientGameTest {
 		}
 	}
 
+	/** Without the starter, which goes on for a second. */
 	private Map<String, Float> heard() {
-		return context.computeOnClient(client -> Samp.session().engines().heard(ID));
+		Map<String, Float> all = context.computeOnClient(client -> Samp.session().engines().heard(ID));
+		all.remove(Motor.START_BANK + "/" + Motor.START);
+		return all;
 	}
 
 	private int speed() {

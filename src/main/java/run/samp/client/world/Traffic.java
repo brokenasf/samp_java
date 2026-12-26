@@ -59,6 +59,8 @@ public final class Traffic {
 	private static final int CLOCK_SHARE = 10;
 
 	private static final int ALARM = 400;
+	/** Ticks from one blow of the horn to the next. */
+	private static final int ALARM_BEAT = 15;
 	private static final int DOOR_TIME = 25;
 	private static final int BONNET = 0;
 	private static final int BOOT = 1;
@@ -912,7 +914,33 @@ public final class Traffic {
 
 	/** The engine is heard: somebody drives, or the server has switched it on. */
 	public boolean sounds(Vehicle vehicle) {
-		return vehicle.interior == area && running(vehicle) && (vehicle.driven || vehicle.engine == 1);
+		return switch (vehicle.type.kind) {
+			case BICYCLE -> vehicle.driven && !vehicle.lost();
+			// The rotor and the propeller run down, the carriages have no driver of their own.
+			case HELI, PLANE -> !vehicle.lost() && vehicle.motion.power() > 0.05f;
+			case TRAIN -> !vehicle.lost() && (vehicle.driven || vehicle.motion.distance() > 0);
+			default -> running(vehicle) && (vehicle.driven || vehicle.engine == 1);
+		};
+	}
+
+	/** The horn is heard: the driver holds the key, or the alarm goes on and off. */
+	public boolean honks(Vehicle vehicle) {
+		boolean held = vehicle == ridden && seat == 0 ? horn
+				: vehicle.type.kind != Kind.HELI && vehicle.type.kind != Kind.PLANE && (vehicle.keys() & HORN) != 0;
+		return !vehicle.lost() && (held || vehicle.alarm % ALARM_BEAT > ALARM_BEAT / 2);
+	}
+
+	/** The pedals of the driver: 1 for gas, -1 for the brake, 0 for none. */
+	public int gas(Vehicle vehicle) {
+		if (vehicle == ridden && seat == 0) {
+			return controls.throttle();
+		}
+		return (vehicle.keys() & ACCELERATE) != 0 ? 1 : (vehicle.keys() & BRAKE) != 0 ? -1 : 0;
+	}
+
+	/** In the same interior as the player. */
+	public boolean here(Vehicle vehicle) {
+		return vehicle.interior == area;
 	}
 
 	/** What the own driver does. */

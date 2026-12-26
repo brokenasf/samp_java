@@ -285,6 +285,11 @@ public final class Traffic {
 			return SampPlayer.yaw((float) Math.toDegrees(Math.atan2(-nose.x, nose.y)));
 		}
 
+		/** The server marks it as a goal. */
+		public boolean objective() {
+			return objective;
+		}
+
 		public boolean siren() {
 			return siren;
 		}

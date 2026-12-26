@@ -52,7 +52,7 @@ public final class People {
 		public int colour = WHITE;
 		/** The server draws the name over the head and the dot on the radar only for visible players. */
 		public boolean tag = true;
-		private boolean dot = true;
+		private int shade = 255;
 		/** A bot of the server: it has no name over the head and no line in the list of players. */
 		public boolean bot;
 		public float health = 100;
@@ -108,11 +108,16 @@ public final class People {
 
 		private void colour(int rgba) {
 			colour = Text.rgb(rgba);
-			dot = (rgba & 255) != 0;
+			shade = rgba & 255;
 		}
 
 		private float @Nullable [] dot() {
-			return !dot ? null : body == null ? marker : new float[] {(float) body.getX(), (float) -body.getZ()};
+			return shade == 0 ? null : body == null ? marker : new float[] {(float) body.getX(), (float) -body.getZ(), (float) body.getY() + 1};
+		}
+
+		/** Colour of the mark on the radar with the transparency that the server gave. */
+		public int mark() {
+			return shade << 24 | colour & 0xFFFFFF;
 		}
 	}
 
@@ -481,6 +486,10 @@ public final class People {
 			return null;
 		}
 		return traffic.seated(person.acting, vehicle, person == own ? traffic.seat() : person.seat, partial);
+	}
+
+	public boolean occupied(Traffic.Vehicle vehicle) {
+		return traffic.ridden() == vehicle || players.values().stream().anyMatch(person -> person.vehicle == vehicle.id);
 	}
 
 	public boolean occupied(Traffic.Vehicle vehicle, int seat) {

@@ -26,8 +26,15 @@ final class Radar implements AutoCloseable {
 	private static final float TILE = 500;
 	private static final float EDGE = 3000;
 	private static final int SEA = 0xFF6F8AAF;
-	private static final int FRAME = 0xFF000000;
-	private static final int CHECKPOINT = 0xFFE03030;
+	/** The three colours that SA-MP keeps after those of the players, PlayerColors::Get. */
+	private static final int EMPTY_VEHICLE = 0x4089A4C4;
+	private static final int CHECKPOINT = 0xFFAA0000;
+	private static final int OBJECTIVE = 0xFFE2C063;
+	/** Metres; empty vehicles farther away have no mark. */
+	private static final float VEHICLES = 200;
+	/** Differences of height at which a mark becomes an arrow up or down. */
+	private static final float ABOVE = 2;
+	private static final float BELOW = 4;
 	private static final long FLASH = 500;
 	private static final int CIRCLE = 48;
 	private static final float SEA_EDGE = 20_000;
@@ -52,11 +59,23 @@ final class Radar implements AutoCloseable {
 	}
 
 	/** Far icons of the global styles stay on the edge. */
-	private record Icon(float x, float y, int picture, int colour, boolean global) {
+	private record Icon(float x, float y, float z, int picture, int colour, boolean global) {
 	}
 
-	/** A dot of another player in game axes. */
-	record Dot(float x, float y, int rgb) {
+	/** A mark without a picture in game axes; size is that of the script commands of the game. */
+	record Dot(float x, float y, float z, int argb, int size) {
+		static Dot player(float[] at, int argb, boolean near) {
+			return new Dot(at[0], at[1], at[2], argb, near ? 1 : 2);
+		}
+
+		static Dot checkpoint(float[] at) {
+			return new Dot(at[0], at[1], at[2], CHECKPOINT, 3);
+		}
+
+		/** Null when a vehicle has no mark. */
+		static @Nullable Dot vehicle(float x, float y, float z, double distance, boolean occupied, boolean objective) {
+			return objective ? new Dot(x, y, z, OBJECTIVE, 3) : occupied || distance >= VEHICLES ? null : new Dot(x, y, z, EMPTY_VEHICLE, 1);
+		}
 	}
 
 	private final GtaMap map;
@@ -94,7 +113,7 @@ final class Radar implements AutoCloseable {
 				int picture = in.u8();
 				int rgba = in.u32();
 				int style = in.u8();
-				icons.put(index, new Icon(position[0], position[1], picture, 0xFF000000 | rgba >>> 8, style == 1 || style == 3));
+				icons.put(index, new Icon(position[0], position[1], position[2], picture, rgba << 24 | rgba >>> 8, style == 1 || style == 3));
 			}
 			case 144 -> icons.remove(in.u8());
 			default -> {
@@ -210,8 +229,8 @@ final class Radar implements AutoCloseable {
 		return (b[0] - a[0]) * (point[1] - a[1]) - (b[1] - a[1]) * (point[0] - a[0]);
 	}
 
-	/** The map with zones, players and icons; mark is half the size of an icon in pixels. */
-	void draw(GuiGraphicsExtractor graphics, View view, float mark, LocalPlayer player, List<Dot> dots, float @Nullable [] checkpoint) {
+	/** The map with the zones. */
+	void ground(GuiGraphicsExtractor graphics, View view) {
 		float[][] outline = outline(view);
 		area(graphics, view, outline, -SEA_EDGE, -SEA_EDGE, SEA_EDGE, SEA_EDGE, null, SEA);
 		float reach = (float) Math.hypot(view.halfWidth, view.halfHeight) / view.scale;
@@ -232,16 +251,13 @@ final class Radar implements AutoCloseable {
 			area(graphics, view, outline, Math.min(c[0], c[2]), Math.min(c[1], c[3]), Math.max(c[0], c[2]), Math.max(c[1], c[3]), null,
 					lit ? zone.flash : zone.colour);
 		}
+	}
 
+	/** What lies over the map and the ring around it; mark is half the size of an icon in pixels, unit a pixel of the original screen. */
+	void marks(GuiGraphicsExtractor graphics, View view, float mark, float unit, LocalPlayer player, List<Dot> dots) {
 		for (Dot other : dots) {
-			float[] at = view.place(other.x, other.y, false);
-			if (at != null) {
-				square(graphics, at[0], at[1], mark * 0.45f, 0xFF000000 | other.rgb);
-			}
-		}
-		if (checkpoint != null) {
-			float[] at = view.place(checkpoint[0], checkpoint[1], true);
-			square(graphics, at[0], at[1], mark * 0.7f, CHECKPOINT);
+			float[] at = view.place(other.x, other.y, true);
+			dot(graphics, at[0], at[1], other.size, unit, other.argb, other.z - (float) player.getY() - 1);
 		}
 		for (Icon icon : icons.values()) {
 			float[] at = view.place(icon.x, icon.y, icon.global);
@@ -250,7 +266,7 @@ final class Radar implements AutoCloseable {
 			}
 			Picture picture = icon.picture < ICONS.length && !ICONS[icon.picture].isEmpty() ? picture("hud", "radar_" + ICONS[icon.picture]) : null;
 			if (picture == null) {
-				square(graphics, at[0], at[1], mark * 0.55f, icon.colour);
+				dot(graphics, at[0], at[1], 3, unit, icon.colour, icon.z - (float) player.getY() - 1);
 			} else {
 				sprite(graphics, picture, at[0], at[1], mark);
 			}
@@ -293,9 +309,27 @@ final class Radar implements AutoCloseable {
 		return Math.clamp((int) Math.floor(distance / TILE), 0, TILES - 1);
 	}
 
-	private static void square(GuiGraphicsExtractor graphics, float x, float y, float half, int argb) {
-		Quads.fill(graphics, x - half - 1, y - half - 1, x + half + 1, y + half + 1, FRAME);
-		Quads.fill(graphics, x - half, y - half, x + half, y + half, argb);
+	/** ShowRadarTraceWithHeight, 0x584070: a square, or an arrow when the thing is much higher or lower. */
+	private static void dot(GuiGraphicsExtractor graphics, float x, float y, int size, float unit, int argb, float higher) {
+		int frame = argb & 0xFF000000;
+		if (higher > ABOVE || higher < -BELOW) {
+			float up = higher > 0 ? 1 : -1;
+			arrow(graphics, x, y, (size + 3) * unit, (size + 2) * unit, up, frame);
+			arrow(graphics, x, y, (size + 1) * unit, (size + 1) * unit, up, argb);
+			return;
+		}
+		float outer = (size + 1) * unit;
+		float inner = size * unit;
+		Quads.fill(graphics, x - outer, y - outer, x + outer, y + outer, frame);
+		Quads.fill(graphics, x - inner, y - inner, x + inner, y + inner, argb);
+	}
+
+	/** An arrow with its point so far from the middle and as wide to both sides, and its base on the other side. */
+	private static void arrow(GuiGraphicsExtractor graphics, float x, float y, float point, float base, float up, int argb) {
+		float tip = y - point * up;
+		float foot = y + base * up;
+		Patch.draw(graphics, up > 0 ? new float[] {x, tip, 0, 0, x + point, foot, 0, 0, x - point, foot, 0, 0}
+				: new float[] {x, tip, 0, 0, x - point, foot, 0, 0, x + point, foot, 0, 0}, null, argb, null);
 	}
 
 	private static void sprite(GuiGraphicsExtractor graphics, Picture picture, float x, float y, float half) {

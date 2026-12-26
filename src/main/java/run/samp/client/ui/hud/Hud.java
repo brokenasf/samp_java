@@ -13,6 +13,8 @@ import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 
+import net.minecraft.world.phys.Vec3;
+
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
@@ -129,24 +131,33 @@ public final class Hud implements AutoCloseable {
 		return result;
 	}
 
-	private List<Radar.Dot> dots() {
+	private List<Radar.Dot> dots(LocalPlayer player) {
 		List<Radar.Dot> dots = new ArrayList<>();
-		for (People.Person person : people.players()) {
-			float[] dot = people.dot(person);
+		for (Traffic.Vehicle vehicle : traffic.all()) {
+			Vec3 at = vehicle.point(new float[3]);
+			Radar.Dot dot = Radar.Dot.vehicle((float) at.x, (float) -at.z, (float) at.y, at.distanceTo(player.position()), people.occupied(vehicle),
+					vehicle.objective());
 			if (dot != null) {
-				dots.add(new Radar.Dot(dot[0], dot[1], person.colour));
+				dots.add(dot);
 			}
+		}
+		for (People.Person person : people.players()) {
+			float[] at = people.dot(person);
+			if (at != null) {
+				dots.add(Radar.Dot.player(at, person.mark(), person.body != null));
+			}
+		}
+		for (float[] target : markers()) {
+			dots.add(Radar.Dot.checkpoint(target));
 		}
 		return dots;
 	}
 
-	private float @Nullable [] target() {
-		return checkpoint != null ? checkpoint : race;
-	}
 
 	/** The map over the whole window around a point, with the north up; scale is in pixels per metre. */
 	void map(GuiGraphicsExtractor graphics, Radar.View view, LocalPlayer player) {
-		radar.draw(graphics, view, client.getWindow().getHeight() / GRID * 7, player, dots(), target());
+		radar.ground(graphics, view);
+		radar.marks(graphics, view, client.getWindow().getHeight() / GRID * 7, client.getWindow().getHeight() / GRID, player, dots(player));
 	}
 
 	float @Nullable [] waypoint() {
@@ -180,9 +191,11 @@ public final class Hud implements AutoCloseable {
 			float cx = MARGIN * unit + half;
 			float cy = (GRID - MARGIN) * unit - half;
 			float range = traffic.ridden() == null ? WALK_RANGE : RIDE_RANGE;
-			radar.draw(graphics, new Radar.View(cx, cy, half, half, (float) player.getX(), (float) -player.getZ(), half / range,
-					Math.toRadians(180 - player.getYRot()), true), half / 9, player, dots(), target());
+			Radar.View view = new Radar.View(cx, cy, half, half, (float) player.getX(), (float) -player.getZ(), half / range,
+					Math.toRadians(180 - player.getYRot()), true);
+			radar.ground(graphics, view);
 			mirrored(graphics, picture("hud", "radardisc"), cx, cy, half * DISC);
+			radar.marks(graphics, view, half / 9, unit, player, dots(player));
 		}
 		// The places and sizes of the original on its grid of 640 by 448, counted from the right edge.
 		float right = width - 32 * unit;

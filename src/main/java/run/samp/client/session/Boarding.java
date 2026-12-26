@@ -139,6 +139,11 @@ final class Boarding {
 		return null;
 	}
 
+	/** A clip of getting in or out goes on. */
+	boolean climbing() {
+		return stage != Stage.NONE && stage != Stage.LEAVING;
+	}
+
 	boolean rolling() {
 		return stage == Stage.ROLLING;
 	}

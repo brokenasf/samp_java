@@ -9,6 +9,7 @@ import java.util.Set;
 
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.gta.map.Collision;
@@ -32,7 +33,7 @@ public final class Physics {
 	private final Set<Placement> objects = new HashSet<>();
 	/** Objects that do not stop the camera. */
 	private final Set<Placement> ghosts = new HashSet<>();
-	/** Doors that a vehicle has pressed as wide as they go: they stop nothing until it is gone. */
+	/** Doors that a vehicle has pressed as wide as they go and gates that have shut on it: they stop nothing until it is gone. */
 	private final Set<Placement> pressed = new HashSet<>();
 	private int area;
 
@@ -165,6 +166,66 @@ public final class Physics {
 			}
 			count++;
 		}
+	}
+
+	/** Whether an object goes through a box that is smaller than the given one on every side. */
+	boolean crosses(Placement object, Transform box, float[] low, float[] high, float less) {
+		if (map.collision(object.model) == null) {
+			return false;
+		}
+		float[] v = world(object);
+		float[] half = new float[3];
+		float[] middle = new float[3];
+		for (int i = 0; i < 3; i++) {
+			half[i] = (high[i] - low[i]) / 2 - less;
+			middle[i] = (high[i] + low[i]) / 2;
+		}
+		float[][] corners = new float[3][3];
+		for (int i = 0; i < v.length; i += 9) {
+			for (int c = 0; c < 3; c++) {
+				float dx = v[i + c * 3] - box.x;
+				float dy = -v[i + c * 3 + 2] - box.y;
+				float dz = v[i + c * 3 + 1] - box.z;
+				for (int axis = 0; axis < 3; axis++) {
+					corners[c][axis] = box.m[axis * 3] * dx + box.m[axis * 3 + 1] * dy + box.m[axis * 3 + 2] * dz - middle[axis];
+				}
+			}
+			if (meets(corners, half)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Separating axes of a triangle and a box around the origin: the sides of the box, the triangle itself, and the products of their edges. */
+	private static boolean meets(float[][] t, float[] half) {
+		Vector3f[] edges = new Vector3f[3];
+		for (int i = 0; i < 3; i++) {
+			edges[i] = new Vector3f(t[(i + 1) % 3]).sub(new Vector3f(t[i]));
+		}
+		if (apart(t, half, edges[0].cross(edges[1], new Vector3f()))) {
+			return false;
+		}
+		for (int side = 0; side < 3; side++) {
+			Vector3f axis = new Vector3f().setComponent(side, 1);
+			if (apart(t, half, axis)) {
+				return false;
+			}
+			for (Vector3f edge : edges) {
+				if (apart(t, half, axis.cross(edge, new Vector3f()))) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	private static boolean apart(float[][] t, float[] half, Vector3f axis) {
+		float reach = half[0] * Math.abs(axis.x) + half[1] * Math.abs(axis.y) + half[2] * Math.abs(axis.z);
+		float a = axis.x * t[0][0] + axis.y * t[0][1] + axis.z * t[0][2];
+		float b = axis.x * t[1][0] + axis.y * t[1][1] + axis.z * t[1][2];
+		float c = axis.x * t[2][0] + axis.y * t[2][1] + axis.z * t[2][2];
+		return Math.min(a, Math.min(b, c)) > reach || Math.max(a, Math.max(b, c)) < -reach;
 	}
 
 	/** Height of the highest floor in the column between two heights; NaN when there is none. */

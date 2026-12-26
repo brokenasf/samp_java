@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -56,6 +57,8 @@ public final class GtaMap {
 	}
 
 	private static final int EVERY_AREA = 13;
+	/** The burnt factory in San Fierro, which main.scm of SA-MP hides at 0xC3F8: it stands in the place of the whole one. */
+	private static final Set<Integer> HIDDEN = Set.of(11088, 11282);
 	private static final float VEHICLE_DISTANCE = 200;
 	/** Textures common to all vehicles; the dictionary lies outside the archives. */
 	private static final String SHARED_VEHICLE = "vehicle";
@@ -72,6 +75,9 @@ public final class GtaMap {
 	private final Map<String, Collision> collisions = new HashMap<>();
 	private final Map<String, Map<String, ByteBuffer>> dictionaries = new ConcurrentHashMap<>();
 	private final Garage garage;
+	/** Libraries of clips by the numbers of the models that move. */
+	private final Map<Integer, String> clips = new HashMap<>();
+	private final Map<Integer, Optional<Machine>> machines = new ConcurrentHashMap<>();
 	private final Map<Integer, VehicleModel> vehicles = new ConcurrentHashMap<>();
 	private final Set<String> reported = ConcurrentHashMap.newKeySet();
 
@@ -187,6 +193,7 @@ public final class GtaMap {
 				case "anim" -> {
 					int id = Integer.parseInt(f[0]);
 					models.put(id, new Model(id, f[1], f[2], Float.parseFloat(f[4]), Integer.parseInt(f[5]), true, 0, 0, null));
+					clips.put(id, f[3]);
 				}
 				case "weap" -> {
 					int id = Integer.parseInt(f[0]);
@@ -250,7 +257,7 @@ public final class GtaMap {
 		Model model = models.get(id);
 		Placement placement = new Placement(model, area & 255, new Transform().quaternion(-pose[3], -pose[4], -pose[5], pose[6])
 				.position(pose[0], pose[1], pose[2]));
-		if (model != null) {
+		if (model != null && !HIDDEN.contains(id)) {
 			placements.add(placement);
 		}
 		return placement;
@@ -287,17 +294,36 @@ public final class GtaMap {
 
 	/** Parses the model; null when the game has no usable file. Safe from any thread. */
 	public Mesh mesh(Model model) {
-		ByteBuffer data = archive.read(model.name + ".dff");
+		int part = model.name.indexOf(Machine.PART);
+		ByteBuffer data = archive.read((part < 0 ? model.name : model.name.substring(0, part)) + ".dff");
 		if (data == null) {
 			report(model.name + ".dff is missing");
 			return null;
 		}
 		try {
-			return model.look == null ? Mesh.read(data, model.assembled) : vehicle(model).build(model.look);
+			if (part >= 0) {
+				return Mesh.part(data, Integer.parseInt(model.name.substring(part + 1)));
+			}
+			Machine machine = machine(model);
+			return model.look != null ? vehicle(model).build(model.look) : Mesh.read(data, model.assembled, machine == null ? null : machine::moves);
 		} catch (RuntimeException error) {
 			report(model.name + ".dff: " + error);
 			return null;
 		}
+	}
+
+	/** The model has a line of its own for a clip. */
+	public boolean moving(Model model) {
+		return clips.containsKey(model.id);
+	}
+
+	/** The moving parts of a model, or null for the many that stand still. Safe from any thread. */
+	public Machine machine(Model model) {
+		return !clips.containsKey(model.id) ? null : machines.computeIfAbsent(model.id, id -> {
+			ByteBuffer dff = archive.read(model.name + ".dff");
+			ByteBuffer ifp = archive.read(clips.get(id) + ".ifp");
+			return dff == null || ifp == null ? Optional.empty() : Optional.ofNullable(Machine.read(model, dff, ifp));
+		}).orElse(null);
 	}
 
 	/** Null for objects without collision. */

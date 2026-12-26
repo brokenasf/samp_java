@@ -215,6 +215,12 @@ public final class Traffic {
 			interior = area;
 		}
 
+		/** Place at this moment, for collisions. */
+		Transform transform() {
+			Quaternionf q = motion.turn;
+			return new Transform().quaternion(q.x, q.y, q.z, q.w).position(motion.at.x, motion.at.y, motion.at.z);
+		}
+
 		/** Coordinates of the game. */
 		public float[] position() {
 			return vector(motion.at);

@@ -65,6 +65,7 @@ public final class Doors {
 	private final Set<String> names = new HashSet<>();
 	private final List<Placement> built = new ArrayList<>();
 	private final Map<Placement, Leaf> moving = new HashMap<>();
+	private final Caught caught;
 	private int area;
 
 	/** Something that pushes, seen from above in Minecraft axes: a round body, or a vehicle with the half sizes across and along. */
@@ -204,6 +205,7 @@ public final class Doors {
 		this.objects = objects;
 		this.people = people;
 		this.traffic = traffic;
+		caught = new Caught(physics, objects);
 		for (String line : GtaMap.lines(map.root.resolve("data/object.dat"))) {
 			String[] f = line.split("[\\s,]+");
 			if (!line.startsWith(";") && f.length >= COLUMNS && f[CASE].equals(SWING)) {
@@ -293,6 +295,7 @@ public final class Doors {
 	}
 
 	public void tick(@Nullable Player own) {
+		caught.tick(traffic.seat() == 0 ? traffic.ridden() : null);
 		// A leaf that the server has moved is shut where it is now.
 		moving.values().removeIf(leaf -> {
 			boolean moved = leaf.moved();
@@ -383,6 +386,7 @@ public final class Doors {
 	}
 
 	public void clear() {
+		caught.clear();
 		for (Leaf leaf : moving.values()) {
 			if (!leaf.moved()) {
 				leaf.write(0);

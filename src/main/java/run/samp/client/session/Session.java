@@ -56,6 +56,7 @@ import run.samp.client.world.SampObject;
 import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
+import run.samp.client.world.Works;
 import run.samp.client.world.combat.Combat;
 import run.samp.client.world.tuning.Sprays;
 import run.samp.client.world.tuning.Tuning;
@@ -127,6 +128,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Tuning tuning;
 	private final Doors doors;
 	private final Sprays sprays;
+	private final Works works;
 	private final List<SampObject.Custom> visible = new ArrayList<>();
 	private @Nullable MapRenderer renderer;
 	private final Cover cover;
@@ -197,6 +199,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
 			sprays = new Sprays(map, traffic, new Shopping());
+			works = new Works(map, physics, objects);
 			doors = new Doors(map, physics, objects, people, traffic);
 		} catch (IOException error) {
 			throw new java.io.UncheckedIOException(error);
@@ -267,6 +270,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		traffic.collect(visible, partial, hour < 7 || hour >= 20);
 		objects.collect(visible, renderer, traffic, people, partial);
 		doors.frame(partial);
+		works.collect(visible, partial);
 		pickups.collect(visible);
 		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
 		if (camera.isFirstPerson && view(1) == null) {
@@ -395,6 +399,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return doors;
 	}
 
+	public Works works() {
+		return works;
+	}
+
 	public Tuning tuning() {
 		return tuning;
 	}
@@ -436,7 +444,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return Vec3.ZERO;
 		}
 		doors.push(player.position(), player.getBbHeight(), movement);
-		return body.collide(player, movement);
+		return body.collide(player, movement.add(works.ride(player)));
 	}
 
 	public Traffic traffic() {
@@ -470,6 +478,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	private void teleport(Vec3 feet) {
+		if (boarding.climbing()) {
+			// A server that moves the player at once would leave them in the clip of the car door.
+			people.own.acting.stop();
+		}
 		boarding.cancel();
 		body.placed(feet);
 		anchor = feet;
@@ -646,6 +658,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		tuning.tick();
 		sprays.tick();
+		works.tick(player, area);
 		doors.tick(spectating ? null : player);
 		combat.tick(player);
 		overlay.tick();
@@ -1168,6 +1181,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		pickups.clear();
 		tuning.reset();
 		sprays.reset();
+		works.clear();
 		traffic.clear();
 		body.clear();
 		gaze.want(false);

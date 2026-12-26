@@ -6,6 +6,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 import run.samp.gta.io.Archive;
 import run.samp.gta.io.Rw;
 
@@ -48,6 +50,21 @@ public final class Mesh {
 
 	/** Static models show one undamaged atomic; animated ones are assembled from their frames. */
 	public static Mesh read(ByteBuffer data, boolean assembled) {
+		return read(data, assembled, null);
+	}
+
+	/** One part of a machine, without its place. */
+	public static Mesh part(ByteBuffer data, int number) {
+		List<Rw.Section> parts = clump(data);
+		int geometry = parts.stream().filter(s -> s.kind() == Rw.ATOMIC).skip(number).findFirst().orElseThrow().children().getFirst().data().getInt(4);
+		Mesh mesh = new Mesh();
+		mesh.append(Rw.find(parts, Rw.GEOMETRY_LIST).children().stream().filter(s -> s.kind() == Rw.GEOMETRY).skip(geometry).findFirst().orElseThrow(), null);
+		mesh.measure();
+		return mesh;
+	}
+
+	/** apart: numbers of frames that are drawn separately, or null. */
+	public static Mesh read(ByteBuffer data, boolean assembled, java.util.function.@Nullable IntPredicate apart) {
 		List<Rw.Section> parts = clump(data);
 		List<Rw.Section> frames = Rw.find(parts, Rw.FRAME_LIST).children();
 		List<Rw.Section> geometries = Rw.find(parts, Rw.GEOMETRY_LIST).children().stream()
@@ -61,7 +78,7 @@ public final class Mesh {
 			ByteBuffer head = section.children().getFirst().data();
 			Atomic atomic = new Atomic(head.getInt(0), head.getInt(4));
 			String name = atomic.frame < names.size() ? names.get(atomic.frame) : "";
-			if (HIDDEN.matcher(name).matches()) {
+			if (HIDDEN.matcher(name).matches() || apart != null && apart.test(atomic.frame)) {
 				continue;
 			}
 			mesh.append(geometries.get(atomic.geometry), assembled ? matrix(frames.getFirst().data(), atomic.frame) : null);

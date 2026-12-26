@@ -189,6 +189,16 @@ public final class Chassis extends Body {
 		return lean;
 	}
 
+	/** Height of the origin over the road at rest. */
+	double rest() {
+		return rest;
+	}
+
+	/** Nose up at rest, in radians. */
+	double restPitch() {
+		return restPitch;
+	}
+
 	/** How far the springs have moved the body from where it stands at rest: up, nose up, right side down. */
 	public double lifted() {
 		return height - rest;

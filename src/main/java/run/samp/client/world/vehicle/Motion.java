@@ -180,6 +180,10 @@ public final class Motion {
 		float height = (float) road + type.ride;
 		if (type.kind != VehicleModel.Kind.BOAT && type.kind != VehicleModel.Kind.TRAIN && at.z - height < DROP) {
 			at.z = height;
+			if (type.stance != 0) {
+				Vector3f nose = turn.transform(new Vector3f(0, 1, 0));
+				turn.identity().rotateZ((float) Math.atan2(-nose.x, nose.y)).rotateX(type.stance);
+			}
 			rest();
 		}
 	}
@@ -262,9 +266,16 @@ public final class Motion {
 			Vector3f nose = turn.transform(new Vector3f(0, 1, 0));
 			heading = (float) Math.atan2(-nose.x, nose.y);
 			plane = at.z - type.ride;
+			boolean aircraft = type.kind == VehicleModel.Kind.HELI || type.kind == VehicleModel.Kind.PLANE;
+			if (aircraft) {
+				pitch = (float) Math.asin(Math.clamp(nose.z, -1, 1));
+			}
 			ground = new float[type.kind.twoWheeled() ? 2 : 4];
 			for (int i = 0; i < ground.length; i++) {
-				Vector3f corner = turn.transform(new Vector3f(side(i), along(i), -type.ride)).add(at);
+				Vector3f corner = turn.transform(new Vector3f(side(i), along(i), aircraft ? 0 : -type.ride)).add(at);
+				if (aircraft) {
+					corner.z = at.z - type.ride;
+				}
 				// A vehicle put into the road comes out of it instead of falling under it.
 				double road = type.kind == VehicleModel.Kind.BOAT ? Double.NaN : physics.floor(corner.x, -corner.y, at.z + reach(), corner.z);
 				ground[i] = Double.isNaN(road) ? corner.z : (float) road;
@@ -521,12 +532,13 @@ public final class Motion {
 	}
 
 	private @Nullable Impact fly(Controls controls, boolean engine) {
-		float speed = accelerate(forward(), controls, engine, type.handling.topSpeed(), grounded ? REVERSE / 2 : 0);
+		// On the ground the nose of many planes points up, but they roll along the road.
+		float speed = accelerate(grounded ? along() : forward(), controls, engine, type.handling.topSpeed(), grounded ? REVERSE / 2 : 0);
 		float stall = Math.min(22, type.handling.topSpeed() * 0.45f);
 		float share = Math.clamp(speed / stall, 0, 1);
 		float next = heading - controls.steering * (grounded ? 0.6f * Math.min(1, speed / 5) : 0.7f * share) * TICK;
 		float climb = grounded && speed < stall ? 0 : controls.lift * 0.45f;
-		float level = (float) Math.cos(pitch);
+		float level = grounded ? 1 : (float) Math.cos(pitch);
 		velocity.x = -(float) Math.sin(next) * speed * level;
 		velocity.y = (float) Math.cos(next) * speed * level;
 		velocity.z = grounded ? controls.lift > 0 && speed >= stall ? 3 : -1 : approach(velocity.z, speed * (float) Math.sin(pitch) - (1 - share) * 14, 14 * TICK);
@@ -546,7 +558,7 @@ public final class Motion {
 		if (grounded) {
 			Impact landing = velocity.z < -5 ? new Impact(-velocity.z, new Vector3f(0, 0, -1)) : null;
 			velocity.z = 0;
-			settle(at.z, 0, 0);
+			settle(at.z, type.stance, 0);
 			return landing != null ? landing : impact;
 		}
 		pitch += (wantedPitch - pitch) * 0.12f;

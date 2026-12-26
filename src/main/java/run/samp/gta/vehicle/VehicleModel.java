@@ -93,6 +93,8 @@ public final class VehicleModel {
 	public final float[] high = {1, 2.3f, 0.8f};
 	/** Height of the origin over the road. */
 	public final float ride;
+	/** Nose up of an aircraft on the ground, in radians. */
+	public final float stance;
 	/** Distance between the axles and the middle between them. */
 	public final float wheelbase;
 	public final float axles;
@@ -131,7 +133,22 @@ public final class VehicleModel {
 				rear = Math.min(rear, piece.frame[10]);
 			}
 		}
-		ride = bottom < 0 ? -bottom : Math.max(0.3f, -low[2]);
+		boolean aircraft = kind == Kind.HELI || kind == Kind.PLANE;
+		Chassis springs = aircraft || kind == Kind.CAR && bottom > 0 ? springs() : null;
+		// The seaplane has no wheels in the data to stand on.
+		if (springs != null && Math.abs(springs.restPitch()) < 0.5) {
+			ride = (float) springs.rest();
+			stance = aircraft ? (float) springs.restPitch() : 0;
+			for (Piece piece : pieces) {
+				if (piece.role == Role.WHEEL && piece.frame != piece.pivot) {
+					// The springs are pressed while the wheel stays on the road.
+					piece.frame[11] = (piece.radius - ride - piece.frame[10] * (float) Math.sin(stance)) / (float) Math.cos(stance);
+				}
+			}
+		} else {
+			ride = bottom < 0 ? -bottom : Math.max(0.3f, -low[2]);
+			stance = 0;
+		}
 		wheelbase = front - rear > 0.5f ? front - rear : Math.max(1, (high[1] - low[1]) * 0.6f);
 		axles = front >= rear ? (front + rear) / 2 : 0;
 	}
@@ -148,19 +165,22 @@ public final class VehicleModel {
 
 	/** The body on its springs for driving on wheels; null for what has none. */
 	public @Nullable Chassis chassis() {
+		return kind == Kind.CAR || kind.twoWheeled() ? springs() : null;
+	}
+
+	/** Aircraft stand on the same springs as cars, also when their wheels are never drawn. */
+	private @Nullable Chassis springs() {
 		boolean bike = kind.twoWheeled();
-		if (kind != Kind.CAR && !bike || handling.wheels() == null || bike && garage.bike(garage.type(model.id())) == null) {
+		if (handling.wheels() == null || bike && garage.bike(garage.type(model.id())) == null) {
 			return null;
 		}
 		float[][] wheels = new float[bike ? 2 : 4][];
-		for (Piece piece : pieces) {
-			if (piece.role == Role.WHEEL) {
-				float[] frame = bike ? piece.frame : piece.pivot;
-				// Tyres are counted from the rear right one to the front left one, and a six-wheeler stands on the outer ones.
-				int at = bike ? 1 - piece.index : new int[] {3, 2, 1, 0}[piece.index];
-				if (wheels[at] == null || !bike && at % 2 == 1 && frame[10] < wheels[at][1]) {
-					wheels[at] = new float[] {frame[9], frame[10], frame[11]};
-				}
+		for (int i = 0; i < frames.size(); i++) {
+			int at = (bike ? List.of("wheel_front", "wheel_rear") : List.of("wheel_lf_dummy", "wheel_lb_dummy", "wheel_rf_dummy", "wheel_rb_dummy"))
+					.indexOf(frames.get(i).name);
+			if (at >= 0) {
+				float[] whole = whole(i);
+				wheels[at] = new float[] {whole[9], whole[10], whole[11]};
 			}
 		}
 		for (float[] wheel : wheels) {
@@ -168,7 +188,8 @@ public final class VehicleModel {
 				return null;
 			}
 		}
-		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel, collision == null ? new float[0] : collision.triangles);
+		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel,
+				collision == null ? new float[0] : collision.triangles);
 	}
 
 	/** Change of the grip on a surface of the collision when it is wet. */
@@ -218,11 +239,18 @@ public final class VehicleModel {
 
 	// ---------- moving parts ----------
 
+	/** The one wheel in the file that is drawn at every dummy: it hangs on the right front one, mostly under the name "wheel". */
+	private boolean spun(int frame) {
+		String name = frames.get(frame).name;
+		int parent = frames.get(frame).parent;
+		return name.equals("wheel") || name.startsWith("wheel") && !name.startsWith("wheel_") && parent >= 0 && frames.get(parent).name.equals("wheel_rf_dummy");
+	}
+
 	private void find(Rw.Section geometries) {
 		Map<Integer, String> drawn = new HashMap<>();
 		for (Atomic atomic : atomics) {
 			drawn.put(atomic.frame, frames.get(atomic.frame).name);
-			if (wheelAtomic < 0 && frames.get(atomic.frame).name.equals("wheel")) {
+			if (wheelAtomic < 0 && spun(atomic.frame)) {
 				wheelAtomic = atomic.frame;
 			}
 		}
@@ -240,6 +268,10 @@ public final class VehicleModel {
 				boolean front = name.charAt(7) == 'f';
 				int tyre = (name.charAt(6) == 'l' ? 2 : 0) + (front ? 1 : 0);
 				pieces.add(new Piece("wheel", Role.WHEEL, frame, whole, front, false, tyre, radii.getOrDefault(wheelAtomic, 0.35f)));
+			} else if (drawn.containsKey(i) && (name.equals("wheel_l") || name.equals("wheel_r"))) {
+				// Only the front wheels of the stunt plane have their own names; its rear wheel belongs to the body.
+				float[] dummy = whole(frames.get(i).parent);
+				pieces.add(new Piece(name, Role.WHEEL, whole.clone(), dummy, true, false, name.endsWith("l") ? 3 : 1, radii.getOrDefault(i, 0.35f)));
 			} else if (drawn.containsKey(i) && role(name) != null) {
 				boolean front = name.equals("wheel_front");
 				int fork = front ? index("forks_front") : -1;

@@ -50,6 +50,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			objects();
 			curves();
 			sunk();
+			standing();
 			camera();
 			speeds();
 			smooth();
@@ -699,6 +700,58 @@ public final class VehicleTest implements FabricClientGameTest {
 				context.waitTicks(5);
 			}
 		}
+	}
+
+	/**
+	 * Aircraft stand on the ground as in the original: created by the server, with a pilot, and again after a flight of a helicopter.
+	 * game: how deep the springs of the original itself let the lowest point into the ground.
+	 */
+	private void standing() {
+		float road = RUNWAY - 1;
+		java.util.Map<Integer, Float> game = java.util.Map.of(487, -0.19f, 447, -0.16f, 464, -0.09f, 539, -0.14f, 512, 0f);
+		for (int model : new int[] {417, 425, 447, 469, 487, 488, 497, 548, 563, 464, 465, 501, 476, 511, 512, 513, 519, 520, 539, 553, 577, 592, 593}) {
+			float ride = context.computeOnClient(client -> Samp.session().map().vehicle(Samp.session().map().models.get(model)).ride);
+			server.push(164, FakeServer.vector(new Bits().u16(80).u32(model), 1930, -2494, road + ride + 0.25f).f32(0).u8(1).u8(3).f32(1000).raw(new byte[27]).u32(-1).u32(-1));
+			context.waitTicks(3);
+			double wanted = game.getOrDefault(model, 0f);
+			double free = lowest(80) - road;
+			server.push(70, new Bits().u16(80).u8(0));
+			context.waitTicks(20);
+			double piloted = lowest(80) - road;
+			Samp.LOG.info("aircraft {} stands {} m over the ground, {} m with a pilot", model, free, piloted);
+			check(Math.abs(free - wanted) < 0.07 && Math.abs(piloted - wanted) < 0.07, "aircraft " + model + " stands at " + free + " and " + piloted);
+			if (model == 487) {
+				context.getInput().holdKeyFor(options -> options.keyJump, 90);
+				double up = lowest(80) - road;
+				check(up > 2, "the helicopter does not take off: " + up);
+				context.getInput().holdKeyFor(com.mojang.blaze3d.platform.InputConstants.KEY_C, 120);
+				context.waitTicks(20);
+				double down = lowest(80) - road;
+				Samp.LOG.info("helicopter up {} down {}", up, down);
+				check(Math.abs(down - wanted) < 0.07, "the helicopter has landed at " + down);
+			}
+			server.push(165, new Bits().u16(80));
+			context.waitTicks(3);
+		}
+	}
+
+	/** The lowest point of what is seen of a vehicle: the body and the wheels. */
+	private double lowest(int id) {
+		return context.computeOnClient(client -> {
+			Traffic.Vehicle vehicle = Samp.session().traffic().vehicle(id);
+			run.samp.gta.model.Mesh body = vehicle.type.build(new run.samp.gta.vehicle.Look(run.samp.gta.vehicle.Look.BODY, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, false,
+					List.of(), "", 0));
+			double low = Double.MAX_VALUE;
+			for (int i = 0; i < body.positions.length; i += 3) {
+				low = Math.min(low, vehicle.point(new float[] {body.positions[i], body.positions[i + 1], body.positions[i + 2]}).y);
+			}
+			for (run.samp.gta.vehicle.VehicleModel.Piece piece : vehicle.type.pieces) {
+				if (piece.role() == run.samp.gta.vehicle.VehicleModel.Role.WHEEL) {
+					low = Math.min(low, vehicle.point(new float[] {piece.frame()[9], piece.frame()[10], piece.frame()[11]}).y - piece.radius());
+				}
+			}
+			return low;
+		});
 	}
 
 	/** Speeds that the code of gta_sa.exe gives on a flat road: ten seconds ahead, five back; see docs/vehicles.md. */

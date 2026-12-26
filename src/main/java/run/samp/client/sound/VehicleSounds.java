@@ -66,8 +66,8 @@ public final class VehicleSounds {
 		private int tyres;
 		private Traffic.@Nullable Vehicle trailer;
 		private final Vector3f velocity = new Vector3f();
-		/** Ticks since the velocity changed. */
-		private int even;
+		/** Ticks since the last report of its driver. */
+		private int silent;
 		private final List<Consumer<Knocks>> news = new ArrayList<>();
 	}
 
@@ -190,7 +190,7 @@ public final class VehicleSounds {
 		trace.tyres = tyres;
 		trace.trailer = trailer;
 		Vector3f velocity = vehicle.motion().velocity;
-		trace.even = velocity.equals(trace.velocity) ? trace.even + 1 : 0;
+		trace.silent = vehicle.motion().silent();
 		trace.velocity.set(velocity);
 		return trace;
 	}
@@ -202,7 +202,7 @@ public final class VehicleSounds {
 		boolean slower = velocity.lengthSquared() < trace.velocity.lengthSquared();
 		// A driver whose packets stay out has the speed of zero, and the server may put a vehicle elsewhere.
 		boolean known = velocity.lengthSquared() > 0 && vehicle.motion().distance() < SKIPPED;
-		if (known && slower && lost > CRASH && lost > HARD * Motion.TICK * (trace.even + 1)) {
+		if (known && slower && lost > CRASH && lost > HARD * Motion.TICK * Math.max(1, trace.silent)) {
 			trace.news.add(knocks -> knocks.strike(Knocks.BODY, 0, lost / Motion.WIRE, velocity.length() / Motion.WIRE));
 		}
 	}

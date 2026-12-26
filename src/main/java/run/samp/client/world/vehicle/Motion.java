@@ -698,6 +698,11 @@ public final class Motion {
 
 	// ---------- what others see ----------
 
+	/** Ticks since the last report. */
+	public int silent() {
+		return silent;
+	}
+
 	/** Whether the train stands on a railway. */
 	public boolean railed() {
 		return spot != null;

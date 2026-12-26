@@ -176,12 +176,17 @@ public final class Motion {
 			rest();
 			return;
 		}
-		double road = physics.floor(at.x, -at.y, at.z + 0.5);
+		double road = physics.floor(at.x, -at.y, at.z + reach());
 		float height = (float) road + type.ride;
-		if (type.kind != VehicleModel.Kind.BOAT && type.kind != VehicleModel.Kind.TRAIN && Math.abs(height - at.z) < DROP) {
+		if (type.kind != VehicleModel.Kind.BOAT && type.kind != VehicleModel.Kind.TRAIN && at.z - height < DROP) {
 			at.z = height;
 			rest();
 		}
+	}
+
+	/** How far over the origin a road still lifts the vehicle: in the original it pushes out whatever part of the body is over it. */
+	private float reach() {
+		return Math.max(0.5f, type.high[2]);
 	}
 
 	public void face(float angle) {
@@ -260,7 +265,9 @@ public final class Motion {
 			ground = new float[type.kind.twoWheeled() ? 2 : 4];
 			for (int i = 0; i < ground.length; i++) {
 				Vector3f corner = turn.transform(new Vector3f(side(i), along(i), -type.ride)).add(at);
-				ground[i] = corner.z;
+				// A vehicle put into the road comes out of it instead of falling under it.
+				double road = type.kind == VehicleModel.Kind.BOAT ? Double.NaN : physics.floor(corner.x, -corner.y, at.z + reach(), corner.z);
+				ground[i] = Double.isNaN(road) ? corner.z : (float) road;
 			}
 		}
 		return ground;

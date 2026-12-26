@@ -49,6 +49,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
 			objects();
 			curves();
+			sunk();
 			camera();
 			speeds();
 			smooth();
@@ -673,6 +674,29 @@ public final class VehicleTest implements FabricClientGameTest {
 				throw new IllegalStateException(error);
 			}
 		});
+	}
+
+	/** Servers put vehicles into the road; they have to come out of it, standing or driven off at once. */
+	private void sunk() {
+		for (int model : new int[] {515, 411, 522}) {
+			for (float deep : new float[] {0.3f, 0.6f, 1.2f}) {
+				float ride = context.computeOnClient(client -> Samp.session().map().vehicle(Samp.session().map().models.get(model)).ride);
+				take(79, model, 1930, -2494, RUNWAY + ride - deep, 0);
+				String what = model + " put " + deep + " too low is at ";
+				for (int i = 0; i < 2; i++) {
+					double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - RUNWAY - ride;
+					check(Math.abs(height) < 0.3, what + height);
+					// Placed again under the driver, as a server may do at any time.
+					server.push(159, FakeServer.vector(new Bits().u16(79), 1930, -2494, RUNWAY + ride - deep));
+					context.getInput().holdKeyFor(options -> options.keyUp, 20);
+				}
+				double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - RUNWAY - ride;
+				double speed = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).velocity().length() * 20);
+				check(Math.abs(height) < 0.3 && speed > 3, what + height + " and goes " + speed);
+				server.push(165, new Bits().u16(79));
+				context.waitTicks(5);
+			}
+		}
 	}
 
 	/** Speeds that the code of gta_sa.exe gives on a flat road: ten seconds ahead, five back; see docs/vehicles.md. */

@@ -86,11 +86,15 @@ public final class GtaMap {
 	private final Map<Integer, VehicleModel> vehicles = new ConcurrentHashMap<>();
 	private final Set<String> reported = ConcurrentHashMap.newKeySet();
 
+	/** Names of data/surfinfo.dat in small letters, by the numbers in the collision. */
+	public final List<String> surfaces = new ArrayList<>();
+
 	public GtaMap(Path root) throws IOException {
 		this.root = root;
 		garage = new Garage(root);
 		for (String line : lines(root.resolve("data/surfinfo.dat"))) {
-			grounds.add(ground(line.split("\\s+")[0]));
+			surfaces.add(line.split("\\s+")[0]);
+			grounds.add(ground(surfaces.getLast()));
 		}
 		for (String name : new String[] {"models/gta3.img", "models/gta_int.img", "SAMP/SAMP.img", "SAMP/custom.img", "SAMP/SAMPCOL.img"}) {
 			archive.add(root.resolve(name));

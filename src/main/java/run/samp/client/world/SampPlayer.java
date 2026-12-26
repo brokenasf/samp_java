@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
 import run.samp.client.session.Session;
+import run.samp.client.world.people.Footsteps;
 import run.samp.client.world.people.Gait;
 import run.samp.client.world.people.Steps;
 import run.samp.net.message.Messages;
@@ -67,6 +68,7 @@ public final class SampPlayer extends RemotePlayer {
 	private final People people;
 	final People.Person owner;
 	private final Steps steps = new Steps();
+	private final Footsteps.Trace trace = new Footsteps.Trace();
 	private Vec3 target;
 	private Vec3 speed = Vec3.ZERO;
 	private float heading;
@@ -264,6 +266,7 @@ public final class SampPlayer extends RemotePlayer {
 	private void step(boolean carried) {
 		if (last == null || seated) {
 			owner.acting.move(steps.next(0, 0, true, false, false, Double.NaN));
+			people.footsteps.tick(this, null, trace);
 			return;
 		}
 		boolean silent = silence > LOST;
@@ -273,9 +276,11 @@ public final class SampPlayer extends RemotePlayer {
 				|| !Double.isNaN(people.physics.floor(getX(), getZ(), getY() + STANDING, getY() - STANDING))
 				&& speed.y < SLOPE * 5;
 		setOnGround(grounded);
-		owner.acting.move(last.action() == ACTION_JETPACK ? Gait.HOVER
+		Gait gait = last.action() == ACTION_JETPACK ? Gait.HOVER
 				: steps.next(silent || carried && still() ? 0 : speed.horizontalDistance() * TICKS, speed.y * TICKS, grounded, last.action() == ACTION_DUCK,
-						(last.keys() & KEY_SPRINT) != 0, people.physics.water(getX(), getZ()) - getY()));
+						(last.keys() & KEY_SPRINT) != 0, people.physics.water(getX(), getZ()) - getY());
+		owner.acting.move(gait);
+		people.footsteps.tick(this, owner.acting.busy() ? null : gait, trace);
 	}
 
 	/** On a moving surface the speed includes that of the surface, and only the keys tell whether the ped walks. */

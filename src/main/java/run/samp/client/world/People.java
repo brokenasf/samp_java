@@ -19,6 +19,7 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.ui.Text;
+import run.samp.client.world.people.Footsteps;
 import run.samp.client.world.people.Gaze;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.anim.Walks;
@@ -132,6 +133,7 @@ public final class People {
 	public boolean cjWalk;
 	/** The player of this client, whose body belongs to Minecraft. */
 	public Person own;
+	public final Footsteps footsteps;
 	/** The game mode shows players on the radar. */
 	public boolean markers = true;
 
@@ -142,6 +144,7 @@ public final class People {
 		this.traffic = traffic;
 		this.objects = objects;
 		this.physics = physics;
+		footsteps = new Footsteps(map, physics);
 		own = person(-1, nick);
 	}
 
@@ -457,6 +460,7 @@ public final class People {
 
 	/** Keeps passengers and drivers on their seats; the vehicles have already moved. */
 	public void ride() {
+		footsteps.begin();
 		players.values().forEach(person -> person.acting.style = style(person));
 		actors.values().forEach(person -> person.acting.style = style(person));
 		own.acting.style = style(own);

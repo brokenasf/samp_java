@@ -417,6 +417,12 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return physics.floor(x, z, from);
 	}
 
+	/** Test hook: name in data/surfinfo.dat of the ground near the height, empty without any. */
+	public String ground(double x, double z, double y) {
+		int surface = physics.surface(x, z, y);
+		return surface < 0 ? "" : map().surfaces.get(surface);
+	}
+
 	/** Test hook. */
 	public Editor editor() {
 		return overlay.editor();

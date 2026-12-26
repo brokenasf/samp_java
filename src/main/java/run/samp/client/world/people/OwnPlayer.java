@@ -90,6 +90,7 @@ public final class OwnPlayer {
 	private final Objects objects;
 	private final Physics physics;
 	private Steps steps = new Steps();
+	private final Footsteps.Trace trace = new Footsteps.Trace();
 	private double effort;
 	/** Largest and smallest x, then y, of the area the server lets the player walk in. */
 	private float[] bounds = {LIMIT, -LIMIT, LIMIT, -LIMIT};
@@ -393,6 +394,7 @@ public final class OwnPlayer {
 		if (!free) {
 			drop = 0;
 			acting().move(steps.next(0, 0, true, false, false, Double.NaN));
+			people.footsteps.tick(player, null, trace);
 			return 0;
 		}
 		boolean grounded = player.onGround();
@@ -406,8 +408,10 @@ public final class OwnPlayer {
 		stand(now, grounded);
 		boolean still = acting().busy();
 		steps.pace(style().speeds());
-		acting().move(special == JETPACK ? Gait.HOVER
-				: steps.next(still ? 0 : way.horizontalDistance() * TICKS, way.y * TICKS, grounded, player.isShiftKeyDown(), player.isSprinting(), depth));
+		Gait gait = special == JETPACK ? Gait.HOVER
+				: steps.next(still ? 0 : way.horizontalDistance() * TICKS, way.y * TICKS, grounded, player.isShiftKeyDown(), player.isSprinting(), depth);
+		acting().move(gait);
+		people.footsteps.tick(player, still ? null : gait, trace);
 		return fall(grounded, depth, way.horizontalDistance() / SampPlayer.WIRE_SPEED, way.y / SampPlayer.WIRE_SPEED);
 	}
 

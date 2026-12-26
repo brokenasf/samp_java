@@ -150,6 +150,7 @@ public final class MovesTest extends Ride {
 		context.waitTicks(25);
 		Vec3 end = body();
 		expect(clips().stream().noneMatch(clip -> clip.startsWith("ped:climb")) && Math.abs(end.y - ROAD) < 0.15, "climbs the gate: " + clips() + end);
+		expect(clips().containsAll(Set.of("ped:jump_launch", "ped:jump_glide", "ped:fall_land")), "a jump on the spot: " + clips());
 	}
 
 	private void fists() {

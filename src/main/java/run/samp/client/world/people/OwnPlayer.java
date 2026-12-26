@@ -451,8 +451,8 @@ public final class OwnPlayer {
 		Options keys = client.options;
 		double forward = (keys.keyUp.isDown() ? 1 : 0) - (keys.keyDown.isDown() ? 1 : 0);
 		double left = (keys.keyLeft.isDown() ? 1 : 0) - (keys.keyRight.isDown() ? 1 : 0);
-		if (client.gui.screen() != null) {
-			return Vec3.ZERO;
+		if (client.gui.screen() != null || forward == 0 && left == 0) {
+			return Vec3.ZERO; // A turned zero would have a sign and differ from this one.
 		}
 		return new Vec3(left, 0, forward).normalize().yRot((float) -Math.toRadians(player.getYRot()));
 	}

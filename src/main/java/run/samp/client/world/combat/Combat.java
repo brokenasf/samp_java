@@ -1061,7 +1061,7 @@ public final class Combat {
 
 	/** The original lets every client work out its own losses; the owner also reports what the others have got. */
 	private void explode(Vec3 at, int kind, int owner) {
-		effects.explosion(at, kind);
+		effects.explosion(at, kind, kind == CAR_BLAST);
 		if (kind == 1) {
 			hazards.ignite(at, owner);
 			return;

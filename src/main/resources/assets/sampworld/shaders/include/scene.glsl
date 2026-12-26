@@ -10,7 +10,7 @@ layout(std140) uniform Scene {
     mat4 Roof;
     // Direction to the sun or the moon; strength of its shadows.
     vec4 Sun;
-    // Where the sun stands in the sky; how clear the sky is.
+    // Where the sun stands in the sky; how clear the round sun is seen, 0 when Minecraft draws its own.
     vec4 Disc;
     // Colour of the sun light; 1 by day, 0 at night.
     vec4 SunColour;

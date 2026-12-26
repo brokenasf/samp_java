@@ -22,6 +22,8 @@ import run.samp.client.ui.Words;
 
 /** Weather and hour of the server, or those the player chose, and the colours data/timecyc.dat gives them. Render thread only. */
 public final class Weather {
+	/** Height of the clouds over the cubes, metres: above the towers, low enough to be seen as blocks. */
+	private static final float CLOUDS = 260;
 	private static final int LAST_KIND = 45;
 	private static final int LAST_HOUR = 23;
 	/** Hours of the eight rows of every weather; the last one closes the circle. */
@@ -281,6 +283,11 @@ public final class Weather {
 		return Math.max(Math.clamp(dark, 0f, 1f), 0.35f * wet());
 	}
 
+	/** 1 in the middle of the night, 0 by day. */
+	private float dark() {
+		return Math.clamp(-(float) Math.cos(Math.toRadians(turn())) / 0.25f + 0.5f, 0f, 1f);
+	}
+
 	/** Share of the night colours of the models: gta_sa.exe mixes them in from eight to nine in the evening and out from six to seven. */
 	public float night() {
 		return indoors ? 0 : clock > 12 ? Math.clamp(clock - 20, 0f, 1f) : Math.clamp(7 - clock, 0f, 1f);
@@ -335,8 +342,13 @@ public final class Weather {
 		if (attribute == EnvironmentAttributes.FOG_COLOR) {
 			return colour(BOTTOM);
 		}
+		if (attribute == EnvironmentAttributes.CLOUD_HEIGHT && MapRenderer.cubic()) {
+			return CLOUDS;
+		}
 		if (attribute == EnvironmentAttributes.CLOUD_COLOR) {
-			return new Vector4f(colour(LIGHT).mul(0.6f).add(colour(BOTTOM).mul(0.4f)), 0.8f);
+			// Dark at night and in the rain.
+			float bright = (1 - 0.7f * dark()) * (1 - 0.45f * wet());
+			return new Vector4f(colour(LIGHT).mul(0.6f).add(colour(BOTTOM).mul(0.4f)).mul(bright), 0.8f);
 		}
 		if (attribute == EnvironmentAttributes.FOG_START_DISTANCE) {
 			return now[FOG_START];

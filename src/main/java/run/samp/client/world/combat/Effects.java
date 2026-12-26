@@ -8,10 +8,13 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.sounds.SoundEvents;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.render.Chunk;
 import run.samp.client.sound.Sliders;
 
 /** Flashes, tracers, marks and noise of a fight. Lines may only be drawn from the client tick. */
@@ -23,6 +26,9 @@ final class Effects {
 	private static final int TRACER_TIME = 70;
 	private static final double TRACER_FROM = 0.05;
 	private static final int FIRE = 1;
+
+	private static final Block[] GROUND = {Blocks.DIRT, Blocks.COARSE_DIRT, Blocks.GRAVEL, Blocks.STONE, Blocks.COBBLESTONE};
+	private static final Block[] WRECK = {Blocks.IRON_BLOCK, Blocks.COAL_BLOCK, Blocks.BLACKSTONE, Blocks.MAGMA_BLOCK, Blocks.GLASS};
 
 	private final Noises noises;
 
@@ -64,13 +70,18 @@ final class Effects {
 	}
 
 	/** Kinds of the original: 1 and 3 burn, the others tear. */
-	void explosion(Vec3 at, int kind) {
+	void explosion(Vec3 at, int kind, boolean vehicle) {
 		boolean fire = kind == FIRE || kind == 3;
 		if (!fire) {
 			level().addParticle(ParticleTypes.EXPLOSION_EMITTER, at.x, at.y, at.z, 0, 0, 0);
 		}
 		for (int i = 0; i < (fire ? 60 : 12); i++) {
 			spray(fire ? ParticleTypes.FLAME : ParticleTypes.LARGE_SMOKE, at.add(0, 0.3, 0), fire ? 0.12 : 0.08);
+		}
+		if (vehicle) {
+			Chunk.burst(level(), at, WRECK, 34, 0.15f, 0.55f, 0.75, 0.4f);
+		} else if (!fire) {
+			Chunk.burst(level(), at, GROUND, 26, 0.12f, 0.35f, 0.6, 0.2f);
 		}
 		level().playLocalSound(at.x, at.y, at.z, fire ? SoundEvents.FIRECHARGE_USE : SoundEvents.GENERIC_EXPLODE.value(), Sliders.WEAPONS, 4, 1, false);
 	}

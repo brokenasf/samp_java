@@ -510,7 +510,7 @@ public final class Atmosphere implements AutoCloseable {
 				out.putMat4f(new Matrix4f().translation(0.5f, 0.5f, 0.5f).scale(0.5f).mul(square));
 			}
 			out.putVec4(sun.x, sun.y, sun.z, strength);
-			out.putVec4(new Vector4f(towards, 1 - weather.grey()));
+			out.putVec4(new Vector4f(towards, MapRenderer.cubic() ? 0 : 1 - weather.grey()));
 			out.putVec4(warm.x, warm.y, warm.z, day);
 			out.putVec4(new Vector4f(weather.skyTop(), weather.wet()));
 			out.putVec4(new Vector4f(weather.skyBottom(), weather.grey()));

@@ -25,6 +25,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
+import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
@@ -33,6 +34,7 @@ import run.samp.client.render.Atmosphere;
 import run.samp.client.world.vehicle.Motion.Controls;
 import run.samp.client.world.vehicle.Motion.Impact;
 import run.samp.client.world.vehicle.Motion.Towed;
+import run.samp.client.world.props.Props;
 import run.samp.client.world.vehicle.Motion;
 import run.samp.client.world.vehicle.Shell;
 import run.samp.gta.anim.Animations;
@@ -41,6 +43,7 @@ import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
 import run.samp.gta.vehicle.Around;
 import run.samp.gta.vehicle.Rails;
+import run.samp.gta.vehicle.Saddle;
 import run.samp.gta.vehicle.Seating;
 import run.samp.gta.vehicle.VehicleModel.Kind;
 import run.samp.gta.vehicle.VehicleModel;
@@ -176,6 +179,8 @@ public final class Traffic {
 		private float steering;
 		/** Rolls without a driver because of this player. */
 		private boolean loose;
+		/** Ticks until somebody has lifted a lying bike. */
+		private int raising;
 		/** Ticks since the server has put it somewhere. */
 		private int put;
 		private int synced;
@@ -228,7 +233,7 @@ public final class Traffic {
 			return world(motion.position(partial));
 		}
 
-		private static Vec3 world(Vector3f p) {
+		static Vec3 world(Vector3f p) {
 			return new Vec3(p.x, p.z, -p.y);
 		}
 
@@ -317,6 +322,10 @@ public final class Traffic {
 			return true;
 		}
 
+		public boolean lies() {
+			return motion.lies();
+		}
+
 		/** Minecraft yaw of the nose. */
 		public float yaw() {
 			return yaw(1);
@@ -402,6 +411,8 @@ public final class Traffic {
 	private byte[] towed = {};
 	private boolean exploded;
 	private final List<Vec3> blasts = new ArrayList<>();
+	/** Lamp posts, fences and the like, which vehicles knock over. */
+	private @Nullable Props props;
 	private boolean jacked;
 	/** Tick at which the player has sat down. */
 	private int since;
@@ -421,6 +432,10 @@ public final class Traffic {
 	/** Tells who sits where. */
 	public void occupants(BiPredicate<Vehicle, Integer> seats) {
 		occupants = seats;
+	}
+
+	public void props(Props all) {
+		props = all;
 	}
 
 	public void manual(boolean on) {
@@ -791,6 +806,34 @@ public final class Traffic {
 		return best;
 	}
 
+	/** Somebody lifts a bike that lies on its side. */
+	public void raise(Vehicle vehicle, int time) {
+		vehicle.raising = time;
+		vehicle.loose = false;
+		solid(vehicle, false);
+	}
+
+	/** How the own rider has been thrown off in the last tick, or null. */
+	public Saddle.@Nullable Toss toss() {
+		if (ridden == null || seat == 0) {
+			return ridden == null ? null : ridden.motion.toss();
+		}
+		// The passenger goes with the driver, whose client has told only that he is on foot now.
+		Vector3f speed = new Vector3f(ridden.motion.velocity).div(Motion.WIRE);
+		return ridden.type.kind.twoWheeled() && !ridden.driven && ridden.lies() ? new Saddle.Toss(null, new Vector3d(speed)) : null;
+	}
+
+	/** The rider or the passenger flies off; the bike goes on alone. */
+	public void unseat() {
+		Vehicle vehicle = ridden;
+		if (vehicle == null) {
+			return;
+		}
+		leave();
+		vehicle.motion.topple();
+		vehicle.passable = DOOR_TIME * 2;
+	}
+
 	/** Leaves the vehicle; returns where the player stands, or null when on foot. */
 	public @Nullable Vec3 leave() {
 		Vehicle vehicle = ridden;
@@ -827,6 +870,11 @@ public final class Traffic {
 		offset[0] -= way[0];
 		offset[1] -= way[1];
 		Vec3 at = vehicle.point(offset);
+		if (vehicle.lies()) {
+			Quaternionf up = new Quaternionf();
+			Vector3f stands = vehicle.motion.standing(up);
+			at = Vehicle.world(up.transform(new Vector3f(offset)).add(stands));
+		}
 		double floor = physics.floor(at.x, at.z, at.y + 1);
 		return Double.isNaN(floor) || floor < at.y - 4 ? at.add(0, -SampPlayer.CENTRE, 0) : new Vec3(at.x, floor, at.z);
 	}
@@ -897,6 +945,13 @@ public final class Traffic {
 				smoke(vehicle);
 				continue;
 			}
+			if (vehicle.raising > 0) {
+				vehicle.motion.raise(vehicle.raising--);
+				continue;
+			}
+			if (!driver) {
+				vehicle.motion.leaning(Float.NaN);
+			}
 			if (++vehicle.put == HANGING && !driver && !vehicle.loose && hangs(vehicle)) {
 				vehicle.loose = true;
 			}
@@ -916,7 +971,7 @@ public final class Traffic {
 		}
 		for (Vehicle vehicle : vehicles.values()) {
 			boolean towed = vehicle.tractor != null && (vehicle.tractor == ridden || vehicle.motion.distance() > 0);
-			boolean blocks = vehicle.passable == 0 && vehicle != ridden && !vehicle.loose && !towed && vehicle.interior == area
+			boolean blocks = vehicle.passable == 0 && vehicle != ridden && !vehicle.loose && vehicle.raising == 0 && !towed && vehicle.interior == area
 					&& !(ghosts && ridden != null && vehicle.driven);
 			if (vehicle.solid && vehicle.motion.distance() > 0) {
 				vehicle.settle();
@@ -1082,7 +1137,10 @@ public final class Traffic {
 			bodies.add(vehicle.body);
 			own = vehicle.motion == self ? vehicle : own;
 		}
-		physics.fill(around, low, high, placement -> !bodies.contains(placement));
+		physics.fill(around, low, high, placement -> !bodies.contains(placement) && (props == null || !props.has(placement)));
+		if (props != null && own != null && own.interior == area) {
+			props.surround(around, low, high);
+		}
 		for (Vehicle other : vehicles.values()) {
 			Vector3f at = other.motion.at;
 			float reach = other.type.reach();
@@ -1483,7 +1541,7 @@ public final class Traffic {
 		}
 		int sent = 0;
 		for (Vehicle vehicle : vehicles.values()) {
-			if (vehicle.loose && !vehicle.driven && sent < SYNC_LIMIT && ticks - vehicle.synced >= SYNC_TICKS && vehicle.motion.distance() > 0
+			if ((vehicle.loose || vehicle.raising > 0) && !vehicle.driven && sent < SYNC_LIMIT && ticks - vehicle.synced >= SYNC_TICKS && vehicle.motion.distance() > 0
 					&& player.distanceTo(vehicle.centre(1)) <= SYNC_RANGE) {
 				vehicle.synced = ticks;
 				link.sync(unoccupiedSync(vehicle));

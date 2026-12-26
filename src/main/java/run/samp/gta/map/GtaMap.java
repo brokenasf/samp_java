@@ -20,6 +20,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.gta.io.Archive;
 import run.samp.gta.model.Mesh;
 import run.samp.gta.model.Texture;
+import run.samp.gta.vehicle.Around;
 import run.samp.gta.vehicle.Garage;
 import run.samp.gta.vehicle.Look;
 import run.samp.gta.vehicle.Plate;
@@ -34,6 +35,11 @@ public final class GtaMap {
 	public record Model(int id, String name, String txd, float distance, int flags, boolean assembled, int on, int off, @Nullable Look look) {
 		private static final int DRAW_LAST = 4;
 		private static final int NO_CULL = 0x200000;
+		private static final int GLASS = 0x600;
+		/** At the end of the name: the model as it looks after a blow, without its lamps. */
+		private static final String BROKEN = "!";
+		/** The same for the cracks over the model. */
+		private static final String CRACKS = "~";
 
 		public boolean drawLast() {
 			return (flags & DRAW_LAST) != 0;
@@ -45,6 +51,29 @@ public final class GtaMap {
 
 		public boolean vehicle() {
 			return look != null;
+		}
+
+		/** A window that shatters. */
+		public boolean glass() {
+			return (flags & GLASS) != 0;
+		}
+
+		/** The same after a blow: with its dented version if it has one, and dark. */
+		public Model broken() {
+			return named(name + BROKEN);
+		}
+
+		/** A skin with cracks just over this model. */
+		public Model cracked() {
+			return named(name + CRACKS);
+		}
+
+		public boolean cracks() {
+			return name.endsWith(CRACKS);
+		}
+
+		private Model named(String other) {
+			return new Model(id, other, txd, distance, flags, assembled, on, off, look);
 		}
 
 		public Model with(Look other) {
@@ -86,12 +115,15 @@ public final class GtaMap {
 	private final Map<Integer, VehicleModel> vehicles = new ConcurrentHashMap<>();
 	private final Set<String> reported = ConcurrentHashMap.newKeySet();
 
+	/** What the lines of data/object.dat say about the models. */
+	public final Map<String, Matter> matter;
 	/** Names of data/surfinfo.dat in small letters, by the numbers in the collision. */
 	public final List<String> surfaces = new ArrayList<>();
 
 	public GtaMap(Path root) throws IOException {
 		this.root = root;
 		garage = new Garage(root);
+		matter = Matter.read(root);
 		for (String line : lines(root.resolve("data/surfinfo.dat"))) {
 			surfaces.add(line.split("\\s+")[0]);
 			grounds.add(ground(surfaces.getLast()));
@@ -290,6 +322,8 @@ public final class GtaMap {
 		public final List<Placement> detailed = new ArrayList<>();
 		public Placement lod;
 		public boolean removed;
+		/** Removed only because something has knocked it over or broken it. */
+		public boolean knocked;
 		/** Set by the renderer: the detailed object replaces its distant version this frame. */
 		public boolean shown;
 
@@ -306,6 +340,21 @@ public final class GtaMap {
 
 	/** Parses the model; null when the game has no usable file. Safe from any thread. */
 	public Mesh mesh(Model model) {
+		if (Chip.is(model)) {
+			return Chip.mesh();
+		}
+		if (model.cracks()) {
+			Mesh mesh = mesh(model.named(model.name.substring(0, model.name.length() - Model.CRACKS.length())));
+			if (mesh != null) {
+				mesh.lamps.clear();
+			}
+			return mesh;
+		}
+		if (model.name.endsWith(Model.BROKEN)) {
+			String whole = model.name.substring(0, model.name.length() - Model.BROKEN.length());
+			ByteBuffer dff = archive.read(whole + ".dff");
+			return dff == null ? null : Mesh.broken(dff, model.assembled);
+		}
 		int part = model.name.indexOf(Machine.PART);
 		ByteBuffer data = archive.read((part < 0 ? model.name : model.name.substring(0, part)) + ".dff");
 		if (data == null) {
@@ -346,6 +395,11 @@ public final class GtaMap {
 	/** Structure of a vehicle that the game has. Safe from any thread. */
 	public VehicleModel vehicle(Model model) {
 		return vehicles.computeIfAbsent(model.id, id -> new VehicleModel(this, garage, model, file(model.name)));
+	}
+
+	/** An empty place for a body that moves by itself. */
+	public Around around() {
+		return garage.around();
 	}
 
 	/** A colour of vehicles by its number, RGB. */

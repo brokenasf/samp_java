@@ -60,14 +60,17 @@ import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.Works;
 import run.samp.client.world.combat.Combat;
+import run.samp.client.world.props.Props;
 import run.samp.client.world.tuning.Sprays;
 import run.samp.client.world.tuning.Tuning;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
+import run.samp.client.world.people.Thrown;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.anim.Walks;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.model.Sprites;
+import run.samp.gta.vehicle.Saddle;
 import run.samp.net.message.HudMessages;
 import run.samp.net.message.Messages;
 import run.samp.net.raknet.Bits;
@@ -125,6 +128,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Skins skins;
 	private final Traffic traffic;
 	private final Boarding boarding;
+	private final Thrown thrown;
+	private final Props props;
 	private final Combat combat;
 	private final Sounds sounds;
 	private final VehicleSounds engines;
@@ -191,14 +196,16 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		traffic = new Traffic(map, physics);
 		boarding = new Boarding(traffic);
 		objects = new Objects(map, physics);
-		
+		props = new Props(map, physics, objects, traffic);
+		traffic.props(props);
+		thrown = new Thrown(physics);
 		try {
 			sprites = new Sprites(map);
 			Animations animations = new Animations(map.root);
 			sounds = new Sounds(map.root, line -> show(Component.literal(line)));
 			engines = new VehicleSounds(map, traffic, physics);
 			people = new People(map, animations, new Walks(map.root, animations), traffic, objects, physics, nick);
-			combat = new Combat(map, animations, physics, objects, people, traffic, this);
+			combat = new Combat(map, animations, physics, objects, people, traffic, props, this);
 			body = new OwnPlayer(people, traffic, objects, physics);
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
@@ -274,6 +281,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		traffic.collect(visible, partial, hour < 7 || hour >= 20);
 		objects.collect(visible, renderer, traffic, people, partial);
 		doors.frame(partial);
+		props.collect(visible, renderer, partial);
 		works.collect(visible, partial);
 		pickups.collect(visible);
 		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
@@ -457,6 +465,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return null;
 		}
 		LocalPlayer player = client.player;
+		if (thrown.active()) {
+			return thrown.way(player);
+		}
 		if (boarding.rolling()) {
 			return boarding.roll(player, physics);
 		}
@@ -472,6 +483,24 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	public Traffic traffic() {
 		return traffic;
+	}
+
+	public Props props() {
+		return props;
+	}
+
+	/** The player has been thrown off a bike and is not on their feet yet. */
+	public boolean thrown() {
+		return thrown.active();
+	}
+
+	public float health() {
+		return health;
+	}
+
+	/** Part of the way between two points of the game that is free of walls. */
+	public double free(float x0, float y0, float z0, float x1, float y1, float z1) {
+		return physics.sight(new Vec3(x0, z0, -y0), new Vec3(x1, z1, -y1));
 	}
 
 	public People people() {
@@ -497,7 +526,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	private boolean frozen() {
-		return stage != Stage.PLAYING || spectating || !controllable || traffic.ridden() != null || boarding.held();
+		return stage != Stage.PLAYING || spectating || !controllable || traffic.ridden() != null || boarding.held() || thrown.active();
 	}
 
 	private void teleport(Vec3 feet) {
@@ -506,6 +535,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			people.own.acting.stop();
 		}
 		boarding.cancel();
+		thrown.cancel(people.own.acting);
 		body.placed(feet);
 		anchor = feet;
 		LocalPlayer player = client.player;
@@ -525,7 +555,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		Keys.apply(client);
 		boolean alive = stage == Stage.PLAYING && !spectating;
-		combat.control(player, alive && controllable && !boarding.held(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
+		combat.control(player, alive && controllable && !boarding.held() && !thrown.active(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
 		while (client.options.keySwapOffhand.consumeClick()) {
 			if (!body.cancel()) {
 				board(player, false);
@@ -551,6 +581,15 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 					traffic.flying() ? client.options.keyShift.isDown() : Keys.horn(), Keys.look(), Keys.lean(), boarding.leaving());
 			traffic.gear(Keys.gear());
 			traffic.arm(Keys.arm());
+		}
+		Saddle.Toss toss = traffic.toss();
+		if (toss != null && alive) {
+			Traffic.Vehicle bike = traffic.ridden();
+			boarding.cancel();
+			traffic.unseat();
+			people.own.acting.stop();
+			body.placed(player.position());
+			thrown.begin(player, people.own.acting, toss, bike.yaw());
 		}
 		Traffic.Vehicle own = traffic.ridden();
 		if (own != null) {
@@ -599,7 +638,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	/** Gets into the nearest vehicle or out of the current one. */
 	private void board(LocalPlayer player, boolean passenger) {
-		if (stage != Stage.PLAYING || spectating || !controllable) {
+		if (stage != Stage.PLAYING || spectating || !controllable || thrown.active()) {
 			return;
 		}
 		if (boarding.walking()) {
@@ -670,6 +709,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		people.fasten();
 		hurt(body.after(player, !frozen()));
+		hurt(thrown.tick(player, people.own.acting));
 		if (stage == Stage.PLAYING && !spectating && area == 0
 				&& (traffic.ridden() == null ? body.confine(player) : traffic.seat() == 0 && body.confine(traffic.ridden()))) {
 			overlay.message("Stay within the ~r~world boundries", 1000, 5);
@@ -687,6 +727,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		sprays.tick();
 		works.tick(player, area);
 		doors.tick(spectating ? null : player);
+		props.tick(player.position());
 		combat.tick(player);
 		engines.tick();
 		overlay.tick();
@@ -888,6 +929,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		area = value;
 		physics.area(area);
 		doors.area(area);
+		props.area(area);
 		traffic.area(area);
 		link.rpc(118, new Bits().u8(area));
 	}
@@ -1063,6 +1105,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				}
 			}
 			case 70 -> {
+				thrown.cancel(people.own.acting);
 				traffic.handle(id, in);
 				if (traffic.ridden() != null) {
 					course = traffic.ridden().yaw();
@@ -1180,6 +1223,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			reports.lost(traffic, people.own, armour);
 		}
 		traffic.leave();
+		thrown.cancel(people.own.acting);
 		link.rpc(53, new Bits().u8(reason).u16(killer));
 		body.sober();
 		controllable = true;
@@ -1205,6 +1249,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private void reset() {
 		people.clear();
 		doors.clear();
+		props.clear();
 		objects.clear();
 		pickups.clear();
 		tuning.reset();

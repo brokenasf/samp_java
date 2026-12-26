@@ -81,7 +81,7 @@ final class Ballistics {
 		// Physics knows server objects as a part of the world; here the same wall gets its number.
 		for (var entry : objects.all().entrySet()) {
 			GtaMap.Placement placement = entry.getValue().placement;
-			Collision collision = map.collision(placement.model);
+			Collision collision = entry.getValue().broken ? null : map.collision(placement.model);
 			double t = collision == null || !near(placement.transform, collision.radius, from, to) ? 1
 					: solid(collision.triangles, placement.transform, from, to);
 			if (t < 1 && t <= nearest + 1e-4) {

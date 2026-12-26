@@ -150,7 +150,7 @@ public final class Garage {
 	}
 
 	/** An empty place that knows the surfaces of the game. */
-	Around around() {
+	public Around around() {
 		return new Around(ground, wet);
 	}
 

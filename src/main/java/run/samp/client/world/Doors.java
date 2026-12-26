@@ -1,14 +1,11 @@
 package run.samp.client.world;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
@@ -17,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.gta.map.Collision;
 import run.samp.gta.map.GtaMap;
+import run.samp.gta.map.Matter;
 import run.samp.gta.map.GtaMap.Placement;
 import run.samp.gta.map.Transform;
 
@@ -25,11 +23,6 @@ import run.samp.gta.map.Transform;
  * point, a spring brings it back. Case 7 is a locked door, which stands still in the original as well.
  */
 public final class Doors {
-	private static final String SWING = "6";
-	/** Column of the collision case in object.dat, and its number of columns without the breaking. */
-	private static final int CASE = 9;
-	private static final int COLUMNS = 17;
-
 	/** CObject::ProcessControl, 0x5A2742: the spring pulls by the angle, at most this one, while the leaf is slower than the limit. Per step of 1/50 s. */
 	private static final double SPRING = 0.002;
 	private static final double SPRING_ANGLE = 0.3;
@@ -62,7 +55,6 @@ public final class Doors {
 	private final Objects objects;
 	private final People people;
 	private final Traffic traffic;
-	private final Set<String> names = new HashSet<>();
 	private final List<Placement> built = new ArrayList<>();
 	private final Map<Placement, Leaf> moving = new HashMap<>();
 	private final Caught caught;
@@ -199,19 +191,13 @@ public final class Doors {
 		}
 	}
 
-	public Doors(GtaMap map, Physics physics, Objects objects, People people, Traffic traffic) throws IOException {
+	public Doors(GtaMap map, Physics physics, Objects objects, People people, Traffic traffic) {
 		this.map = map;
 		this.physics = physics;
 		this.objects = objects;
 		this.people = people;
 		this.traffic = traffic;
 		caught = new Caught(physics, objects);
-		for (String line : GtaMap.lines(map.root.resolve("data/object.dat"))) {
-			String[] f = line.split("[\\s,]+");
-			if (!line.startsWith(";") && f.length >= COLUMNS && f[CASE].equals(SWING)) {
-				names.add(f[0]);
-			}
-		}
 		for (Placement placement : map.placements) {
 			if (swings(placement)) {
 				built.add(placement);
@@ -221,7 +207,8 @@ public final class Doors {
 
 	/** Tilted doors of a server are left alone. */
 	private boolean swings(Placement placement) {
-		return names.contains(placement.model.name()) && placement.transform.m[8] > 0.99f && map.collision(placement.model) != null;
+		Matter matter = map.matter.get(placement.model.name());
+		return matter != null && matter.kind() == Matter.SWING && placement.transform.m[8] > 0.99f && map.collision(placement.model) != null;
 	}
 
 	public void area(int current) {

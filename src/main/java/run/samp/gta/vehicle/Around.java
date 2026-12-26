@@ -11,6 +11,26 @@ import org.jspecify.annotations.Nullable;
 public final class Around {
 	private static final int CAR = 63;
 
+	/** What a blow has done to something that stands. */
+	public enum Answer {
+		STANDS, LOOSE, GONE
+	}
+
+	/** Something that stands until it is struck hard enough: CPhysical::ApplyCollision, 0x548680. */
+	public interface Stand {
+		/** force of the blow, and the damage it does; the place and the direction away from the thing are those of the world. */
+		Answer struck(double force, double felt, Vector3d point, Vector3d normal);
+
+		/** A blow after which it moves away, whether it stood before or not, 0x54C676; false when nothing of it is left. */
+		boolean bumped(double force, Vector3d point, Vector3d normal);
+
+		/** Force that tears it out. */
+		double limit();
+
+		/** Part of the force that the body feels when the thing breaks. */
+		double reply();
+	}
+
 	/** Something that gives way. The velocities are per step and change when it is struck. */
 	public static final class Other {
 		final double mass;
@@ -19,6 +39,11 @@ public final class Around {
 		public final Vector3d velocity;
 		public final Vector3d spin;
 		public boolean struck;
+		/** While it stands; null for what moves already. */
+		public @Nullable Stand stand;
+		/** Of the same thing also when it moves. */
+		public @Nullable Stand feels;
+		boolean gone;
 
 		/** centre: of mass, in the world. */
 		Other(double mass, double inertia, Vector3d centre, Vector3d velocity, Vector3d spin) {
@@ -59,6 +84,7 @@ public final class Around {
 	private int[] ballOwners = new int[32];
 	private int ballCount;
 	private final List<@Nullable Other> others = new ArrayList<>();
+	private static final double ELASTIC = 1.05;
 	/** Height of an endless floor, NaN without one. */
 	private double floor = Double.NaN;
 	private int floorSurface;
@@ -124,6 +150,34 @@ public final class Around {
 		balls[ballCount * 4 + 2] = z;
 		balls[ballCount * 4 + 3] = radius;
 		ballOwners[ballCount++] = others.size() - 1;
+	}
+
+	/**
+	 * A vehicle that is moved by the reports of its driver goes through standing things: they feel it, it does not feel them.
+	 * spheres: of its collision in the world. fist: 3 for a motorbike.
+	 */
+	public void graze(Other car, double[] spheres, double fist) {
+		for (int thing = 0; thing < others.size(); thing++) {
+			Other other = others.get(thing);
+			if (other == null || other.stand == null) {
+				continue;
+			}
+			for (Touch touch : touches(thing, spheres)) {
+				double against = car.speed(touch.point).dot(touch.normal);
+				if (against >= 0) {
+					continue;
+				}
+				double force = -ELASTIC * car.weight(touch.point, touch.normal) * against;
+				Answer answer = other.stand.struck(force, force * fist, touch.point, touch.normal);
+				if (answer == Answer.LOOSE) {
+					double load = other.weight(touch.point, touch.normal);
+					other.push(new Vector3d(touch.normal).mul(against * load), touch.point);
+				}
+				if (answer != Answer.STANDS) {
+					break;
+				}
+			}
+		}
 	}
 
 	/** Number of things; the endless floor is the last one. */

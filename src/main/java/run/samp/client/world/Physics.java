@@ -78,15 +78,15 @@ public final class Physics {
 		area = current;
 	}
 
-	void add(Placement object) {
+	public void add(Placement object) {
 		objects.add(object);
 	}
 
-	void ghost(Placement object) {
+	public void ghost(Placement object) {
 		ghosts.add(object);
 	}
 
-	void remove(Placement object) {
+	public void remove(Placement object) {
 		objects.remove(object);
 		ghosts.remove(object);
 		pressed.remove(object);
@@ -353,7 +353,7 @@ public final class Physics {
 	}
 
 	/** Metres along a look to one object, or the whole range when the look passes by. */
-	double distance(Placement placement, Vec3 eye, Vec3 look, double range) {
+	public double distance(Placement placement, Vec3 eye, Vec3 look, double range) {
 		Vec3 to = eye.add(look.scale(range));
 		count = 0;
 		gather(placement, Math.min(eye.x, to.x), Math.min(eye.y, to.y), Math.min(eye.z, to.z), Math.max(eye.x, to.x), Math.max(eye.y, to.y),

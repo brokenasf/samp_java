@@ -40,7 +40,9 @@ public final class SampObject {
 
 	public final Custom placement;
 	/** The camera passes through. */
-	boolean ghost;
+	public boolean ghost;
+	/** Knocked over or broken on this client; the server knows nothing about it, as in the original. */
+	public boolean broken;
 	@Nullable Bond bond;
 	private float[] position;
 	private Quaternionf turn;
@@ -121,6 +123,11 @@ public final class SampObject {
 
 	boolean moving() {
 		return toPosition != null;
+	}
+
+	/** Neither moves nor hangs on anything. */
+	public boolean stands() {
+		return toPosition == null && bond == null;
 	}
 
 	/** Advances the movement; true when the object changed its place. */

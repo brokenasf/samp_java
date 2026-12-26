@@ -105,6 +105,24 @@ public final class Mesh {
 		return false;
 	}
 
+	/** A static model after a blow: the atomic whose name ends with _dam if there is one, and no light. */
+	public static Mesh broken(ByteBuffer data, boolean assembled) {
+		List<Rw.Section> parts = clump(data);
+		List<String> names = names(Rw.find(parts, Rw.FRAME_LIST).children());
+		Mesh mesh = new Mesh();
+		for (Rw.Section section : parts) {
+			ByteBuffer head = section.kind() == Rw.ATOMIC ? section.children().getFirst().data() : null;
+			if (head != null && !assembled && head.getInt(0) < names.size() && names.get(head.getInt(0)).endsWith("_dam")) {
+				mesh.append(Rw.find(parts, Rw.GEOMETRY_LIST).children().stream().filter(s -> s.kind() == Rw.GEOMETRY).skip(head.getInt(4)).findFirst().orElseThrow(), null);
+				mesh.measure();
+				break;
+			}
+		}
+		mesh = mesh.parts.isEmpty() ? read(data, assembled) : mesh;
+		mesh.lamps.clear();
+		return mesh;
+	}
+
 	/** Call once after the last geometry. */
 	public void measure() {
 		Smoothing.apply(this);

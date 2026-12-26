@@ -11,13 +11,16 @@ import org.jspecify.annotations.Nullable;
  * Rigid body of the original game, CPhysical. Distances are in metres, time is in steps of a fiftieth of a second, the axes are those of
  * the game.
  */
-public abstract sealed class Body permits Chassis, Hull {
+public abstract sealed class Body permits Chassis, Hull, Thing {
 	public static final double STEP = 0.02;
 	static final double GRAVITY = 0.008;
 	static final double ENGINE = 1 / 2500.0;
 	/** Taken off the acceleration while the file is read, 0x5BE2B2, and once more by the gearbox, 0x6D078E. */
 	static final double PASSED = 0.4;
 	private static final double ELASTIC = 0.05;
+	/** The limit from which a thing holds the body back while it falls, 0x549012, and the part of the force. */
+	private static final double DEEP = 200;
+	private static final double HELD = 0.2;
 	/** Friction between the hard body and a group of the ground: row "Hard" of data/surface.dat. */
 	static final double[] RUB = {3.6, 2, 3, 3.5, 4, 2};
 	static final int LOOSE = 3;
@@ -40,6 +43,7 @@ public abstract sealed class Body permits Chassis, Hull {
 	/** Moment of inertia. */
 	final double inertia;
 	double drag;
+	private final double elastic;
 	private final Vector3d centre;
 	private final double[] spheres;
 	private final double[] placed;
@@ -69,6 +73,7 @@ public abstract sealed class Body permits Chassis, Hull {
 		Handling.Wheels h = handling.wheels();
 		mass = handling.mass();
 		inertia = h.turn();
+		elastic = ELASTIC;
 		drag = h.drag() >= 0.01 ? h.drag() / 1000 * 0.5 : h.drag();
 		centre = new Vector3d(h.centre()[0], h.centre()[1], middle);
 		this.spheres = new double[spheres.length];
@@ -78,9 +83,33 @@ public abstract sealed class Body permits Chassis, Hull {
 		placed = this.spheres.clone();
 	}
 
-	/** Moves the centre of mass along the body. */
-	void centre(double ahead) {
+	/** Of a thing whose centre of mass is its origin. */
+	Body(double mass, double inertia, double elastic, float[] spheres) {
+		this.mass = mass;
+		this.inertia = inertia;
+		this.elastic = elastic;
+		centre = new Vector3d();
+		this.spheres = new double[spheres.length];
+		for (int i = 0; i < spheres.length; i++) {
+			this.spheres[i] = spheres[i];
+		}
+		placed = this.spheres.clone();
+	}
+
+	/** Moves the centre of mass along the body and over its origin. */
+	void centre(double ahead, double height) {
 		centre.y = ahead;
+		centre.z = height;
+	}
+
+	/** Somebody is at the wheel. */
+	boolean driven() {
+		return driven;
+	}
+
+	/** How much harder a thing feels a blow of this body than the body itself, 0x548D80. */
+	double fist() {
+		return 1;
 	}
 
 	/** Goes on from this pose; the speeds are in the axes of the game, for a step. */
@@ -142,6 +171,10 @@ public abstract sealed class Body permits Chassis, Hull {
 		late.zero();
 		lateSpin.zero();
 		velocity.z -= GRAVITY * time;
+		air(time);
+	}
+
+	void air(double time) {
 		velocity.mul(Math.pow(1 - velocity.length() * drag, time));
 		spin.mul(0.99);
 	}
@@ -262,11 +295,38 @@ public abstract sealed class Body permits Chassis, Hull {
 				continue;
 			}
 			Around.Other other = around.other(thing);
-			if (other == null ? wall(touches, around) : meet(touches, other, around)) {
+			if (other == null ? wall(touches, around) : other.gone ? false : other.stand != null ? strike(touches, other, around) : meet(touches, other, around)) {
 				return true;
 			}
 		}
 		return false;
+	}
+
+	/** Against something that stands until the blow is hard enough, 0x548CB9: it breaks, it is torn out and gives way, or it is a wall. */
+	private boolean strike(List<Around.Touch> touches, Around.Other other, Around around) {
+		for (Around.Touch touch : touches) {
+			Vector3d n = touch.normal();
+			Vector3d point = new Vector3d(touch.point()).sub(place);
+			double against = speed(point).dot(n);
+			if (against >= 0) {
+				continue;
+			}
+			double force = -(1 + elastic) * weight(point, n) * against;
+			Around.Answer answer = other.stand.struck(force, force * fist(), touch.point(), n);
+			if (answer == Around.Answer.GONE) {
+				push(new Vector3d(n).mul(force * other.stand.reply()), point);
+				other.gone = true;
+				return false;
+			}
+			if (answer == Around.Answer.LOOSE) {
+				if (other.stand.limit() > DEEP) {
+					push(new Vector3d(n).mul(force * HELD), point);
+				}
+				other.stand = null;
+				return meet(touches, other, around);
+			}
+		}
+		return wall(touches, around);
 	}
 
 	/** Against something that does not move: all places together, 0x544D50, with the friction of each. */
@@ -285,7 +345,7 @@ public abstract sealed class Body permits Chassis, Hull {
 			// A body on its roof that has almost stopped is let sink in a little instead of trembling.
 			double calm = 1.4 * GRAVITY;
 			boolean still = over.z < -0.3 && Math.abs(velocity.x) < calm && Math.abs(velocity.y) < calm && Math.abs(velocity.z) < 2 * calm;
-			double force = -(still ? 0.95 : 1 + ELASTIC) * weight * against;
+			double force = -(still ? 0.95 : 1 + elastic) * weight * against;
 			Vector3d push = new Vector3d(touch.normal()).mul(force);
 			move.fma((velocity.lengthSquared() > 0.1 ? 1 : 1.2) / mass, push);
 			turn.fma(0.8 / inertia, arm(point).cross(push));
@@ -327,6 +387,8 @@ public abstract sealed class Body permits Chassis, Hull {
 	/** Against another vehicle, one place after another: 0x548680 and 0x545980. */
 	private boolean meet(List<Around.Touch> touches, Around.Other other, Around around) {
 		boolean hit = false;
+		double strongest = 0;
+		Around.Touch hardest = null;
 		for (Around.Touch touch : touches) {
 			Vector3d n = touch.normal();
 			Vector3d point = new Vector3d(touch.point()).sub(place);
@@ -339,9 +401,9 @@ public abstract sealed class Body permits Chassis, Hull {
 				continue;
 			}
 			hit = true;
-			double after = walled ? common : common - (mine - common) * ELASTIC;
+			double after = walled ? common : common - (mine - common) * elastic;
 			double force = (after - mine) * weight;
-			double back = (common - (its - common) * ELASTIC - its) * load;
+			double back = (common - (its - common) * elastic - its) * load;
 			Vector3d push = new Vector3d(n).mul(force / burden);
 			if (n.z < 0.7) {
 				push.z *= 0.3;
@@ -358,6 +420,10 @@ public abstract sealed class Body permits Chassis, Hull {
 			push(push, held);
 			other.push(reply, touch.point());
 			remember(force / weight, force, touch, true);
+			if (force > strongest) {
+				strongest = force;
+				hardest = touch;
+			}
 
 			double most = RUB[1] / touches.size();
 			if (velocity.lengthSquared() > SLOW || spin.lengthSquared() > SLOW_TURN) {
@@ -383,6 +449,9 @@ public abstract sealed class Body permits Chassis, Hull {
 				drag(new Vector3d(slide).mul(Math.max((both - fast) * grip, -most)), point);
 				other.push(new Vector3d(slide).mul(Math.min((both - passing.length()) * hold, most)), touch.point());
 			}
+		}
+		if (hardest != null && other.feels != null) {
+			other.gone = !other.feels.bumped(strongest, hardest.point(), hardest.normal());
 		}
 		return hit;
 	}

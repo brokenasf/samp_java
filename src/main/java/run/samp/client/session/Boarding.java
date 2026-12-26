@@ -15,7 +15,7 @@ import run.samp.gta.vehicle.Seating;
 /** Getting into a vehicle and out of it takes the way to the door and the time of the original animations. */
 final class Boarding {
 	enum Stage {
-		NONE, WALKING, OPENING, SITTING_DOWN, LEAVING, CLIMBING_OUT, ROLLING
+		NONE, WALKING, LIFTING, OPENING, SITTING_DOWN, LEAVING, CLIMBING_OUT, ROLLING
 	}
 
 	/** The original gives up the way to the door after three seconds. */
@@ -65,7 +65,7 @@ final class Boarding {
 
 	/** The player stands at the door and does not walk. */
 	boolean held() {
-		return stage == Stage.OPENING || stage == Stage.SITTING_DOWN || stage == Stage.CLIMBING_OUT || stage == Stage.ROLLING;
+		return stage == Stage.LIFTING || stage == Stage.OPENING || stage == Stage.SITTING_DOWN || stage == Stage.CLIMBING_OUT || stage == Stage.ROLLING;
 	}
 
 	/** pull: somebody sits there and is dragged out. */
@@ -98,6 +98,14 @@ final class Boarding {
 		}
 		switch (stage) {
 			case WALKING -> walk(client, player, acting);
+			case LIFTING -> {
+				face(player);
+				if (--ticks <= 0) {
+					acting.stop();
+					stage = Stage.WALKING;
+					ticks = WALK_TICKS;
+				}
+			}
 			case OPENING -> {
 				face(player);
 				if (--ticks <= 0) {
@@ -178,7 +186,7 @@ final class Boarding {
 
 	/** The way of this tick for a body that a clip carries, along the ground. */
 	Vec3 way(LocalPlayer player) {
-		if (clip == null) {
+		if (clip == null || stage == Stage.LIFTING) {
 			return Vec3.ZERO;
 		}
 		Vec3 left = on(clip.root(played / 20f)).subtract(player.position());
@@ -236,6 +244,12 @@ final class Boarding {
 			client.options.keyUp.setDown(false);
 			player.setDeltaMovement(Vec3.ZERO);
 			player.setYRot(yaw);
+			if (vehicle.lies()) {
+				stage = Stage.LIFTING;
+				play(acting, acting.animations().find("ped", left() ? "bike_pickupl" : "bike_pickupr"));
+				traffic.raise(vehicle, ticks);
+				return;
+			}
 			stage = first == this.way.in() ? Stage.SITTING_DOWN : Stage.OPENING;
 			traffic.open(vehicle, seat);
 			play(acting, first);

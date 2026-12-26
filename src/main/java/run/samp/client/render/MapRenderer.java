@@ -516,7 +516,7 @@ public final class MapRenderer implements AutoCloseable {
 			Mesh built = entry.model.look() != null ? Cubes.panels(mesh, Math.round(1 / side)) : Cubes.build(mesh, textures, side, new float[] {shape.x / 256f, shape.y / 256f, shape.z / 256f}, side < 1 / 4f, tile);
 			Samp.LOG.debug("{} r {} side {}: {} -> {} triangles in {} ms", entry.model.name(), mesh.radius, side, mesh.indices.length / 3,
 					built.indices.length / 3, (System.nanoTime() - start) / 1_000_000);
-			return pack(entry, built, textures);
+			return pack(entry, Cracks.skin(entry.model, built), textures);
 		} catch (RuntimeException error) {
 			Samp.LOG.warn("No cubes for {}", entry.model.name(), error);
 			return new Loaded(entry, null, null, null, Map.of());
@@ -570,6 +570,7 @@ public final class MapRenderer implements AutoCloseable {
 			if (mesh == null || mesh.indices.length == 0) {
 				return new Loaded(entry, null, null, null, Map.of());
 			}
+			mesh = Cracks.skin(entry.model, mesh);
 			Map<String, Texture> textures = textures(entry.model, mesh);
 			// A corner shared by two materials is stored once for each of them.
 			int[] corners = new int[mesh.indices.length];

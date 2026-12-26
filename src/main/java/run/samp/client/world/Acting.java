@@ -149,6 +149,8 @@ public final class Acting {
 	private final Track act = new Track();
 	private final Animation.Pose pose = new Animation.Pose();
 	private boolean scripted;
+	/** The clip of {@link #perform} is a fall, not a way into a vehicle. */
+	private boolean tumbling;
 	private int packed;
 	private int sent;
 	private int action;
@@ -192,9 +194,16 @@ public final class Acting {
 
 	/** Plays a clip of the game once and holds its last frame until {@link #stop} or the next clip. */
 	public void perform(Animation clip) {
+		tumbling = false;
 		scripted = true;
 		act.play(clip, STEP_RATE, false, true, true, true, 0);
 		sent = animations.index(clip) | STEP_RATE << 16 | MOVING;
+	}
+
+	/** The same for somebody who has lost the ground under the feet: no special action goes with it. */
+	public void tumble(Animation clip) {
+		perform(clip);
+		tumbling = true;
 	}
 
 	/** The clips of the game. */
@@ -230,7 +239,7 @@ public final class Acting {
 
 	/** A clip of {@link #perform} goes on. */
 	public boolean performing() {
-		return act.running() && sent < 0;
+		return act.running() && sent < 0 && !tumbling;
 	}
 
 	/** The value of a movement packet; only a change starts or stops something. */

@@ -37,6 +37,7 @@ import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Ballistics.Hit;
 import run.samp.client.world.combat.Ballistics.Kind;
+import run.samp.client.world.props.Props;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
@@ -122,6 +123,8 @@ public final class Combat {
 	private static final double HOMING_CONE = 0.95;
 	private static final float VEHICLE_BLAST = 1100;
 	private static final int CAR_BLAST = 4;
+	/** Barrels and the like, 0x5A13A8. */
+	private static final int SMALL_BLAST = 9;
 	/** Raw damage in the middle of an explosion and its radius by kind. */
 	private static final float BLAST = 250;
 	private static final int[] BLAST_RADII = {9, 6, 10, 10, 9, 9, 25, 25, 10, 3, 10, 3, 3};
@@ -130,6 +133,7 @@ public final class Combat {
 	private final Animations animations;
 	private final People people;
 	private final Traffic traffic;
+	private final Props props;
 	private final Host host;
 	private final Guns guns;
 	private final Ballistics ballistics;
@@ -188,10 +192,11 @@ public final class Combat {
 		}
 	}
 
-	public Combat(GtaMap map, Animations animations, Physics physics, Objects objects, People people, Traffic traffic, Host host) throws IOException {
+	public Combat(GtaMap map, Animations animations, Physics physics, Objects objects, People people, Traffic traffic, Props props, Host host) throws IOException {
 		this.animations = animations;
 		this.people = people;
 		this.traffic = traffic;
+		this.props = props;
 		this.host = host;
 		guns = new Guns(map.root);
 		ballistics = new Ballistics(map, physics, objects, people, traffic);
@@ -462,6 +467,7 @@ public final class Combat {
 			}
 		}
 		traffic.blasts().forEach(at -> explode(at, CAR_BLAST, Arsenal.NOBODY));
+		props.blasts().forEach(at -> explode(at, SMALL_BLAST, Arsenal.NOBODY));
 		projectiles.tick();
 		hazards.tick(targets());
 		people.byId().forEach((id, person) -> {
@@ -620,6 +626,8 @@ public final class Combat {
 		}
 		if (hit.kind() == Kind.VEHICLE) {
 			traffic.hit(traffic.vehicle(hit.id()), hit.point(), gun.damage() * load(gun), false);
+		} else if (hit.person() == null) {
+			props.shot(from, hit.point(), load(gun));
 		}
 		if (hit.person() == null) {
 			return;
@@ -796,6 +804,9 @@ public final class Combat {
 			boolean missed = point[0] == 0 && point[1] == 0 && point[2] == 0;
 			end = missed ? from.add(person.body.getViewVector(1).scale(gun.range())) : Ballistics.minecraft(point);
 			hit = missed ? null : Kind.WORLD;
+			if (!missed) {
+				props.shot(from, end, load(gun));
+			}
 		}
 		effects.shot(weapon, muzzle, end, hit, false);
 	}
@@ -950,6 +961,8 @@ public final class Combat {
 			effects.shot(gun.id(), from, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), false);
 			if (hit != null && hit.kind() == Kind.VEHICLE) {
 				strike(traffic.vehicle(hit.id()), person, hit.point(), gun);
+			} else if (hit != null && hit.person() == null) {
+				props.shot(from, hit.point(), load(gun));
 			}
 		}
 	}
@@ -980,6 +993,7 @@ public final class Combat {
 
 	private void land(Fighter fighter, People.Person attacker, AbstractClientPlayer body, int weapon) {
 		float damage = fighter.blow.damage();
+		props.blow(body.getEyePosition(), body.getViewVector(1), BLOW_REACH, damage);
 		if (attacker != people.own) {
 			if (reachable(body, client.player)) {
 				effects.blow(client.player.position().add(0, 1.2, 0));
@@ -1067,6 +1081,7 @@ public final class Combat {
 			return;
 		}
 		double radius = kind >= 0 && kind < BLAST_RADII.length ? BLAST_RADII[kind] : BLAST_RADII[0];
+		props.blast(at, radius);
 		float own = blast(at, radius, client.player);
 		if (own > 0) {
 			suffer(owner, people.byId().get(owner), own, Guns.EXPLOSION, TORSO);

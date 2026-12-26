@@ -32,6 +32,9 @@ public final class Chassis extends Body {
 	/** Set by the first slip of any wheel of a car or of a bike and never taken back, as the static flags at 0xC1CDAC and 0xC1CDAF. */
 	private static boolean carsSlipped;
 	private static boolean bikesSlipped;
+	/** Height of the centre of mass of a bike with a rider or on its stand. */
+	private static final double HEART = 0.1;
+	private static final double CALM = 0.04;
 	/** Turning in the air by the sticks, 0x871034, and the turn at which it stops, 0x87103C. */
 	private static final double TUMBLE = 0.0007;
 	private static final double TUMBLE_LIMIT = 0.02;
@@ -84,6 +87,7 @@ public final class Chassis extends Body {
 	private final double middle;
 	/** The right and the rear end of the collision. */
 	private final double wide;
+	private final double belly;
 	private final double tail;
 
 	private final double rest;
@@ -93,6 +97,8 @@ public final class Chassis extends Body {
 	private double lean;
 	/** Gas and brake together at a standstill: the driven rear wheels spin freely. */
 	private boolean burning;
+	/** An empty bike is on its side stand; without it and without a rider nothing keeps the bike upright. */
+	private boolean stands = true;
 	/** Grip that a bike keeps after such spinning. */
 	private double warm = 1;
 
@@ -102,7 +108,7 @@ public final class Chassis extends Body {
 	 */
 	Chassis(Handling handling, Handling.@Nullable Bike bike, boolean bicycle, float[][] wheels, float frontWheel, float rearWheel, float[] shape,
 			float[] box, boolean trails, boolean flat, @Nullable Wings wings) {
-		super(handling, bike == null ? handling.wheels().centre()[2] : 0.1, shape);
+		super(handling, bike == null ? handling.wheels().centre()[2] : HEART, shape);
 		h = handling.wheels();
 		this.bike = bike;
 		this.bicycle = bicycle;
@@ -112,6 +118,7 @@ public final class Chassis extends Body {
 		floats = wings != null && wings.floats() ? new Buoyancy(handling, new double[] {box[0], box[1], box[2]}, new double[] {box[3], box[4], box[5]},
 				Buoyancy.FULL) : null;
 		wide = box[3];
+		belly = (box[2] + box[5]) / 2;
 		tail = box[1];
 		int lines = trails ? 6 : 4;
 		upper = new Vector3d[lines];
@@ -227,6 +234,7 @@ public final class Chassis extends Body {
 		lean = 0;
 		warm = 1;
 		bent = 0;
+		stands = !tilted();
 		java.util.Arrays.fill(state, ROLLS);
 		java.util.Arrays.fill(pressed, 1);
 		java.util.Arrays.fill(contact, 0);
@@ -241,6 +249,23 @@ public final class Chassis extends Body {
 	/** Lies on its side, its nose or its roof and has stopped. */
 	public boolean fallen() {
 		return over.z < 0.3 && velocity.length() < 0.02;
+	}
+
+	/** The side stand does not hold a bike that leans more, 0x6B936E. */
+	private boolean tilted() {
+		return Math.abs(right.z) > 0.35 || Math.abs(nose.z) > 0.5;
+	}
+
+	/** The rider has been thrown off: the bike goes on without a side stand, 0x4BA54B. */
+	public void topple() {
+		stands = false;
+		// It would stand on its edge for ever.
+		spin.fma(right.z > 0 ? -0.005 : 0.005, nose);
+	}
+
+	@Override
+	double fist() {
+		return bike != null && !bicycle ? 3 : 1;
 	}
 
 	/** Highest speed of the gearbox, in metres per step. */
@@ -351,9 +376,17 @@ public final class Chassis extends Body {
 			steer = wings.wheel() * h.lock();
 			drag = wings.drag(this);
 		}
-		if (bike != null) {
+		stands = (stands || driven()) && !tilted();
+		boolean held = driven() || stands;
+		if (bike != null && held) {
 			bend(time, sticks);
 			balance(time);
+		} else if (bike != null) {
+			centre(middle, belly);
+			if (velocity.length() < CALM) {
+				// Our balls are rounder than the road is flat: without this a lying bike rocks for half a minute.
+				spin.mul(Math.pow(0.95, time));
+			}
 		} else if (wings == null && flying()) {
 			tumble(time, sticks);
 		}
@@ -397,8 +430,10 @@ public final class Chassis extends Body {
 			velocity.zero();
 			spin.z = 0;
 		}
-		if (bike != null) {
+		if (bike != null && held) {
 			upright(time);
+		} else if (bike != null) {
+			lean *= 0.9;
 		}
 	}
 
@@ -451,7 +486,7 @@ public final class Chassis extends Body {
 	private void bend(double time, Sticks sticks) {
 		bent = Math.clamp(bent + (sticks.back - bent) * 0.2 * time, -1, 1);
 		boolean back = bent > 0;
-		centre(middle - (back ? bike.backCentre() : bike.aheadCentre()) * bent);
+		centre(middle - (back ? bike.backCentre() : bike.aheadCentre()) * bent, HEART);
 		double fast = Math.min(0.1, velocity.length());
 		double pedal = back ? gas : brake;
 		twist((back ? bike.backForce() : bike.aheadForce()) * bent * fast * (Math.max(fast / 0.1, pedal) + pedal) * 0.5 * time, over, nose);

@@ -249,6 +249,7 @@ public final class Objects {
 			float dz = placement.transform.z - centre[2];
 			if ((model == -1 || placement.model.id() == model) && dx * dx + dy * dy + dz * dz <= radius * radius) {
 				placement.removed = true;
+				placement.knocked = false;
 			}
 		}
 	}
@@ -270,7 +271,9 @@ public final class Objects {
 	/** Moves what is moving and adds everything to the frame; the vehicles have already taken their places. */
 	public void collect(Collection<SampObject.Custom> visible, MapRenderer renderer, Traffic traffic, People people, float partial) {
 		for (SampObject object : objects.values()) {
-			visible.add(object.placement);
+			if (!object.placement.removed) {
+				visible.add(object.placement);
+			}
 			if (object.bond == null && object.update()) {
 				physics.changed(object.placement);
 			}

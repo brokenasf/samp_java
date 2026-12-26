@@ -17,6 +17,7 @@ import run.samp.gta.vehicle.Chassis;
 import run.samp.gta.vehicle.Coupling;
 import run.samp.gta.vehicle.Hull;
 import run.samp.gta.vehicle.Rails;
+import run.samp.gta.vehicle.Saddle;
 import run.samp.gta.vehicle.VehicleModel;
 import run.samp.gta.vehicle.Wings;
 
@@ -102,6 +103,7 @@ public final class Motion {
 	private boolean driving;
 	private @Nullable Around around;
 	private @Nullable Motion broken;
+	private Saddle.@Nullable Toss toss;
 	private double trainSpeed;
 	/** What the server has told about the lean of a bike; NaN when it is to be guessed. */
 	private float leaning = Float.NaN;
@@ -359,6 +361,8 @@ public final class Motion {
 				chassis.towed(i > 0);
 			}
 		}
+		toss = null;
+		boolean saddle = (controls != Controls.NONE || engine) && (type.kind.twoWheeled() || type.id() == Saddle.QUAD);
 		Body.Blow worst = null;
 		float hurt = 0;
 		// The parts of one vehicle bear more, those of a bike a fixed blow, 0x6A7650 and 0x6B8EC0.
@@ -379,19 +383,50 @@ public final class Motion {
 				hurt += (float) Math.max(0, blow.force() - bears);
 				worst = worst == null || blow.force() > worst.force() ? blow : worst;
 			}
+			if (saddle && toss == null && body instanceof Chassis chassis) {
+				toss = Saddle.after(chassis, blow, type.id(), type.kind == VehicleModel.Kind.BICYCLE);
+			}
 		}
 		for (Motion each : all) {
 			each.body.blow();
 			each.settle(each == this && engine);
 		}
 		broken = hitched < all.size() ? all.get(hitched) : null;
-		if (body instanceof Chassis chassis && type.kind.twoWheeled() && chassis.fallen()) {
-			// The original throws the rider off; here the bike is put back on its wheels.
-			Vector3f nose = turn.transform(new Vector3f(0, 1, 0));
-			turn.identity().rotateZ((float) Math.atan2(-nose.x, nose.y));
-			driving = false;
-		}
 		return worst == null ? null : new Impact((float) worst.speed() * WIRE, new Vector3f(worst.side()), worst.surface(), worst.vehicle(), hurt);
+	}
+
+	/** How the rider has been thrown off in the last tick, or null. */
+	public Saddle.@Nullable Toss toss() {
+		return toss;
+	}
+
+	/** Nobody holds the bike any longer. */
+	public void topple() {
+		if (body instanceof Chassis chassis) {
+			chassis.topple();
+			rate.set(body.spin).mul(WIRE);
+		}
+	}
+
+	/** A bike on its side. */
+	public boolean lies() {
+		return type.kind.twoWheeled() && turn.transform(new Vector3f(0, 0, 1)).z < 0.7f;
+	}
+
+	/** Where the origin of a lying bike is when it stands on its wheels again, and its turn then. */
+	public Vector3f standing(Quaternionf turned) {
+		Vector3f nose = turn.transform(new Vector3f(0, 1, 0));
+		turned.identity().rotateZ((float) Math.atan2(-nose.x, nose.y));
+		double road = physics.floor(at.x, -at.y, at.z + 1);
+		return new Vector3f(at.x, at.y, Double.isNaN(road) || road < at.z - 2 ? at.z : (float) road + type.ride);
+	}
+
+	/** Somebody lifts a lying bike: one tick of so many that are left. */
+	public void raise(int left) {
+		Quaternionf up = new Quaternionf();
+		Vector3f place = standing(up);
+		float part = 1f / Math.max(1, left);
+		hold(at.lerp(place, part, new Vector3f()), turn.slerp(up, part, new Quaternionf()));
 	}
 
 	private static boolean joined(Motion ahead, Motion trailer, float lowered) {

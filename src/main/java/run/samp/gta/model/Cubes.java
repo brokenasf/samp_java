@@ -13,7 +13,9 @@ public final class Cubes {
 	private static final int LONGEST = 32;
 	/** A model that needs more cubes or faces than this gets bigger cubes. */
 	private static final int MOST = 700_000;
-	private static final int MOST_FACES = 130_000;
+	private static final int MOST_FACES = 260_000;
+	/** Surfaces steeper than this (cosine) turn into stairs, on which their own picture would lie askew. */
+	private static final float SLANTED = 0.95f;
 	/** Cables stay thin lines. */
 	private static final Pattern THIN = Pattern.compile("(?i).*(wire|cable).*");
 	private static final int BITS = 21;
@@ -38,6 +40,9 @@ public final class Cubes {
 	private final boolean small;
 	private final Mesh to = new Mesh();
 	private int faces;
+	/** Cubes from lower up to upper get faces. */
+	private final int[] lower;
+	private final int[] upper;
 
 	/** Per triangle: normal, the weights of the second and third corner as planes, number of its surface. */
 	private final float[] normals;
@@ -49,6 +54,10 @@ public final class Cubes {
 	/** Ground needs no cubes' faces below. */
 	private final boolean[] ground;
 	private final @Nullable Texture[] images;
+	/** Tiles to a cube for the parts whose texture just repeats, otherwise 0. */
+	private final float[] tiles;
+	/** Share of the texture that a cube takes. */
+	private final float[] density;
 	/** Parts that are drawn over the others. */
 	private final boolean[] over;
 
@@ -65,9 +74,14 @@ public final class Cubes {
 	 * small: a thing, not a piece of the world, whose ground is never seen from below.
 	 */
 	public static Mesh build(Mesh mesh, Map<String, Texture> textures, float size, float[] phase, boolean small) {
+		return build(mesh, textures, size, phase, small, null);
+	}
+
+	/** tile: only the cubes from its first two numbers up to the last two in the lattice, metres to the east and north. */
+	public static Mesh build(Mesh mesh, Map<String, Texture> textures, float size, float[] phase, boolean small, int @Nullable [] tile) {
 		for (float side = size;; side *= 2) {
 			try {
-				return new Cubes(mesh, textures, side, phase, small).run();
+				return new Cubes(mesh, textures, side, phase, small, tile).run();
 			} catch (TooMany again) {
 				// The next size has a quarter of the cubes.
 			}
@@ -115,7 +129,9 @@ public final class Cubes {
 		return to;
 	}
 
-	private Cubes(Mesh from, Map<String, Texture> textures, float size, float[] phase, boolean small) {
+	private Cubes(Mesh from, Map<String, Texture> textures, float size, float[] phase, boolean small, int @Nullable [] tile) {
+		lower = new int[] {tile == null ? -HALF : Math.round(tile[0] / size), tile == null ? -HALF : Math.round(tile[1] / size), -HALF};
+		upper = new int[] {tile == null ? HALF : Math.round(tile[2] / size), tile == null ? HALF : Math.round(tile[3] / size), HALF};
 		this.from = from;
 		this.size = size;
 		this.phase = phase;
@@ -130,11 +146,14 @@ public final class Cubes {
 		ground = new boolean[count];
 		images = new Texture[from.parts.size()];
 		over = new boolean[images.length];
+		tiles = new float[images.length];
+		density = new float[images.length];
 		for (int p = 0; p < from.parts.size(); p++) {
 			Mesh.Part part = from.parts.get(p);
 			images[p] = part.material().texture() == null ? null : textures.get(part.material().texture());
 			over[p] = images[p] != null && images[p].translucent || Mesh.soft(from, part);
 			boolean holes = images[p] != null && !images[p].translucent && holes(images[p]);
+			tiles[p] = small ? 0 : repeats(part, p);
 			for (int t = part.first() / 3; t < (part.first() + part.count()) / 3; t++) {
 				parts[t] = p;
 				cut[t] = holes;
@@ -227,6 +246,10 @@ public final class Cubes {
 			surfaces[t] = -1;
 			return;
 		}
+		if (stairs(t)) {
+			surfaces[t] = tiles[parts[t]] > 0 ? parts[t] : -1;
+			return;
+		}
 		int hash = parts[t] * 31 + best;
 		for (int k = 0; k < 2; k++) {
 			float ua = coord(t, 0, k);
@@ -240,6 +263,34 @@ public final class Cubes {
 			hash = hash * 31 + Math.round(n[k] * 50);
 		}
 		surfaces[t] = hash & Integer.MAX_VALUE;
+	}
+
+	private boolean stairs(int t) {
+		return !small && Math.abs(normals[t * 3 + main[t]]) < SLANTED;
+	}
+
+	/** How many tiles a cube takes when the texture repeats both ways, as rock and grass do; 0 for pictures of one thing. */
+	private float repeats(Mesh.Part part, int p) {
+		float[] low = {Float.MAX_VALUE, Float.MAX_VALUE};
+		float[] high = {-Float.MAX_VALUE, -Float.MAX_VALUE};
+		double length = 0;
+		double across = 0;
+		for (int i = part.first(); i < part.first() + part.count(); i++) {
+			int t = i / 3;
+			int corner = i % 3;
+			int next = (corner + 1) % 3;
+			for (int k = 0; k < 2; k++) {
+				low[k] = Math.min(low[k], coord(t, corner, k));
+				high[k] = Math.max(high[k], coord(t, corner, k));
+			}
+			double x = at(t, corner, 0) - at(t, next, 0);
+			double y = at(t, corner, 1) - at(t, next, 1);
+			double z = at(t, corner, 2) - at(t, next, 2);
+			length += Math.sqrt(x * x + y * y + z * z);
+			across += Math.hypot(coord(t, corner, 0) - coord(t, next, 0), coord(t, corner, 1) - coord(t, next, 1));
+		}
+		density[p] = length == 0 ? 0 : (float) (across / length);
+		return Math.min(high[0] - low[0], high[1] - low[1]) < 1.8f ? 0 : density[p];
 	}
 
 	private float coord(int triangle, int corner, int k) {
@@ -278,7 +329,7 @@ public final class Cubes {
 
 	private void threads(Out[] outs) {
 		for (int t = 0; t < parts.length; t++) {
-			if (main[t] != THREAD) {
+			if (main[t] != THREAD || floor(at(t, 0, 0)) < lower[0] || floor(at(t, 0, 0)) >= upper[0] || floor(at(t, 0, 1)) < lower[1] || floor(at(t, 0, 1)) >= upper[1]) {
 				continue;
 			}
 			Out out = outs[parts[t]] == null ? outs[parts[t]] = new Out() : outs[parts[t]];
@@ -320,10 +371,12 @@ public final class Cubes {
 		float flat = z[0] + nu * x[0] + nv * y[0] + back;
 		int w = t * 8;
 		int[] cell = new int[3];
-		int lastU = floor(max(x));
-		int lastV = floor(max(y));
-		for (int i = floor(min(x)); i <= lastU; i++) {
-			for (int j = floor(min(y)); j <= lastV; j++) {
+		// One more cube on every side tells which faces are hidden.
+		int lastU = Math.min(floor(max(x)), upper[u]);
+		int lastV = Math.min(floor(max(y)), upper[v]);
+		int firstV = Math.max(floor(min(y)), lower[v] - 1);
+		for (int i = Math.max(floor(min(x)), lower[u] - 1); i <= lastU; i++) {
+			for (int j = firstV; j <= lastV; j++) {
 				float cu = i + 0.5f;
 				float cv = j + 0.5f;
 				float cd = flat - back - nu * cu - nv * cv;
@@ -415,7 +468,8 @@ public final class Cubes {
 	}
 
 	private void put(int[] cell, int t) {
-		if (cut[t] && texel(t, cell) < 0) {
+		if (cell[0] < lower[0] - 1 || cell[1] < lower[1] - 1 || cell[0] > upper[0] || cell[1] > upper[1]
+				|| cut[t] && texel(t, cell) < 0) {
 			return;
 		}
 		long key = key(cell[0], cell[1], cell[2]);
@@ -513,6 +567,9 @@ public final class Cubes {
 					continue;
 				}
 				int[] cell = {part(keys[slot], 0), part(keys[slot], 1), part(keys[slot], 2)};
+				if (cell[0] < lower[0] || cell[1] < lower[1] || cell[0] >= upper[0] || cell[1] >= upper[1]) {
+					continue;
+				}
 				cell[axis] += sign;
 				if (full(cell[0], cell[1], cell[2])) {
 					continue;
@@ -623,6 +680,13 @@ public final class Cubes {
 			cell[v] = top;
 			texel = texel(owner, cell);
 		}
+		float[] middle = null;
+		if (texel < 0 && stairs(owner) && tiles[p] == 0) {
+			middle = new float[3];
+			middle[axis] = slice + 0.5f;
+			middle[u] = row.start + 0.5f;
+			middle[v] = top + 0.5f;
+		}
 		float[] point = new float[3];
 		for (int corner = 0; corner < 4; corner++) {
 			boolean right = (corner & 1) != 0;
@@ -631,7 +695,7 @@ public final class Cubes {
 			point[axis] = slice + (sign > 0 ? 1 : 0);
 			point[u] = row.start + (right ? row.length : 0);
 			point[v] = top + (down ? row.to : 0);
-			vertex(out, owner, own, point, axis, sign, glass, texel);
+			vertex(out, owner, own, point, axis, sign, glass, texel, middle);
 		}
 		boolean turned = sign > 0;
 		for (int corner : turned ? new int[] {0, 1, 3, 0, 3, 2} : new int[] {0, 3, 1, 0, 2, 3}) {
@@ -639,7 +703,7 @@ public final class Cubes {
 		}
 	}
 
-	private void vertex(Out out, int owner, int own, float[] point, int axis, int sign, boolean glass, int texel) {
+	private void vertex(Out out, int owner, int own, float[] point, int axis, int sign, boolean glass, int texel, float @Nullable [] middle) {
 		out.room();
 		int n = out.count++;
 		for (int c = 0; c < 3; c++) {
@@ -651,6 +715,23 @@ public final class Cubes {
 			Texture image = images[parts[owner]];
 			out.coords[n * 2] = (texel % image.width + 0.5f) / image.width;
 			out.coords[n * 2 + 1] = (texel / image.width + 0.5f) / image.height;
+		} else if (stairs(owner)) {
+			// Straight on each side of a cube: a repeated texture goes on from cube to cube, others start in the middle of each.
+			float scale = density[parts[owner]];
+			float across = axis == 0 ? point[1] : point[0];
+			float along = axis == 2 ? point[1] : -point[2];
+			if (middle == null) {
+				out.coords[n * 2] = across * scale;
+				out.coords[n * 2 + 1] = along * scale;
+			} else {
+				b = Math.clamp(weight(owner, 0, middle[0], middle[1], middle[2]), 0, 1);
+				c = Math.clamp(weight(owner, 1, middle[0], middle[1], middle[2]), 0, 1 - b);
+				float[] turned = {across - (axis == 0 ? middle[1] : middle[0]), along - (axis == 2 ? middle[1] : -middle[2])};
+				for (int k = 0; k < 2; k++) {
+					float zero = coord(owner, 0, k);
+					out.coords[n * 2 + k] = zero + b * (coord(owner, 1, k) - zero) + c * (coord(owner, 2, k) - zero) + turned[k] * scale;
+				}
+			}
 		} else {
 			for (int k = 0; k < 2; k++) {
 				float zero = coord(owner, 0, k);
@@ -756,7 +837,10 @@ public final class Cubes {
 			first += out.used;
 			outs[p] = null;
 		}
-		to.lamps.addAll(List.copyOf(from.lamps));
+		if (lower[0] <= 0 && upper[0] > 0 && lower[1] <= 0 && upper[1] > 0) {
+			// The tile with the origin has the lamps of all.
+			to.lamps.addAll(List.copyOf(from.lamps));
+		}
 		to.radius = from.radius + size;
 		to.shiny = from.shiny;
 		to.cubes = Math.round(1 / size);

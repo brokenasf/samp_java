@@ -5,12 +5,18 @@ import java.io.IOException;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
+import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
 import run.samp.client.ui.ClassScreen;
+import run.samp.client.render.MapRenderer;
 import run.samp.net.FakeServer;
 import run.samp.net.raknet.Bits;
 
@@ -120,32 +126,46 @@ public final class CubeShots implements FabricClientGameTest {
 
 	private void scenes() {
 		light(13, 1);
-		stand(2493, -1671, 13.4f, 5, 7);
-		player(1, "Sweet_Johnson", 270, 2494.6f, -1677.4f, 13.35f, 15, 0x33AA33FF);
-		vehicle(10, 567, 2499.5f, -1682, 13.2f, 60, 86, 86);
-		vehicle(11, 492, 2486, -1682.5f, 13.2f, 300, 3, 1);
-		context.waitTicks(20);
-		both("grove");
-		context.runOnClient(client -> run.samp.client.render.MapRenderer.cubic(false));
-		both("grove-gta");
-		context.runOnClient(client -> run.samp.client.render.MapRenderer.cubic(true));
-		turn(330, 12);
-		both("grove-b");
-		stand(2489, -1679.5f, 13.4f, 40, 15);
+		stand(1410, -870, 45, 180, -5);
 		context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
-		both("car");
-		stand(1480, -1720, 13.4f, 180, -8);
-		both("downtown");
-		stand(2030, 1010, 10.8f, 200, 0);
-		both("strip");
+		both("vinewood");
 		stand(-2330, -1620, 483, 120, 10);
 		both("hill");
-		stand(836, -1890, 12.9f, 180, 12);
-		both("sea");
-		server.push(156, new Bits().u8(17));
-		server.push(12, FakeServer.vector(new Bits(), -25.9f, -185.9f, 1003.55f));
-		context.waitTicks(30);
-		stand(-25.9f, -183.5f, 1002.6f, 180, 8);
-		both("shop");
+		stand(-2420, -1760, 440, 200, 0);
+		both("hill-b");
+		stand(2493, -1671, 13.4f, 5, 7);
+		for (int weapon : new int[] {25, 30, 31, 34, 35}) {
+			server.push(22, new Bits().u32(weapon).u32(200));
+			context.waitTicks(15);
+			shot("gun-" + weapon, 5);
+			if (weapon == 30) {
+				context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT));
+				shot("gun-third", 10);
+				context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
+			}
+		}
+		context.setScreen(() -> new VideoSettingsScreen(null, Minecraft.getInstance(), Minecraft.getInstance().options));
+		context.waitTicks(5);
+		context.takeScreenshot("settings");
+		context.runOnClient(client -> {
+			CycleButton<?> button = find(client.gui.screen(), net.minecraft.client.resources.language.I18n.get("sampworld.graphics.cubes"));
+			button.onPress(new net.minecraft.client.input.KeyEvent(257, 0, 0, false));
+			if (MapRenderer.cubic()) {
+				throw new AssertionError("the button did not switch the look");
+			}
+			MapRenderer.cubic(true);
+			client.gui.setScreen(null);
+		});
+	}
+
+	private static CycleButton<?> find(ContainerEventHandler in, String text) {
+		for (GuiEventListener child : in.children()) {
+			CycleButton<?> found = child instanceof CycleButton<?> button && button.getMessage().getString().contains(text) ? button
+					: child instanceof ContainerEventHandler more ? find(more, text) : null;
+			if (found != null) {
+				return found;
+			}
+		}
+		return null;
 	}
 }

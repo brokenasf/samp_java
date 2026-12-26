@@ -24,8 +24,8 @@ layout(location = 0) out vec4 fragColor;
 
 // ModelOffset: light of the hour. ColorModulator: 1 for cut-out surfaces, fog start, fog end, alpha below which a pixel is dropped.
 // TextureMat columns: direction of the sun and its strength; upper sky; lower sky; share of the night colours, and the eye in the lattice, below 0 for the smooth world.
-// Pixels of Minecraft: 16 to a metre.
-const float PIXELS = 16.0;
+// Pixels of Minecraft: 16 to a metre, more for small things.
+const float LEAST = 16.0;
 
 // The texture as squares of one colour each.
 vec4 pixelated() {
@@ -37,7 +37,8 @@ vec4 pixelated() {
     float b = dot(px, py);
     float c = dot(py, py);
     float whole = a * c - b * b;
-    float cell = 1.0 / PIXELS;
+    float pixels = max(LEAST, cubes);
+    float cell = 1.0 / pixels;
     float near = 1.0 - smoothstep(0.5, 1.0, sqrt(max(a, c)) / cell);
     if (near <= 0.0 || whole <= 1e-20) {
         return texture(Sampler0, texCoord0);
@@ -45,7 +46,7 @@ vec4 pixelated() {
     // The normal points to the eye. The surface may lie exactly on the lattice; from a little inside the squares do not flicker.
     vec3 face = normalize(cross(px, py));
     vec3 inside = place - face * 0.003;
-    vec3 back = (floor(inside * PIXELS) + 0.5) * cell - inside;
+    vec3 back = (floor(inside * pixels) + 0.5) * cell - inside;
     float ax = dot(back, px);
     float ay = dot(back, py);
     vec2 steps = vec2(ax * c - ay * b, ay * a - ax * b) / whole;

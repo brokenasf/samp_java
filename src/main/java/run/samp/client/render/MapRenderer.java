@@ -105,6 +105,14 @@ public final class MapRenderer implements AutoCloseable {
 	private static final int KEEP_CUBES = 600;
 	/** Cubes are drawn up to so many of their sides away; farther they are smaller than a pixel or two. */
 	private static final float CUBES_SEEN = 640;
+	private static final float LEAST_SEEN = 25;
+	/** Models with a bigger radius are cut into tiles of this side, metres. */
+	private static final float BIG = 45;
+	private static final int TILE = 64;
+	private static final int WHOLE = Integer.MIN_VALUE;
+	/** How far tiles have cubes of 1/4 and of 1/2 metre; beyond that they are blocks. */
+	private static final float[] LEVELS = {24, 90};
+	private static final float SLACK = 12;
 	/** Texels taken along a surface seen at a low angle. */
 	private static final int ANISOTROPY = 8;
 	/** Last byte of a normal of a vehicle: rubber and seats, then paint and glass. */
@@ -200,8 +208,11 @@ public final class MapRenderer implements AutoCloseable {
 	private record Loaded(Entry entry, Mesh mesh, ByteBuffer vertices, ByteBuffer indices, Map<String, Texture> textures) {
 	}
 
-	/** A model in cubes, in the lattice of the world or with a corner of its own at the origin; the lattice is moved by so many 1/256 metres. */
-	private record Shape(Model model, boolean world, int x, int y, int z) {
+	/**
+	 * A model in cubes, in the lattice of the world or with a corner of its own at the origin; the lattice is moved by so many 1/256 metres.
+	 * east and north: the number of the tile of a big model, or WHOLE.
+	 */
+	private record Shape(Model model, boolean world, int x, int y, int z, float side, int east, int north) {
 	}
 
 	private static final class Entry {
@@ -210,6 +221,11 @@ public final class MapRenderer implements AutoCloseable {
 		final @Nullable Shape shape;
 		/** How the original turns into cubes; asked for when it first comes near. */
 		@Nullable Entry cubes;
+		/** For a big model instead of that: what is drawn of each tile, and the numbers of the first tile and of the tiles in a row. */
+		Entry @Nullable [] tiles;
+		int[] grid;
+		/** West, south, bottom, east, north and top end of the model. */
+		float[] box = new float[6];
 		GpuBuffer vertices;
 		GpuBuffer indices;
 		List<Part> parts = List.of();
@@ -365,57 +381,121 @@ public final class MapRenderer implements AutoCloseable {
 	}
 
 	/** Side of the cubes of a model, metres. */
-	private static float side(Entry entry, boolean indoors) {
+	private float side(Entry entry, boolean indoors) {
 		if (entry.model.look() != null) {
 			return 1 / 16f;
+		}
+		if (entry.radius < 1.5f) {
+			// Weapons and what lies in a hand.
+			return 1 / 64f;
 		}
 		if (entry.radius < 2.5f) {
 			return 1 / 16f;
 		}
-		return entry.radius < 9 || indoors ? 1 / 8f : 1 / 4f;
+		return entry.radius < 9 || indoors || entry.radius < 14 && copies.getOrDefault(entry.model, 2) > 1 ? 1 / 8f : 1 / 4f;
 	}
 
-	/** The cubes of a placement when it is near and they are ready, otherwise the entry itself. */
-	private Entry cubic(Entry entry, Placement placement, Vec3 eye) {
+	/** Shows the cubes of a placement when it is near and they are ready, otherwise the model itself. */
+	private void showNear(Entry entry, Placement placement, Frustum frustum) {
 		if (!cubic || entry.vertices == null) {
-			return entry;
+			show(entry, placement, frustum);
+			return;
 		}
 		float side = side(entry, placement.area != 0 || weather.indoors());
 		double away = Math.sqrt(distance(placement, eye)) - entry.radius;
-		if (away > side * CUBES_SEEN) {
-			return entry;
+		if (away > Math.max(side * CUBES_SEEN, LEAST_SEEN)) {
+			show(entry, placement, frustum);
+			return;
 		}
 		Shape shape = shape(entry, placement, side);
+		if (entry.radius > BIG && copies.getOrDefault(entry.model, 2) == 1 && side == 1 / 4f) {
+			showTiles(entry, placement, shape, frustum);
+			return;
+		}
 		if (entry.cubes == null || !entry.cubes.shape.equals(shape)) {
-			Entry made = cubes.get(shape);
-			if (made == null) {
-				made = new Entry(entry.model, shape);
-				cubes.put(shape, made);
-				Entry target = made;
-				builders.execute(() -> loaded.add(cubes(target, side)));
-			}
-			entry.cubes = made;
+			entry.cubes = make(entry, shape);
 		}
 		entry.cubes.used = frame;
-		return entry.cubes.ready && entry.cubes.vertices != null ? entry.cubes : entry;
+		show(entry.cubes.ready && entry.cubes.vertices != null ? entry.cubes : entry, placement, frustum);
+	}
+
+	private Entry make(Entry entry, Shape shape) {
+		return cubes.computeIfAbsent(shape, key -> {
+			Entry made = new Entry(entry.model, key);
+			builders.execute(() -> loaded.add(cubes(made)));
+			return made;
+		});
+	}
+
+	/** The ground is cut into squares: near ones have small cubes, those farther away bigger ones. */
+	private void showTiles(Entry entry, Placement placement, Shape shape, Frustum frustum) {
+		float dx = shape.x / 256f;
+		float dy = shape.y / 256f;
+		if (entry.tiles == null) {
+			int east = (int) Math.floor((entry.box[0] + dx) / TILE);
+			int north = (int) Math.floor((entry.box[1] + dy) / TILE);
+			int row = (int) Math.floor((entry.box[3] + dx) / TILE) - east + 1;
+			int rows = (int) Math.floor((entry.box[4] + dy) / TILE) - north + 1;
+			entry.grid = new int[] {east, north, row};
+			entry.tiles = new Entry[row * rows];
+		}
+		Transform t = placement.transform;
+		// The eye in the lattice of the model.
+		float ax = (float) eye.x - t.x;
+		float ay = (float) -eye.z - t.y;
+		float az = (float) eye.y - t.z;
+		float x = t.m[0] * ax + t.m[1] * ay + t.m[2] * az + dx;
+		float y = t.m[3] * ax + t.m[4] * ay + t.m[5] * az + dy;
+		boolean whole = true;
+		for (int i = 0; i < entry.tiles.length; i++) {
+			int east = entry.grid[0] + i % entry.grid[2];
+			int north = entry.grid[1] + i / entry.grid[2];
+			double away = Math.hypot(Math.max(Math.max(east * TILE - x, x - (east + 1) * TILE), 0), Math.max(Math.max(north * TILE - y, y - (north + 1) * TILE), 0));
+			Entry old = entry.tiles[i];
+			// A square changes a little later than it should, or walking along a border would build it again and again.
+			float side = 1;
+			for (int level = 0; level < LEVELS.length; level++) {
+				float size = 1f / (4 >> level);
+				if (away < LEVELS[level] + (old != null && old.shape.side <= size ? SLACK : 0)) {
+					side = size;
+					break;
+				}
+			}
+			if (old == null || !old.ready || old.shape.side != side) {
+				Entry made = make(entry, new Shape(shape.model, shape.world, shape.x, shape.y, shape.z, side, east, north));
+				made.used = frame;
+				if (made.ready || old == null) {
+					entry.tiles[i] = made;
+				}
+			}
+			entry.tiles[i].used = frame;
+			whole &= entry.tiles[i].ready;
+		}
+		if (!whole) {
+			show(entry, placement, frustum);
+			return;
+		}
+		for (Entry tile : entry.tiles) {
+			show(tile, placement, frustum);
+		}
 	}
 
 	/** Big things that stand straight share the lattice of the world, so that neighbours fit together. */
 	private Shape shape(Entry entry, Placement placement, float side) {
 		Transform t = placement.transform;
-		boolean straight = side == 1 / 4f && !(placement instanceof SampObject.Custom) && copies.get(entry.model) == 1;
+		boolean straight = side == 1 / 4f && !(placement instanceof SampObject.Custom) && copies.getOrDefault(entry.model, 2) == 1;
 		for (float value : t.m) {
 			straight &= Math.abs(value) < 0.001f || Math.abs(value) > 0.999f;
 		}
 		if (!straight) {
-			return new Shape(entry.model, false, 0, 0, 0);
+			return new Shape(entry.model, false, 0, 0, 0, side, WHOLE, WHOLE);
 		}
 		int[] phase = new int[3];
 		for (int c = 0; c < 3; c++) {
 			float along = t.m[c * 3] * t.x + t.m[c * 3 + 1] * t.y + t.m[c * 3 + 2] * t.z;
 			phase[c] = phase(along);
 		}
-		return new Shape(entry.model, true, phase[0], phase[1], phase[2]);
+		return new Shape(entry.model, true, phase[0], phase[1], phase[2], side, WHOLE, WHOLE);
 	}
 
 	/** Cubes of every size fit into a metre. */
@@ -423,14 +503,17 @@ public final class MapRenderer implements AutoCloseable {
 		return Math.floorMod(Math.round(place * 256), 256);
 	}
 
-	private Loaded cubes(Entry entry, float side) {
+	private Loaded cubes(Entry entry) {
 		try {
 			Mesh mesh = map.mesh(entry.model);
 			Map<String, Texture> textures = textures(entry.model, mesh);
 			Shape shape = entry.shape;
+			float side = shape.side;
+			int[] tile = shape.east == WHOLE ? null
+					: new int[] {shape.east * TILE, shape.north * TILE, (shape.east + 1) * TILE, (shape.north + 1) * TILE};
 			long start = System.nanoTime();
 			// Steps would eat the shape of a vehicle; it gets flat panels with paint in pixels.
-			Mesh built = entry.model.look() != null ? Cubes.panels(mesh, Math.round(1 / side)) : Cubes.build(mesh, textures, side, new float[] {shape.x / 256f, shape.y / 256f, shape.z / 256f}, side < 1 / 4f);
+			Mesh built = entry.model.look() != null ? Cubes.panels(mesh, Math.round(1 / side)) : Cubes.build(mesh, textures, side, new float[] {shape.x / 256f, shape.y / 256f, shape.z / 256f}, side < 1 / 4f, tile);
 			Samp.LOG.debug("{} r {} side {}: {} -> {} triangles in {} ms", entry.model.name(), mesh.radius, side, mesh.indices.length / 3,
 					built.indices.length / 3, (System.nanoTime() - start) / 1_000_000);
 			return pack(entry, built, textures);
@@ -572,6 +655,14 @@ public final class MapRenderer implements AutoCloseable {
 		MemoryUtil.memFree(data.vertices);
 		MemoryUtil.memFree(data.indices);
 		entry.radius = mesh.radius;
+		for (int c = 0; c < 3; c++) {
+			entry.box[c] = Float.MAX_VALUE;
+			entry.box[c + 3] = -Float.MAX_VALUE;
+		}
+		for (int i = 0; i < mesh.positions.length; i++) {
+			entry.box[i % 3] = Math.min(entry.box[i % 3], mesh.positions[i]);
+			entry.box[i % 3 + 3] = Math.max(entry.box[i % 3 + 3], mesh.positions[i]);
+		}
 		entry.lamps = List.copyOf(mesh.lamps);
 		entry.parts = new ArrayList<>();
 		for (Mesh.Part part : mesh.parts) {
@@ -610,6 +701,14 @@ public final class MapRenderer implements AutoCloseable {
 		for (Entry entry : entries.values()) {
 			if (entry.cubes != null && !cubes.containsKey(entry.cubes.shape)) {
 				entry.cubes = null;
+			}
+			if (entry.tiles != null) {
+				for (Entry tile : entry.tiles) {
+					if (tile != null && !cubes.containsKey(tile.shape)) {
+						entry.tiles = null;
+						break;
+					}
+				}
 			}
 		}
 	}
@@ -667,7 +766,7 @@ public final class MapRenderer implements AutoCloseable {
 				if (distance(placement, eye) < range * range) {
 					Entry entry = request(placement.model);
 					placement.shown = entry.ready;
-					show(cubic(entry, placement, eye), placement, camera.cullFrustum);
+					showNear(entry, placement, camera.cullFrustum);
 				}
 			}
 		}
@@ -691,7 +790,7 @@ public final class MapRenderer implements AutoCloseable {
 				} else if (object.stale != null) {
 					entry = request(object.stale);
 				}
-				show(cubic(entry, object, eye), object, camera.cullFrustum);
+				showNear(entry, object, camera.cullFrustum);
 			}
 		}
 		write(eye);
@@ -717,7 +816,16 @@ public final class MapRenderer implements AutoCloseable {
 		if (Atmosphere.on()) {
 			effects(entry, placement);
 		}
-		if (!frustum.isVisible(new AABB(t.x - r, t.z - r, -t.y - r, t.x + r, t.z + r, -t.y + r))) {
+		if (entry.shape != null && entry.shape.east != WHOLE) {
+			float[] b = entry.box;
+			float x = t.worldX((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
+			float y = t.worldY((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
+			float z = t.worldZ((b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2);
+			r = (float) Math.sqrt((b[3] - b[0]) * (b[3] - b[0]) + (b[4] - b[1]) * (b[4] - b[1]) + (b[5] - b[2]) * (b[5] - b[2])) / 2;
+			if (!frustum.isVisible(new AABB(x - r, z - r, -y - r, x + r, z + r, -y + r))) {
+				return;
+			}
+		} else if (!frustum.isVisible(new AABB(t.x - r, t.z - r, -t.y - r, t.x + r, t.z + r, -t.y + r))) {
 			return;
 		}
 		if (entry.visible.isEmpty()) {

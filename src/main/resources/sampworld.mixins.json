@@ -29,6 +29,7 @@
     "SoundBufferLibraryMixin",
     "SoundBufferMixin",
     "SoundEngineMixin",
+    "VideoSettingsScreenMixin",
     "WeatherEffectRendererMixin"
   ],
   "injectors": {

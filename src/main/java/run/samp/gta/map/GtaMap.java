@@ -59,6 +59,11 @@ public final class GtaMap {
 	private static final int EVERY_AREA = 13;
 	/** The burnt factory in San Fierro, which main.scm of SA-MP hides at 0xC3F8: it stands in the place of the whole one. */
 	private static final Set<Integer> HIDDEN = Set.of(11088, 11282);
+	/**
+	 * The only section without a text scene that main.scm of SA-MP switches on, at 0xC3D5. The others are for the single player:
+	 * roadblocks of the closed cities in barriers1 and barriers2, truthsfarm, carter.
+	 */
+	private static final String SWITCHED_ON = "crack.ipl";
 	private static final float VEHICLE_DISTANCE = 200;
 	/** Textures common to all vehicles; the dictionary lies outside the archives. */
 	private static final String SHARED_VEHICLE = "vehicle";
@@ -117,6 +122,9 @@ public final class GtaMap {
 		}
 		for (String name : archive.names(n -> n.endsWith(".ipl"))) {
 			int stream = name.indexOf("_stream");
+			if (stream < 0 && !name.equals(SWITCHED_ON)) {
+				continue;
+			}
 			stream(archive.read(name), stream < 0 ? List.of() : scenesByName.getOrDefault(name.substring(0, stream), List.of()));
 		}
 		placements.addAll(Furniture.read(this));

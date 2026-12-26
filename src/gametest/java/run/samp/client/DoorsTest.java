@@ -86,6 +86,8 @@ public final class DoorsTest implements FabricClientGameTest {
 	}
 
 	private void ofMap() {
+		check(context.computeOnClient(client -> Samp.session().map().placements.stream()
+				.noneMatch(p -> p.model.id() >= 4504 && p.model.id() <= 4527)), "roadblocks of the single player are on the map");
 		// The crack den: a door of the map in an interior.
 		server.push(156, new Bits().u8(2));
 		context.waitTicks(5);

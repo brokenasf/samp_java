@@ -11,12 +11,12 @@ import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.world.level.block.sounds.BlockSoundSets;
 
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.sound.Sliders;
 import run.samp.client.world.Physics;
 import run.samp.gta.map.GtaMap;
 
@@ -145,6 +145,6 @@ public final class Footsteps {
 		if (body != client.player && (body.position().distanceToSqr(client.gameRenderer.mainCamera().position()) > HEARD * HEARD || crowd++ >= CROWD)) {
 			return;
 		}
-		((ClientLevel) body.level()).playLocalSound(body.getX(), body.getY(), body.getZ(), sound, SoundSource.PLAYERS, volume, pitch, false);
+		((ClientLevel) body.level()).playLocalSound(body.getX(), body.getY(), body.getZ(), sound, Sliders.PEOPLE, volume, pitch, false);
 	}
 }

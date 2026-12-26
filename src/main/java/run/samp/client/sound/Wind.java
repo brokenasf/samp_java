@@ -4,7 +4,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 
 import org.jspecify.annotations.Nullable;
 
@@ -23,7 +22,7 @@ final class Wind {
 		private float wanted;
 
 		Rush() {
-			super(SoundEvents.ELYTRA_FLYING, SoundSource.PLAYERS, SoundInstance.createUnseededRandom());
+			super(SoundEvents.ELYTRA_FLYING, Sliders.WIND, SoundInstance.createUnseededRandom());
 			looping = true;
 			relative = true;
 			attenuation = Attenuation.NONE;

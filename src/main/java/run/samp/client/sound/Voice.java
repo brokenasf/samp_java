@@ -12,7 +12,6 @@ import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
 import net.minecraft.world.phys.Vec3;
 
@@ -37,7 +36,7 @@ final class Voice extends AbstractTickableSoundInstance {
 
 	/** Without a place the sound is around the listener. */
 	Voice(int bank, int index, SoundBanks.Sample sample, boolean around) {
-		super(SoundEvent.createVariableRangeEvent(Samp.id("sfx")), SoundSource.PLAYERS, SoundInstance.createUnseededRandom());
+		super(SoundEvent.createVariableRangeEvent(Samp.id("sfx")), Sliders.VEHICLES, SoundInstance.createUnseededRandom());
 		this.bank = bank;
 		this.index = index;
 		this.sample = sample;

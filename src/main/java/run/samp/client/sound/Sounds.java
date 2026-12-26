@@ -123,7 +123,7 @@ public final class Sounds {
 		} else if (number >= SPEECH) {
 			speech = end(speech);
 			int sample = number - SPEECH;
-			speech = start(new Playing(place, REACH, 1, SoundSource.VOICE,
+			speech = start(new Playing(place, REACH, 1, Sliders.SPEECH,
 					() -> CompletableFuture.supplyAsync(() -> mix(SPEECH_BANK + sample / SPEECH_SAMPLES, 1, sample % SPEECH_SAMPLES))));
 		} else if (MUSIC.containsKey(number)) {
 			track(MUSIC.get(number));
@@ -133,7 +133,7 @@ public final class Sounds {
 			Effect effect = effects.get(number);
 			if (effect != null) {
 				int[] samples = effect.any ? new int[] {ThreadLocalRandom.current().nextInt(effect.samples[0], effect.samples[1] + 1)} : effect.samples;
-				start(new Playing(effect.reach == 0 ? null : place, REACH * effect.reach, Math.min(1, effect.volume), SoundSource.PLAYERS,
+				start(new Playing(effect.reach == 0 ? null : place, REACH * effect.reach, Math.min(1, effect.volume), Sliders.EFFECTS,
 						() -> CompletableFuture.supplyAsync(() -> mix(effect.bank, effect.speed, samples))));
 			}
 		}
@@ -141,7 +141,7 @@ public final class Sounds {
 
 	private void track(int number) {
 		music = end(music);
-		music = start(new Playing(null, 0, 1, SoundSource.RECORDS, () -> CompletableFuture.supplyAsync(() -> looped(banks, number))));
+		music = start(new Playing(null, 0, 1, Sliders.RADIO, () -> CompletableFuture.supplyAsync(() -> looped(banks, number))));
 	}
 
 	/** A track of the game that begins again at its end. */
@@ -163,7 +163,7 @@ public final class Sounds {
 			return;
 		}
 		chat.accept("Audio stream: " + url);
-		Playing playing = new Playing(at, radius, 1, SoundSource.RECORDS, () -> WebStream.open(url).whenComplete((music, error) -> {
+		Playing playing = new Playing(at, radius, 1, Sliders.RADIO, () -> WebStream.open(url).whenComplete((music, error) -> {
 			if (error != null) {
 				Samp.LOG.warn("Cannot play {}", url, error);
 				Minecraft.getInstance().execute(() -> chat.accept(Words.of("stream_failed", url)));

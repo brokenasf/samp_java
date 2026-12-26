@@ -23,13 +23,13 @@ import net.minecraft.client.sounds.SoundBufferLibrary;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.client.sounds.WeighedSoundEvents;
 import net.minecraft.resources.Identifier;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
 import net.minecraft.world.phys.Vec3;
 
 import org.lwjgl.BufferUtils;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.sound.Sliders;
 import run.samp.client.Samp;
 
 /** Shots of the installed game: 16-bit samples of the weapon bank in audio/SFX/GENRL. */
@@ -131,7 +131,7 @@ final class Noises {
 		private final byte[] data;
 
 		Shot(Vec3 at, byte[] data) {
-			super(Samp.id("shot"), SoundSource.PLAYERS, SoundInstance.createUnseededRandom());
+			super(Samp.id("shot"), Sliders.WEAPONS, SoundInstance.createUnseededRandom());
 			this.data = data;
 			x = at.x;
 			y = at.y;

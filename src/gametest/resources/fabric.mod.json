@@ -5,7 +5,7 @@
   "name": "SAMP World tests",
   "environment": "client",
   "entrypoints": {
-    "fabric-client-gametest": ["run.samp.client.SampTest", "run.samp.client.LoginTest", "run.samp.client.WeaponTest", "run.samp.client.PeopleTest", "run.samp.client.VehicleTest", "run.samp.client.TuningTest", "run.samp.client.InteriorTest", "run.samp.client.ControlsTest", "run.samp.client.EditorTest", "run.samp.client.PasswordTest", "run.samp.client.sound.SoundTest", "run.samp.client.sound.EnginesTest", "run.samp.client.sound.SignalsTest", "run.samp.client.sound.RoadSoundsTest", "run.samp.client.ui.LoadingTest", "run.samp.client.StepsTest", "run.samp.client.DoorsTest"]
+    "fabric-client-gametest": ["run.samp.client.SampTest", "run.samp.client.LoginTest", "run.samp.client.WeaponTest", "run.samp.client.PeopleTest", "run.samp.client.VehicleTest", "run.samp.client.TuningTest", "run.samp.client.InteriorTest", "run.samp.client.ControlsTest", "run.samp.client.EditorTest", "run.samp.client.PasswordTest", "run.samp.client.sound.SoundTest", "run.samp.client.sound.EnginesTest", "run.samp.client.sound.SlidersTest", "run.samp.client.sound.SignalsTest", "run.samp.client.sound.RoadSoundsTest", "run.samp.client.ui.LoadingTest", "run.samp.client.StepsTest", "run.samp.client.DoorsTest"]
   },
   "depends": {
     "sampworld": "*"

@@ -8,7 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.sounds.AudioStream;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.sounds.Musics;
-import net.minecraft.sounds.SoundSource;
 
 import org.jspecify.annotations.Nullable;
 
@@ -78,7 +77,7 @@ public final class MenuMusic {
 		private boolean wanted = true;
 
 		Theme(SoundBanks banks) {
-			super(null, 0, VOLUME, SoundSource.MUSIC, () -> CompletableFuture.supplyAsync(() -> Sounds.looped(banks, THEME)));
+			super(null, 0, VOLUME, Sliders.MENU, () -> CompletableFuture.supplyAsync(() -> Sounds.looped(banks, THEME)));
 		}
 
 		@Override

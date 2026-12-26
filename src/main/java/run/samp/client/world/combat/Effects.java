@@ -8,10 +8,11 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.particles.SimpleParticleType;
 import net.minecraft.gizmos.Gizmos;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.phys.Vec3;
 
 import org.jspecify.annotations.Nullable;
+
+import run.samp.client.sound.Sliders;
 
 /** Flashes, tracers, marks and noise of a fight. Lines may only be drawn from the client tick. */
 final class Effects {
@@ -71,7 +72,7 @@ final class Effects {
 		for (int i = 0; i < (fire ? 60 : 12); i++) {
 			spray(fire ? ParticleTypes.FLAME : ParticleTypes.LARGE_SMOKE, at.add(0, 0.3, 0), fire ? 0.12 : 0.08);
 		}
-		level().playLocalSound(at.x, at.y, at.z, fire ? SoundEvents.FIRECHARGE_USE : SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 4, 1, false);
+		level().playLocalSound(at.x, at.y, at.z, fire ? SoundEvents.FIRECHARGE_USE : SoundEvents.GENERIC_EXPLODE.value(), Sliders.WEAPONS, 4, 1, false);
 	}
 
 	void fire(Vec3 at) {

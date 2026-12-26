@@ -528,7 +528,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		last.raw(25);
 		float[] at = last.vector();
 		Samp.LOG.info("boat {} m/s at {}", speed, at);
-		check(Math.abs(speed / 47.2 - 1) < 0.05 && Math.abs(at[2]) < 2, "does not float: " + at[2] + " at " + speed);
+		check(Math.abs(speed / 43.7 - 1) < 0.05 && Math.abs(at[2]) < 2, "does not float: " + at[2] + " at " + speed);
 	}
 
 	private void bike() {

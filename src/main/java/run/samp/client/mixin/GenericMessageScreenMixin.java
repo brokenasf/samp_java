@@ -1,5 +1,6 @@
 package run.samp.client.mixin;
 
+import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.GenericMessageScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -12,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import run.samp.client.Samp;
 import run.samp.client.ui.LoadingArt;
+import run.samp.client.ui.Words;
 
 @Mixin(GenericMessageScreen.class)
 abstract class GenericMessageScreenMixin extends Screen {
@@ -19,7 +21,7 @@ abstract class GenericMessageScreenMixin extends Screen {
 		super(title);
 	}
 
-	/** The box in the middle would hide the picture; its text goes into the corner. */
+	/** The box in the middle would hide the picture; the steps of a vanilla world mean nothing here. */
 	@Inject(method = "init", at = @At("TAIL"))
 	private void sampworld$noBox(CallbackInfo callback) {
 		if (Samp.joining() && LoadingArt.wanted()) {
@@ -30,7 +32,7 @@ abstract class GenericMessageScreenMixin extends Screen {
 	@Inject(method = "extractBackground", at = @At("HEAD"), cancellable = true)
 	private void sampworld$art(GuiGraphicsExtractor graphics, CallbackInfo callback) {
 		if (Samp.joining() && LoadingArt.wanted()) {
-			LoadingArt.draw(graphics, 1, -1, title.getString());
+			LoadingArt.draw(graphics, 1, -1, title == Gui.SAVING_LEVEL ? Words.of("left") : Words.of("loading"));
 			callback.cancel();
 		}
 	}

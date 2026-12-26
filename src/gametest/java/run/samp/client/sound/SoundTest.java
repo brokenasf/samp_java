@@ -41,8 +41,13 @@ public final class SoundTest implements FabricClientGameTest {
 				check(music.getFormat().getChannels() == 2 && music.getFormat().getSampleRate() == 44_100, "format " + music.getFormat());
 				check(peak(music.read(1 << 17)) > LOUD, "the tone is silent");
 			}
+			context.waitFor(client -> MenuMusic.loudness() > 0.4f, 200);
+			try (AudioStream theme = Sounds.looped(new SoundBanks(Path.of(Samp.setting("gta", "F:/GTA_SAMP"))), 176)) {
+				check(peak(theme.read(1 << 20)) > LOUD, "the theme is silent");
+			}
 			context.runOnClient(client -> Samp.connect(new TitleScreen(), "samp://127.0.0.1:" + server.port(), "Carl_Tester"));
 			context.waitFor(client -> client.gui.screen() instanceof ClassScreen, 1200);
+			check(context.computeOnClient(client -> MenuMusic.loudness()) == 0, "the theme goes on in the server");
 			banks(Samp.session().map().root);
 			for (int number : new int[] {1056, 1130, 1137, 1159, 1187, 2001}) {
 				server.push(16, FakeServer.vector(new Bits().u32(number), 2495, -1687, 13));
@@ -65,6 +70,7 @@ public final class SoundTest implements FabricClientGameTest {
 		context.runOnClient(client -> client.disconnectFromWorld(Component.literal("done")));
 		context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null && Samp.session() == null, 400);
 		context.setScreen(TitleScreen::new);
+		context.waitFor(client -> MenuMusic.loudness() > 0.4f, 200);
 	}
 
 	private static void banks(Path root) throws IOException {

@@ -141,17 +141,20 @@ public final class Sounds {
 
 	private void track(int number) {
 		music = end(music);
-		music = start(new Playing(null, 0, 1, SoundSource.RECORDS, () -> CompletableFuture.supplyAsync(() -> {
-			try {
-				InputStream ogg = banks.track(number);
-				if (ogg == null) {
-					throw new IOException("The game has no track " + number);
-				}
-				return new LoopingAudioStream(JOrbisAudioStream::new, ogg);
-			} catch (IOException error) {
-				throw new java.io.UncheckedIOException(error);
+		music = start(new Playing(null, 0, 1, SoundSource.RECORDS, () -> CompletableFuture.supplyAsync(() -> looped(banks, number))));
+	}
+
+	/** A track of the game that begins again at its end. */
+	static AudioStream looped(SoundBanks banks, int number) {
+		try {
+			InputStream ogg = banks.track(number);
+			if (ogg == null) {
+				throw new IOException("The game has no track " + number);
 			}
-		})));
+			return new LoopingAudioStream(JOrbisAudioStream::new, ogg);
+		} catch (IOException error) {
+			throw new java.io.UncheckedIOException(error);
+		}
 	}
 
 	private void stream(String url, @Nullable Vec3 at, float radius) {
@@ -226,7 +229,7 @@ public final class Sounds {
 	}
 
 	/** One sound; without a place it is heard everywhere. */
-	private static final class Playing extends AbstractTickableSoundInstance implements FabricSoundInstance {
+	static class Playing extends AbstractTickableSoundInstance implements FabricSoundInstance {
 		private final Supplier<CompletableFuture<AudioStream>> source;
 		private final @Nullable Vec3 at;
 		private final float reach;

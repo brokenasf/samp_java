@@ -46,6 +46,7 @@ import org.slf4j.LoggerFactory;
 
 import run.samp.client.render.Atmosphere;
 import run.samp.client.session.Session;
+import run.samp.client.sound.MenuMusic;
 import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.Words;
 import run.samp.client.ui.hud.Hud;
@@ -94,6 +95,7 @@ public final class Samp implements ClientModInitializer {
 		Path game = gamePath();
 		if (game != null) {
 			LoadingArt.load(game);
+			MenuMusic.load(game);
 		}
 		Atmosphere.load();
 		KeyMappingHelper.registerKeyMapping(PASSENGER);
@@ -190,6 +192,7 @@ public final class Samp implements ClientModInitializer {
 		store(NICK + address, nick);
 		store(NICK + "last", nick);
 		joining = true;
+		LoadingArt.restart();
 		client.gui.setScreen(new GenericMessageScreen(Component.literal(Words.of("loading"))));
 		map(root).thenApplyAsync(loaded -> {
 			try {

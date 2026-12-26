@@ -37,6 +37,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
 import run.samp.client.render.Atmosphere;
+import run.samp.client.render.Eyes;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.render.Weather;
 import run.samp.client.sound.Sounds;
@@ -301,9 +302,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		props.collect(visible, renderer, partial);
 		works.collect(visible, partial);
 		pickups.collect(visible, partial);
-		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
+		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible(), !embodied());
 		if (camera.isFirstPerson && view(1) == null) {
 			combat.collect(visible, camera);
+		} else {
+			combat.rest();
 		}
 		overlay.prepare(camera);
 		renderer.prepare(camera, visible, overlay.hud().markers(), area, hour);
@@ -371,6 +374,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return stage != Stage.PLAYING || spectating || overlay != null && overlay.selecting();
 	}
 
+	private float sunk;
+	private long sinking;
+
 	/** The camera when it is not in the eyes of the player, otherwise null. */
 	public ServerCamera.@Nullable View view(float partial) {
 		LocalPlayer player = client.player;
@@ -387,6 +393,10 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return view;
 		}
 		Traffic.Vehicle own = traffic.ridden();
+		if (embodied()) {
+			float turned = own == null ? 0 : Mth.wrapDegrees(own.yaw(partial) - course);
+			return new ServerCamera.View(Eyes.place(player, partial), player.getViewYRot(partial) + turned, player.getViewXRot(partial));
+		}
 		if (own != null) {
 			// Minecraft's own camera behind the player would turn with the vehicle only once in a tick.
 			boolean front = client.options.getCameraType().isMirrored();
@@ -416,6 +426,23 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		return stage == Stage.PLAYING || stage == Stage.JOINING ? null
 				: ServerCamera.View.behind(eye, player.getYRot(), CLASS_PITCH, CLASS_DISTANCE);
+	}
+
+	/** From the eyes the player sees the own body while it sits in a vehicle or plays a clip of the whole body; the head itself is not drawn then. */
+	public boolean embodied() {
+		return stage == Stage.PLAYING && !spectating && !combat.scoped() && client.options.getCameraType().isFirstPerson() && client.player.deathTime == 0
+				&& (riding() || people.own.acting.busy());
+	}
+
+	/** How far the own eyes are below their usual place while the player crouches, metres. */
+	public float sunk(float partial) {
+		LocalPlayer player = client.player;
+		long now = System.nanoTime();
+		float wanted = player == null || !player.isShiftKeyDown() || stage != Stage.PLAYING || riding() ? 0
+				: Math.clamp((float) (player.getEyePosition(partial).y - Eyes.place(player, partial).y), 0f, 0.9f);
+		sunk += (wanted - sunk) * (1 - (float) Math.exp(-(now - sinking) / 0.07e9));
+		sinking = now;
+		return sunk;
 	}
 
 	/** Brings the camera closer when a wall of the game is in the way. */

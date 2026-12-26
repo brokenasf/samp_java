@@ -35,6 +35,8 @@ public final class People {
 
 	/** What the renderer takes along with the state of a body. */
 	public static final RenderStateDataKey<Acting.Frame> FRAME = RenderStateDataKey.create(() -> "SA-MP animation");
+	/** Present when the camera is inside the head. */
+	public static final RenderStateDataKey<Boolean> HEADLESS = RenderStateDataKey.create(() -> "SA-MP eyes");
 	public static final RenderStateDataKey<Costume> COSTUME = RenderStateDataKey.create(() -> "SA-MP accessories");
 	/** Crouching has no clip of its own among the special actions. */
 	private static final int DUCK = 1;
@@ -542,14 +544,14 @@ public final class People {
 	}
 
 	/** Adds what people wear and hold to the frame. */
-	public void collect(Collection<SampObject.Custom> visible, float partial, boolean ownVisible) {
+	public void collect(Collection<SampObject.Custom> visible, float partial, boolean ownVisible, boolean ownHead) {
 		for (Person person : players.values()) {
 			if (person.body != null) {
-				person.costume.collect(visible, person.body, partial);
+				person.costume.collect(visible, person.body, partial, true);
 			}
 		}
 		if (ownVisible) {
-			own.costume.collect(visible, Minecraft.getInstance().player, partial);
+			own.costume.collect(visible, Minecraft.getInstance().player, partial, ownHead);
 		}
 	}
 

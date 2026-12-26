@@ -196,13 +196,16 @@ public final class Costume {
 		}
 	}
 
-	void collect(Collection<SampObject.Custom> visible, AbstractClientPlayer body, float partial) {
+	void collect(Collection<SampObject.Custom> visible, AbstractClientPlayer body, float partial, boolean head) {
 		if (parts == null || items.isEmpty() || body.isDeadOrDying() || body.deathTime > 0) {
 			return;
 		}
 		Vec3 at = body.getPosition(partial);
 		for (Item item : items.values()) {
 			Bone bone = BONES[item.bone - 1];
+			if (!head && bone.part == Puppet.HEAD) {
+				continue;
+			}
 			int p = bone.part * 6;
 			// The offset from the body keeps the numbers small; the world position is added at the end.
 			Matrix4f m = new Matrix4f().rotateY((float) Math.toRadians(180 - body.getPreciseBodyRotation(partial))).scale(body.getScale())

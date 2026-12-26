@@ -25,6 +25,9 @@ abstract class AvatarRendererMixin {
 		if (person == null) {
 			return;
 		}
+		if (session.isLocal(entity) && session.embodied()) {
+			state.setData(People.HEADLESS, true);
+		}
 		if (!person.costume.empty()) {
 			state.setData(People.COSTUME, person.costume);
 		}

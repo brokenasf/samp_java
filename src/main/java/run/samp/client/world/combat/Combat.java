@@ -1319,8 +1319,14 @@ public final class Combat {
 		sway.rotateX((float) Math.toRadians(pitch * LAG * share)).rotateY((float) Math.toRadians(yaw * LAG * share))
 				.translate(0, -inHand.lowered(partial), 0);
 		float blow = inHand.weapon() <= 1 ? 0 : swing;
-		held = new Held(Hands.grip(aiming, kick(), blow), swing, sway, shaken, camera.pos);
+		float dip = (float) Math.sin(Math.PI * arsenal.refilled(now()));
+		held = new Held(Hands.grip(aiming, kick(), blow).add(0, -DIP * dip, 0.4f * DIP * dip), swing, sway, shaken, camera.pos);
 		inHand.show(visible, camera.pos, shaken.invert(new Matrix4f()).mul(sway), held.grip, blow);
+	}
+
+	/** Nothing is held before the eyes in this frame. */
+	public void rest() {
+		held = null;
 	}
 
 	/** The own arms in the view from the eyes, in the pose of the weapon of this frame. */
@@ -1331,7 +1337,8 @@ public final class Combat {
 		int weapon = inHand.weapon();
 		boolean bare = inHand.bare();
 		float support = weapon <= 1 ? 0 : guns.get(weapon, self.skill(weapon)).support();
-		Vector3f hand = Hands.submit(collector, state, held.sway, bare ? null : held.grip, support, inHand.twin(), bare ? held.swing : 0, self.step % 2 == 0);
+		Vector3f hand = Hands.submit(collector, state, held.sway, bare ? null : held.grip, support * (1 - 0.6f * (float) Math.sin(Math.PI * arsenal.refilled(now()))), inHand.twin(), bare ? held.swing : 0, self.step % 2 == 0,
+				bare && !people.own.acting.quiet() && !people.own.acting.busy());
 		gap = weapon <= 1 ? null : held.shaken.transformPosition(inHand.place().subtract(held.eye).toVector3f()).sub(hand);
 	}
 
@@ -1344,6 +1351,9 @@ public final class Combat {
 	public @Nullable Vector3f gap() {
 		return gap;
 	}
+
+	/** How far the weapon sinks while a new clip goes in, metres. */
+	private static final float DIP = 0.13f;
 
 	private float kick() {
 		return Math.max(0, 1 - (now() - stance(people.own).lastShot()) / 120f);

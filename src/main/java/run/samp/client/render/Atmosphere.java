@@ -37,7 +37,6 @@ import net.minecraft.client.renderer.MappableRingBuffer;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.player.AvatarRenderer;
-import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
@@ -50,7 +49,6 @@ import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 
 import run.samp.client.Samp;
-import run.samp.client.mixin.LivingEntityRendererInvoker;
 import run.samp.client.world.SampObject;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
@@ -445,23 +443,12 @@ public final class Atmosphere implements AutoCloseable {
 		}
 	}
 
-	@SuppressWarnings("unchecked")
 	private void figure(EntityRenderer<?, ?> found, AbstractClientPlayer player, float partial) {
 		if (!(found instanceof AvatarRenderer<?> any)) {
 			return;
 		}
-		AvatarRenderer<AbstractClientPlayer> body = (AvatarRenderer<AbstractClientPlayer>) any;
-		AvatarRenderState state = body.createRenderState(player, partial);
-		LivingEntityRendererInvoker renderer = (LivingEntityRendererInvoker) body;
-		Vec3 at = new Vec3(state.x, state.y, state.z).add(body.getRenderOffset(state)).subtract(eye);
 		PoseStack pose = new PoseStack();
-		pose.translate(at.x, at.y, at.z);
-		pose.scale(state.scale, state.scale, state.scale);
-		renderer.sampworld$turn(state, pose, state.bodyRot, state.scale);
-		pose.scale(-1, -1, 1);
-		renderer.sampworld$scale(state, pose);
-		pose.translate(0, -1.501f, 0);
-		body.getModel().setupAnim(state);
+		AvatarRenderer<AbstractClientPlayer> body = Eyes.pose(any, player, partial, eye, pose);
 		Vector3f corner = new Vector3f();
 		body.getModel().root().visit(pose, (place, path, index, cube) -> {
 			// The second layer of the skin hugs the first one.

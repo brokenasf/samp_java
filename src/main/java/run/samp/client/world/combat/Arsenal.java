@@ -72,6 +72,11 @@ public final class Arsenal {
 		return ready[slot] != 0;
 	}
 
+	/** Share of the reloading that is done; 0 without one. */
+	float refilled(long now) {
+		return reloading() ? Math.clamp(1 - (float) (ready[slot] - now) / guns.reload(gun()), 0f, 1f) : 0;
+	}
+
 	/** Whether the held weapon has a clip, so that its rest is worth showing. */
 	public boolean clips() {
 		return Guns.needsAmmo(weapon()) && gun().clip() > 1;

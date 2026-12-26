@@ -25,6 +25,9 @@ abstract class CameraMixin {
 	@Shadow
 	protected abstract void setPosition(Vec3 position);
 
+	@Shadow
+	public abstract Vec3 position();
+
 	/** The scope of a rifle brings the world closer. */
 	@Inject(method = "calculateFov", at = @At("RETURN"), cancellable = true)
 	private void sampworld$zoom(float partialTicks, CallbackInfoReturnable<Float> result) {
@@ -43,6 +46,8 @@ abstract class CameraMixin {
 			detached = session.bodyVisible();
 			setRotation(view.yaw(), view.pitch());
 			setPosition(view.position());
+		} else if (session != null && !detached) {
+			setPosition(position().subtract(0, session.sunk(partialTicks), 0));
 		}
 	}
 }

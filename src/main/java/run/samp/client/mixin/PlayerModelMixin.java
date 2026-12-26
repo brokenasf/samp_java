@@ -28,6 +28,7 @@ abstract class PlayerModelMixin extends HumanoidModel<AvatarRenderState> {
 
 	@Inject(method = "setupAnim(Lnet/minecraft/client/renderer/entity/state/AvatarRenderState;)V", at = @At("TAIL"))
 	private void sampworld$perform(AvatarRenderState state, CallbackInfo call) {
+		head.visible = state.getData(People.HEADLESS) == null;
 		ModelPart[] order = {head, body, rightArm, leftArm, rightLeg, leftLeg};
 		Acting.Frame frame = state.getData(People.FRAME);
 		if (frame != null) {

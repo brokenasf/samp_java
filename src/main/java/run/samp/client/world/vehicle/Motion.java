@@ -24,7 +24,7 @@ public final class Motion {
 	/** The original puts vehicles farther away than this straight to the reported place. */
 	private static final float SNAP = 8;
 	private static final float SNAP_HEIGHT = 2;
-	private static final float CORRECTION = 0.25f;
+	private static final float CORRECTION = 0.12f;
 	/** Ticks without a report after which a vehicle is no longer carried by its last speed. */
 	private static final int SILENCE = 20;
 	/** The same for turning. */

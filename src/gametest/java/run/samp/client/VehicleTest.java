@@ -955,14 +955,14 @@ public final class VehicleTest implements FabricClientGameTest {
 		}
 	}
 
-	private static final double[] LIMITS = {0.08, 0.08, 0.1};
+	private static final double[] LIMITS = {0.05, 0.05, 0.08};
 
 	/** Server form of the packet of a driver with any heading, in radians, and speed along the nose. */
 	private static Bits remote(int player, int vehicle, float x, float y, double heading, double speed) {
 		Bits out = new Bits().u8(200).u16(player).u16(vehicle).u16(0).u16(0).u16(speed < 0 ? 32 : 8);
 		double z = -Math.sin(heading / 2);
 		out.bit(Math.cos(heading / 2) < 0).bit(false).bit(false).bit(z < 0).u16(0).u16(0).u16((int) Math.round(Math.abs(z) * 65535));
-		FakeServer.vector(out, x, y, RUNWAY + 0.72f).f32((float) Math.abs(speed / 50));
+		FakeServer.vector(out, x, y, RUNWAY - 0.28f).f32((float) Math.abs(speed / 50));
 		if (speed != 0) {
 			double sign = Math.signum(speed);
 			out.u16((int) Math.round((1 - Math.sin(heading) * sign) * 32767.5)).u16((int) Math.round((1 + Math.cos(heading) * sign) * 32767.5)).u16(32768);
@@ -979,7 +979,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		Bits out = new Bits().u8(200).u16(player).u16(vehicle).u16(0).u16(0).u16(8);
 		// w and z are negative, x and y are zero: the quaternion of the protocol is inverted.
 		out.bit(true).bit(false).bit(false).bit(true).u16(0).u16(0).u16(46340);
-		FakeServer.vector(out, x, y, RUNWAY + 0.72f).f32(speed / 50).u16(65535).u16(32767).u16(32767);
+		FakeServer.vector(out, x, y, RUNWAY - 0.28f).f32(speed / 50).u16(65535).u16(32767).u16(32767);
 		out.u16(health).u8(0xF0).u8(0).bit(siren).bit(false).bit(false).bit(trailer != 0);
 		return trailer == 0 ? out : out.u16(trailer);
 	}
@@ -1020,7 +1020,7 @@ public final class VehicleTest implements FabricClientGameTest {
 
 		Bits still = FakeServer.vector(FakeServer.vector(new Bits().u8(209).u16(6).u16(71).u8(0), 0, 1, 0), -1, 0, 0);
 		server.push(164, vehicle(71, 411, 1960, LANE, 0, 3, 1, 0, 0, 0, 0, false, new int[0], 0));
-		FakeServer.vector(still, 1965, LANE, RUNWAY + 0.72f);
+		FakeServer.vector(still, 1965, LANE, RUNWAY - 0.28f);
 		FakeServer.vector(FakeServer.vector(still, 0, 0, 0), 0, 0, 0).f32(300);
 		context.waitTicks(3);
 		server.push(127, new Bits().u16(71).u8(1));

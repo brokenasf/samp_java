@@ -43,7 +43,7 @@ import run.samp.net.raknet.Link;
 /** Vehicles of the server and the one the player sits in. Poses are in game axes. */
 public final class Traffic {
 	/** Seated bodies are lowered so that the hips meet the seat. */
-	private static final double HIPS = 0.52;
+	private static final double HIPS = 0.722;
 	private static final float ENTER_REACH = 8;
 	private static final float BESIDE = 0.55f;
 	/** The server leaves this state to the game. */
@@ -774,7 +774,7 @@ public final class Traffic {
 	/** The same between two ticks. */
 	public Vec3 seat(Vehicle vehicle, int place, float partial) {
 		Vector3f p = vehicle.motion.pose(partial).transformPosition(new Vector3f(vehicle.type.seat(place)));
-		return new Vec3(p.x, p.z - HIPS, -p.y);
+		return new Vec3(p.x, p.z - HIPS * SampPlayer.seated(vehicle.type.room(place)), -p.y);
 	}
 
 	/** After the entities have moved: the body goes from tick to tick exactly as its vehicle does, or it would shake in the seat. */

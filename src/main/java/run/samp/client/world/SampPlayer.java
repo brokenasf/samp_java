@@ -48,6 +48,9 @@ public final class SampPlayer extends RemotePlayer {
 	/** Time for the skin to be painted before the body is shown without it. */
 	private static final int PATIENCE = 20;
 	private static final double SEATED_SCALE = 0.72;
+	/** From the hips to the top of the hair at full size, and the air above. */
+	private static final double UPPER = 1.2;
+	private static final double AIR = 0.03;
 	/** How far the head turns away from the body, in degrees. */
 	private static final float NECK = 70;
 	private static final int KEY_FIRE = 4;
@@ -113,10 +116,15 @@ public final class SampPlayer extends RemotePlayer {
 		gaze = new Vec3(front[0], front[2], -front[1]);
 	}
 
+	/** Size of a body that has so much room over the seat. */
+	static double seated(float room) {
+		return Math.min(SEATED_SCALE, (room - AIR) / UPPER);
+	}
+
 	/** Bodies in vehicles are smaller, or they would not fit under the roof. */
-	public static void shrink(LivingEntity body, boolean inside) {
+	public static void shrink(LivingEntity body, Traffic.@Nullable Vehicle vehicle, int place) {
 		AttributeInstance scale = body.getAttribute(Attributes.SCALE);
-		double wanted = inside ? SEATED_SCALE : 1;
+		double wanted = vehicle == null ? 1 : seated(vehicle.type.room(place));
 		if (scale.getBaseValue() != wanted) {
 			scale.setBaseValue(wanted);
 		}
@@ -151,7 +159,7 @@ public final class SampPlayer extends RemotePlayer {
 		heard();
 		if (seated) {
 			seated = false;
-			shrink(this, false);
+			shrink(this, null, 0);
 			target = feet(foot.position());
 			jump();
 		}
@@ -166,12 +174,12 @@ public final class SampPlayer extends RemotePlayer {
 	}
 
 	/** Keeps the body on a vehicle seat. */
-	void ride(Vec3 feet, float yaw) {
-		target = feet;
-		heading = yaw;
+	void ride(Traffic traffic, Traffic.Vehicle vehicle, int place) {
+		target = traffic.seat(vehicle, place);
+		heading = vehicle.yaw();
 		seated = true;
 		last = null;
-		shrink(this, true);
+		shrink(this, vehicle, place);
 	}
 
 	/** Gives the riding pose. */

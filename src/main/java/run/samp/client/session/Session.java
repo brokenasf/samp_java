@@ -551,7 +551,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			}
 			own = null;
 		}
-		SampPlayer.shrink(player, own != null);
+		SampPlayer.shrink(player, own, traffic.seat());
 		player.getAttribute(Attributes.GRAVITY).setBaseValue(gravity);
 		if (own != null) {
 			player.setSprinting(false);

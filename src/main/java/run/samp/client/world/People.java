@@ -459,7 +459,7 @@ public final class People {
 			Traffic.Vehicle vehicle = person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
 			if (vehicle != null && person.body != null) {
 				person.acting.stop();
-				person.body.ride(traffic.seat(vehicle, person.seat), vehicle.yaw());
+				person.body.ride(traffic, vehicle, person.seat);
 			}
 		}
 	}

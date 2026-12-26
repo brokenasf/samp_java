@@ -44,6 +44,9 @@ public final class VehicleModel {
 	/** Part of a look that is a wheel from the tuning shop; its model number follows. */
 	public static final String TUNED = "wheel:";
 	public static final int TOWTRUCK = 525;
+	/** Half a head, and the height under which only the seat itself is. */
+	private static final float HEAD = 0.15f;
+	private static final float BACKREST = 0.35f;
 	private static final int MISSING_PANEL = 3;
 	private static final int MISSING_DOOR = 4;
 
@@ -76,6 +79,7 @@ public final class VehicleModel {
 	private int wheelAtomic = -1;
 
 	public final Kind kind;
+	private final float[] rooms = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};
 	public final Handling handling;
 	/** Diameters of tuning wheels, front and rear. */
 	public final float frontWheel;
@@ -307,6 +311,46 @@ public final class VehicleModel {
 			position[0] = -position[0];
 		}
 		return position;
+	}
+
+	/** Free height between a seat and the roof over it, infinite where the head is in the open. */
+	public float room(int place) {
+		int seat = Math.clamp(place, 0, rooms.length - 1);
+		if (Float.isNaN(rooms[seat])) {
+			rooms[seat] = kind.twoWheeled() ? Float.POSITIVE_INFINITY : room(build(Look.plain(1, 1)), seat(seat));
+		}
+		return rooms[seat];
+	}
+
+	/** The lowest of nine places over the head; a third of them in the open means that there is no roof. */
+	private static float room(Mesh mesh, float[] seat) {
+		float lowest = Float.POSITIVE_INFINITY;
+		int open = 0;
+		for (int i = 0; i < 9; i++) {
+			float roof = roof(mesh, seat[0] + (i % 3 - 1) * HEAD, seat[1] + (i / 3 - 1) * HEAD, seat[2] + BACKREST);
+			open += Float.isNaN(roof) ? 1 : 0;
+			lowest = Float.isNaN(roof) ? lowest : Math.min(lowest, roof);
+		}
+		return open >= 3 ? Float.POSITIVE_INFINITY : lowest - seat[2];
+	}
+
+	/** The highest surface over a point, NaN without one. */
+	private static float roof(Mesh mesh, float x, float y, float from) {
+		float[] p = mesh.positions;
+		float best = Float.NaN;
+		for (int i = 0; i + 2 < mesh.indices.length; i += 3) {
+			int a = mesh.indices[i] * 3;
+			int b = mesh.indices[i + 1] * 3;
+			int c = mesh.indices[i + 2] * 3;
+			float area = (p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1]);
+			float u = ((p[b] - x) * (p[c + 1] - y) - (p[c] - x) * (p[b + 1] - y)) / area;
+			float v = ((p[c] - x) * (p[a + 1] - y) - (p[a] - x) * (p[c + 1] - y)) / area;
+			if (u >= 0 && v >= 0 && u + v <= 1) {
+				float z = u * p[a + 2] + v * p[b + 2] + (1 - u - v) * p[c + 2];
+				best = z > from && !(z <= best) ? z : best;
+			}
+		}
+		return best;
 	}
 
 	/** Numbers of the optional parts of the model. */

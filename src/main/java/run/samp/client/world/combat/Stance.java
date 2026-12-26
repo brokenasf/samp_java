@@ -1,6 +1,7 @@
 package run.samp.client.world.combat;
 
 import java.util.Map;
+import java.util.Set;
 
 import org.joml.Matrix3f;
 import org.joml.Quaternionf;
@@ -53,6 +54,14 @@ public final class Stance {
 			"flowers", new String[] {"flowers", "flower_attack", "flower_attack", "flower_attack"},
 			"chainsaw", new String[] {"chainsaw", "csaw_1", "csaw_2", "csaw_3"});
 
+	private static final String[] FISTS_GUARD = {"ped", "fightidle", "fighta_block"};
+	private static final Map<String, String[]> GUARDS = Map.of("bballbat", new String[] {"baseball", "bat_idle", "bat_block"},
+			"knife", new String[] {"knife", "weapon_knifeidle", "knife_block"}, "sword", new String[] {"sword", "sword_idle", "sword_block"},
+			"dildo", new String[] {"dildo", "dildo_idle", "dildo_block"}, "chainsaw", new String[] {"ped", "idle_csaw", "fighta_block"});
+	private static final Set<String> HEAVY = Set.of("bballbat", "sword", "chainsaw");
+	/** The arms are up after six frames of the block. */
+	private static final int RAISED = 200;
+
 	private final Animations animations;
 	private Guns.@Nullable Gun gun;
 	private boolean aiming;
@@ -66,6 +75,11 @@ public final class Stance {
 	private long onceAt;
 	private float onceTime;
 	private boolean striking;
+	/** The clip in the hands is a blow, and how far it has carried the body already, in seconds. */
+	private boolean blow;
+	private float carried;
+	private int style;
+	private long blocked;
 
 	Stance(Animations animations) {
 		this.animations = animations;
@@ -97,6 +111,56 @@ public final class Stance {
 		}
 	}
 
+	/** The way of fighting of CJ, 4 to 7; it names the clips of the fists. */
+	void style(int fighting) {
+		style = fighting;
+	}
+
+	/** Fists or a cold weapon in the hands. */
+	public boolean cold() {
+		return gun == null || gun.melee() && gun.id() < Guns.GRENADE;
+	}
+
+	public boolean aims() {
+		return aiming;
+	}
+
+	/** In the middle of a blow. */
+	public boolean strikes() {
+		return blow && once != null && now() - onceAt < onceTime;
+	}
+
+	/** Metres that the blow has carried the body forward since the last call; only that part of the way counts in the original. */
+	public double lunge() {
+		if (!strikes()) {
+			return 0;
+		}
+		float from = carried;
+		carried = (now() - onceAt) / 1000f;
+		return once.root(carried)[1] - once.root(from)[1];
+	}
+
+	/** Library, then the clips of the fight stance and of the block: flags and groups of data/melee.dat. */
+	public String[] guard() {
+		return gun == null || gun.id() <= 1 ? switch (style) {
+			case 5 -> new String[] {"fight_b", "fightb_idle", "fightb_block"};
+			case 6 -> new String[] {"fight_c", "fightc_idle", "fightc_block"};
+			case 7 -> new String[] {"fight_d", "fightd_idle", "fightd_block"};
+			default -> FISTS_GUARD;
+		} : GUARDS.getOrDefault(gun.group(), FISTS_GUARD);
+	}
+
+	public void block(boolean held) {
+		blocked = !held ? 0 : blocked == 0 ? now() : blocked;
+	}
+
+	/** Whether the raised hands stop a blow of this weapon: 0x61C650. Heavy weapons are stopped only by heavy ones, and knives not by fists. */
+	boolean stops(String weapon) {
+		String own = gun == null ? "" : gun.group();
+		return blocked != 0 && now() - blocked >= RAISED
+				&& (HEAVY.contains(weapon) ? HEAVY.contains(own) : !weapon.equals("knife") || own.equals("knife") || HEAVY.contains(own));
+	}
+
 	/** Milliseconds since the weapon went up. */
 	long raisedFor() {
 		return aiming ? now() - raised : 0;
@@ -125,6 +189,8 @@ public final class Stance {
 		String[] clips = weapon <= 1 ? style >= 5 && style <= 7 ? STYLES[style - 5] : FISTS : gun == null ? FISTS : BLOWS.getOrDefault(gun.group(), FISTS);
 		play(clips[0], clips[1 + step], Float.MAX_VALUE);
 		striking = true;
+		blow = true;
+		carried = 0;
 	}
 
 	/** Plays a clip of throwing and returns its length in milliseconds. */
@@ -151,6 +217,7 @@ public final class Stance {
 
 	private void play(String library, String name, float limit) {
 		striking = false;
+		blow = false;
 		once = animations.find(library, name);
 		onceAt = now();
 		onceTime = once == null ? 0 : Math.min(limit, once.duration * 1000);

@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -86,6 +87,8 @@ public final class GtaMap {
 	}
 
 	private static final int EVERY_AREA = 13;
+	/** Column of data/surfinfo.dat. */
+	private static final int CLIMBABLE = 34;
 	/** The burnt factory in San Fierro, which main.scm of SA-MP hides at 0xC3F8: it stands in the place of the whole one. */
 	private static final Set<Integer> HIDDEN = Set.of(11088, 11282);
 	/**
@@ -120,13 +123,22 @@ public final class GtaMap {
 	public final Map<String, Matter> matter;
 	/** Names of data/surfinfo.dat in small letters, by the numbers in the collision. */
 	public final List<String> surfaces = new ArrayList<>();
+	/** Those of them that hands can hold on to. */
+	private final BitSet climbable = new BitSet();
+
+	/** Whether a ped can climb over an edge of this surface. */
+	public boolean climbable(int surface) {
+		return climbable.get(surface);
+	}
 
 	public GtaMap(Path root) throws IOException {
 		this.root = root;
 		garage = new Garage(root);
 		matter = Matter.read(root);
 		for (String line : lines(root.resolve("data/surfinfo.dat"))) {
-			surfaces.add(line.split("\\s+")[0]);
+			String[] columns = line.split("\\s+");
+			climbable.set(surfaces.size(), columns.length > CLIMBABLE && columns[CLIMBABLE].equals("1"));
+			surfaces.add(columns[0]);
 			grounds.add(ground(surfaces.getLast()));
 		}
 		for (String name : new String[] {"models/gta3.img", "models/gta_int.img", "SAMP/SAMP.img", "SAMP/custom.img", "SAMP/SAMPCOL.img"}) {

@@ -13,12 +13,15 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
 
+import org.jspecify.annotations.Nullable;
+
 import run.samp.client.world.Acting;
 import run.samp.client.world.Objects;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
 import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
+import run.samp.client.world.combat.Stance;
 import run.samp.gta.map.GtaMap.Placement;
 import run.samp.gta.map.Transform;
 import run.samp.gta.anim.Walks;
@@ -93,6 +96,25 @@ public final class OwnPlayer {
 	private static final int TIPSY = 2000;
 	private static final float SWAY = 0.6f;
 
+	/** Stick of the last step with which the landing goes on, 0x67CFB5. */
+	private static final double HURRIED = 1.5;
+	/** Of the clip of the steps, from which the other foot pushes off, 0x67D8DC. */
+	private static final float FOOT = 0.367f;
+	/** Metres in a tick downwards at which the body begins to flail, and the free way under the feet that it takes, 0x680632 and 0x680B83. */
+	private static final double FLAILS = 5.0 / TICKS;
+	private static final double DEEP = 3;
+	/** The same speed for a step at which nobody stays on the feet, 0x67CDF1. */
+	private static final double CRASH = 0.4;
+	/** Hands catch an edge in a jump that goes on faster than this and falls slower than that, 0x680ACA. */
+	private static final double GRAB_FLAT = 2.5 / TICKS;
+	private static final double GRAB_FALL = 10.0 / TICKS;
+	/** Metres in a tick with which a body leaves the edge. */
+	private static final double LEAVES = 1.0 / TICKS;
+	private static final double SINKS = 2.5 / TICKS;
+	/** The sprint has to be over for less than this many ticks for a skid, and the crouch to last longer than that for a roll. */
+	private static final int SKIDS = 4;
+	private static final int SETTLED = 5;
+
 	private final Minecraft client = Minecraft.getInstance();
 	private final People people;
 	private final Traffic traffic;
@@ -117,6 +139,20 @@ public final class OwnPlayer {
 	/** Speed along the ground at the moment of the jump; nothing changes it in the air. */
 	private Vec3 flight = Vec3.ZERO;
 	private boolean jumpHeld;
+	private final Climb climb;
+	private final Drive drive = new Drive();
+	private final Guard guard = new Guard();
+	private final Stamina stamina = new Stamina();
+	/** The way of the clip or the blow in this tick. */
+	private Vec3 carriedBy = Vec3.ZERO;
+	private Gait lastGait = Gait.STAND;
+	/** In the air because of a jump, pushed off with the right foot, and falling for good. */
+	private boolean jumped;
+	private boolean right;
+	private boolean falling;
+	private boolean crashed;
+	private int sinceSprint = SKIDS;
+	private int crouchedFor;
 	/** Largest speed downwards since the last contact with the ground. */
 	private double drop;
 	private int surface;
@@ -137,6 +173,7 @@ public final class OwnPlayer {
 		this.traffic = traffic;
 		this.objects = objects;
 		this.physics = physics;
+		climb = new Climb(physics);
 	}
 
 	/** False when the message belongs to someone else. */
@@ -257,6 +294,7 @@ public final class OwnPlayer {
 
 	/** CPed::Teleport, 0x5E4110, ends everything that the body does; what the client only remembers stays. */
 	public void flush() {
+		halt();
 		acting().stop();
 		replaced();
 	}
@@ -270,6 +308,10 @@ public final class OwnPlayer {
 
 	/** The key of the vehicle doors ends dances, bottles and the like; true when there was something to end. */
 	public boolean cancel() {
+		if (climb.active()) {
+			climb.drop();
+			return true;
+		}
 		boolean ends = states.removeIf(state -> state >= DANCE && state <= HANDS_UP || state >= BEER && state <= SODA || state == URINATE);
 		if (ends) {
 			flush();
@@ -330,6 +372,44 @@ public final class OwnPlayer {
 		reported = 0;
 		carrier = null;
 		steps = new Steps();
+		halt();
+	}
+
+	/** Ends every movement with a clip of its own. */
+	private void halt() {
+		climb.stop();
+		drive.stop();
+		guard.stop();
+		jumped = false;
+		falling = false;
+		lastGait = Gait.STAND;
+	}
+
+	/** Holds on to an edge. */
+	public boolean climbs() {
+		return climb.active();
+	}
+
+	/** Test hook: what the body does now. */
+	public Gait gait() {
+		return lastGait;
+	}
+
+	/** Test hook. */
+	public void drain(double seconds) {
+		stamina.drain(seconds);
+	}
+
+	/** From the eyes to the camera. */
+	public Vec3 lift() {
+		return climb.lift(acting().animations(), client.options.getCameraType().isFirstPerson());
+	}
+
+	/** True once after a landing on the back. */
+	public boolean crashed() {
+		boolean fell = crashed;
+		crashed = false;
+		return fell;
 	}
 
 	/** The server throws the player, metres per tick. */
@@ -346,6 +426,7 @@ public final class OwnPlayer {
 		flush();
 		drunk = 0;
 		breath = 1;
+		stamina.rest();
 	}
 
 	/** Everything the server has set for the game mode. */
@@ -386,15 +467,34 @@ public final class OwnPlayer {
 			heading = player.yBodyRot;
 		}
 		boolean crouched = player.isShiftKeyDown();
+		Stance stance = people.own.costume.stance;
+		if (!free || led || flies() || acting().busy()) {
+			climb.stop();
+			drive.stop();
+		}
+		if (climb.active() && climbs(player)) {
+			return;
+		}
+		if (stamina.spent()) {
+			client.options.keySprint.setDown(false);
+		}
+		if (stance != null) {
+			fight(player, stance, free && !led && !crouched);
+		}
 		// Minecraft sprints until the player stops, the original as long as the key is held.
 		if (slow || !client.options.keySprint.isDown()) {
 			player.setSprinting(false);
 		}
 		double[] pace = style().speeds();
 		Vec3 wanted = wish(player);
-		effort = wanted.equals(Vec3.ZERO) ? 0 : Math.min(effort + QUICKEN, slow ? 1 : player.isSprinting() ? 3 : 2);
+		// Nobody quickens in the air.
+		effort = !player.onGround() && free && !flies() ? effort : wanted.equals(Vec3.ZERO) ? 0 : Math.min(effort + QUICKEN, slow ? 1 : player.isSprinting() ? 3 : 2);
 		double upright = effort <= 1 ? pace[0] * effort : pace[(int) Math.ceil(effort) - 2] * (Math.ceil(effort) - effort)
 				+ pace[(int) Math.ceil(effort) - 1] * (1 - Math.ceil(effort) + effort);
+		if (guard.active()) {
+			player.setSprinting(false);
+			upright = guard.speed(new Vec3(across(), 0, along()));
+		}
 		double speed = crouched ? SNEAK / VANILLA_SNEAK : player.isSprinting() ? upright / VANILLA_SPRINT : upright;
 		set(player, Attributes.MOVEMENT_SPEED, speed / ATTRIBUTE);
 		// The view must not change with the speed.
@@ -413,7 +513,17 @@ public final class OwnPlayer {
 		Vec3 wish = wish(player);
 		boolean jump = client.options.keyJump.isDown();
 		Vec3 motion = player.getDeltaMovement();
-		if (acting().busy()) {
+		carriedBy = guard.active() && stance.strikes() ? front().scale(stance.lunge()) : Vec3.ZERO;
+		if (player.onGround() && !drive.active() && !acting().busy()) {
+			manoeuvre(wanted, crouched, stance);
+		}
+		if (drive.active() && (drive.gait() == Gait.SKID || drive.gait() == Gait.SKID_RIGHT) && (jump && !jumpHeld || crouched)) {
+			drive.stop();
+		}
+		if (drive.active()) {
+			carriedBy = drive.way(heading);
+			player.setDeltaMovement(0, motion.y, 0);
+		} else if (acting().busy()) {
 			player.setDeltaMovement(0, motion.y, 0);
 		} else if (flies()) {
 			double lift = jump ? HOVER_LIFT : crouched ? -HOVER_LIFT : 0;
@@ -422,7 +532,14 @@ public final class OwnPlayer {
 		} else if (depth(player) > Steps.SWIM_DEPTH) {
 			swim(player, wish, jump, crouched);
 		} else if (player.onGround()) {
-			if (jump && !jumpHeld && !crouched) {
+			Climb.Edge edge = jump && !jumpHeld && !crouched && !guard.active() ? climb.scan(player.position(), front(), true) : null;
+			if (edge != null) {
+				grab(edge, player.position(), true);
+				player.setDeltaMovement(0, motion.y, 0);
+			} else if (jump && !jumpHeld && !crouched && !guard.active()) {
+				float phase = effort == 0 ? 0 : (acting().phase() + FOOT) % 1;
+				right = phase >= 0.5f;
+				jumped = true;
 				double flat = Math.max(velocity.horizontalDistance() * TICKS, slow ? WALK_JUMP : player.isSprinting() ? SPRINT_JUMP : RUN_JUMP);
 				flight = wish.scale(flat / TICKS);
 				// Half of the first tick of gravity makes the jump as high as that of the original.
@@ -433,6 +550,81 @@ public final class OwnPlayer {
 			steer(player, wish, flight.x, motion.y, flight.z);
 		}
 		jumpHeld = jump;
+	}
+
+	private Vec3 front() {
+		return Vec3.directionFromRotation(0, heading);
+	}
+
+	private int along() {
+		return client.gui.screen() != null ? 0 : (client.options.keyUp.isDown() ? 1 : 0) - (client.options.keyDown.isDown() ? 1 : 0);
+	}
+
+	private int across() {
+		return client.gui.screen() != null ? 0 : (client.options.keyRight.isDown() ? 1 : 0) - (client.options.keyLeft.isDown() ? 1 : 0);
+	}
+
+	private void grab(Climb.Edge edge, Vec3 feet, boolean jumps) {
+		climb.begin(edge, feet, jumps);
+		drive.stop();
+		guard.stop();
+		jumped = false;
+		surface = 0;
+		carrier = null;
+	}
+
+	/** One tick on an edge; false when it is over and the body goes on by itself. */
+	private boolean climbs(LocalPlayer player) {
+		boolean jump = client.options.keyJump.isDown();
+		if (climb.tick(player.position(), jump, acting().animations())) {
+			if (climb.waits()) {
+				acting().pause();
+			}
+			set(player, Attributes.MOVEMENT_SPEED, 0);
+			set(player, Attributes.JUMP_STRENGTH, 0);
+			player.setSprinting(false);
+			player.setDeltaMovement(0, -0.01, 0);
+			jumpHeld = jump;
+			return true;
+		}
+		boolean stands = climb.landed();
+		flight = climb.gait() == Gait.LET_GO ? front().scale(LEAVES) : Vec3.ZERO;
+		climb.stop();
+		steps = new Steps();
+		effort = 0;
+		jumpHeld = jump;
+		player.setOnGround(stands);
+		player.setDeltaMovement(flight.x, stands ? 0 : -SINKS, flight.z);
+		return false;
+	}
+
+	/** The fight stance goes on, begins or ends. */
+	private void fight(LocalPlayer player, Stance stance, boolean able) {
+		Options keys = client.options;
+		boolean ready = able && player.onGround() && !drive.active() && !flies() && !hands() && dance() == 0 && !acting().busy() && traffic.ridden() == null;
+		boolean target = client.gui.screen() == null && keys.keyUse.isDown();
+		guard.tick(stance, ready, effort <= 1, keys.keySprint.isDown(), target, target && keys.keyJump.isDown(), along(), across());
+		acting().guard = stance.guard();
+	}
+
+	/** What begins on the ground without a key of its own: the skid after a sprint and the roll of somebody who aims and crouches. */
+	private void manoeuvre(Vec3 wanted, boolean crouched, @Nullable Stance stance) {
+		boolean aims = stance != null && stance.aims();
+		Gait next = null;
+		if (crouched && aims && crouchedFor >= SETTLED && along() == 0 && across() != 0) {
+			next = across() < 0 ? Gait.ROLL_LEFT : Gait.ROLL_RIGHT;
+		} else if (!crouched && !aims && !guard.active() && sinceSprint < SKIDS && wanted.equals(Vec3.ZERO)) {
+			next = acting().phase() < 0.5f ? Gait.SKID : Gait.SKID_RIGHT;
+		}
+		if (next != null) {
+			sinceSprint = SKIDS;
+			crouchedFor = 0;
+			drive(next, 1);
+		}
+	}
+
+	private void drive(Gait gait, float rate) {
+		drive.begin(gait, acting().animations().find(gait.library, gait.clip), rate);
 	}
 
 	/** Sets the speed off the ground, less what the vanilla control in the air is going to add. */
@@ -520,8 +712,13 @@ public final class OwnPlayer {
 
 	/** How far the body really moves: over the ground of the game, or where the clip of a server leads it. */
 	public Vec3 collide(LocalPlayer player, Vec3 movement) {
+		if (climb.active()) {
+			return climb.way();
+		}
 		Vec3 wanted = movement;
-		if (acting().busy()) {
+		if (drive.active() || !carriedBy.equals(Vec3.ZERO)) {
+			wanted = carriedBy.add(0, movement.y, 0);
+		} else if (acting().busy()) {
 			float[] travel = acting().travel();
 			double yaw = Math.toRadians(heading);
 			wanted = new Vec3(-Math.sin(yaw) * travel[1] - Math.cos(yaw) * travel[0], movement.y, Math.cos(yaw) * travel[1] - Math.sin(yaw) * travel[0]);
@@ -543,6 +740,11 @@ public final class OwnPlayer {
 		velocity = way.add(carried);
 		drop = teleported ? 0 : drop;
 		carried = Vec3.ZERO;
+		carriedBy = Vec3.ZERO;
+		if (climb.active()) {
+			hang(player);
+			return 0;
+		}
 		if (!free || acting().busy()) {
 			hold(player);
 		} else {
@@ -574,10 +776,72 @@ public final class OwnPlayer {
 				: steps.next(still ? 0 : way.horizontalDistance() * TICKS, way.y * TICKS, grounded, player.isShiftKeyDown(), player.isSprinting(), depth);
 		// Backwards is another clip of the crouched walk.
 		gait = gait == Gait.SNEAK && client.options.keyDown.isDown() ? Gait.RETREAT : gait;
+		if (!still && !flies()) {
+			gait = own(player, gait, way, depth);
+		}
+		lastGait = gait;
+		stamina.tick(gait);
+		sinceSprint = gait == Gait.SPRINT ? 0 : sinceSprint + 1;
+		crouchedFor = gait.crouched() && !drive.active() ? crouchedFor + 1 : 0;
 		ducked = !still && gait.crouched();
 		acting().move(gait);
 		people.footsteps.tick(player, still ? null : gait, trace);
 		return fall(grounded, depth, way.horizontalDistance() / SampPlayer.WIRE_SPEED, way.y / SampPlayer.WIRE_SPEED);
+	}
+
+	/** On an edge: the body looks over it, and what the feet have done before does not count. */
+	private void hang(LocalPlayer player) {
+		heading = climb.yaw();
+		hold(player);
+		if (climb.snapped()) {
+			player.setOldPosAndRot();
+			velocity = Vec3.ZERO;
+		}
+		player.setOnGround(false);
+		drop = 0;
+		flight = Vec3.ZERO;
+		ducked = false;
+		lastGait = climb.gait();
+		stamina.tick(lastGait);
+		acting().move(lastGait);
+		people.footsteps.tick(player, null, trace);
+	}
+
+	/** What the own player does differently from what {@link Steps} makes out of the speed alone. */
+	private Gait own(LocalPlayer player, Gait gait, Vec3 way, double depth) {
+		if (gait.flies()) {
+			drive.stop();
+			Vec3 feet = player.position();
+			falling |= way.y < -FLAILS && Double.isNaN(physics.floor(feet.x, feet.z, feet.y + 0.1, feet.y - DEEP));
+			if (jumped && way.y > -GRAB_FALL && way.horizontalDistance() > GRAB_FLAT) {
+				Climb.Edge edge = climb.scan(feet, front(), false);
+				if (edge != null) {
+					grab(edge, feet, false);
+					return climb.gait();
+				}
+			}
+			return falling ? Gait.FALL : gait == Gait.LAUNCH && right ? Gait.LAUNCH_RIGHT : gait != Gait.FALL ? gait : jumped ? Gait.GLIDE : Gait.DROP;
+		}
+		if (gait.swimming()) {
+			drive.stop();
+		} else if (gait.lands() && lastGait.flies()) {
+			boolean sprints = effort > 2 && client.options.keySprint.isDown();
+			crashed = falling && drop > CRASH && surface == 0 && !(depth > WET);
+			drive(falling ? Gait.COLLAPSE : effort > HURRIED && !wish(player).equals(Vec3.ZERO) ? Gait.LAND : Gait.THUMP, !falling && sprints ? 2 : 1);
+		}
+		jumped = false;
+		falling = false;
+		right = false;
+		if (drive.active()) {
+			Gait driven = drive.gait();
+			if (drive.over()) {
+				drive.stop();
+			}
+			return driven;
+		}
+		Stance stance = people.own.costume.stance;
+		return gait.lands() ? Gait.STAND : !gait.vanilla() ? gait : guard.active() ? guard.gait()
+				: gait == Gait.STAND && stamina.tired() && acting().quiet() && (stance == null || !stance.aims()) ? Gait.TIRED : gait;
 	}
 
 	/** The body stays turned as it is while the view goes round; on a seat the vehicle turns it. */

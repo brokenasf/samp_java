@@ -32,6 +32,7 @@ public final class Thrown {
 	/** Nobody falls for longer than this many ticks. */
 	private static final int LONGEST = 400;
 	private static final double LIFT = 0.5;
+	private static final int LIES = 14;
 
 	private final Physics physics;
 	private boolean active;
@@ -50,6 +51,21 @@ public final class Thrown {
 
 	public boolean active() {
 		return active;
+	}
+
+	/** On the back after a fall of more than twenty metres in a second, 0x67CE21; it lies for another 0.7 seconds. */
+	public void crash(LocalPlayer player, Acting acting, float heading) {
+		active = true;
+		landed = true;
+		rising = false;
+		harm = 0;
+		ticks = 0;
+		yaw = heading;
+		speed = Vec3.ZERO;
+		Animation fall = acting.animations().find("ped", "ko_skid_back");
+		up = acting.animations().find("ped", "getup_front");
+		left = Math.round(fall.duration * 20) + LIES;
+		acting.perform(fall);
 	}
 
 	/** Off the saddle; the body is still where it sat. */

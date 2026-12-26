@@ -177,7 +177,7 @@ public final class OwnStateTest extends Ride {
 		context.getInput().holdKeyFor(options -> options.keyJump, 3);
 		context.waitTicks(25);
 		Samp.LOG.info("jumps with {}", clips());
-		expect(clips().containsAll(Set.of("ped:jump_launch", "ped:jump_glide", "ped:jump_land", "ped:idle_stance")), "a jump is " + clips());
+		expect(clips().containsAll(Set.of("ped:jump_launch", "ped:jump_glide", "ped:fall_land", "ped:idle_stance")), "a jump is " + clips());
 		expect(feet().stream().anyMatch(foot -> (foot.keys & 32) != 0), "no key of the jump");
 		context.getInput().holdKey(InputConstants.KEY_C);
 		context.waitTicks(10);

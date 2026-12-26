@@ -40,6 +40,8 @@ public final class SampPlayer extends RemotePlayer {
 	private static final double HIGH = 1;
 	/** Share of the error corrected in a tick: a tenth of it for every fiftieth of a second. */
 	private static final double CORRECTION = 0.1 * WIRE_SPEED;
+	/** Somebody who climbs is put from place to place, and the clip makes up for it at once. */
+	private static final double SHIFTED = 0.5;
 	/** Jumps shorter than this are drawn as a quick slide. */
 	private static final double BLINK = 6;
 	/** A moving ped reports itself twice a second at least; without news it stops. */
@@ -205,7 +207,7 @@ public final class SampPlayer extends RemotePlayer {
 	}
 
 	private void jump() {
-		boolean blink = position().distanceToSqr(target) > BLINK * BLINK;
+		boolean blink = position().distanceToSqr(target) > BLINK * BLINK || owner.acting.climbs();
 		setPos(target);
 		if (blink) {
 			setOldPosAndRot();
@@ -218,7 +220,8 @@ public final class SampPlayer extends RemotePlayer {
 	 */
 	private void drift() {
 		Vec3 error = target.subtract(position());
-		if (Math.abs(error.x) > FAR || Math.abs(error.z) > FAR || Math.abs(error.y) > HIGH) {
+		boolean climbs = owner.acting.climbs() && error.length() > SHIFTED;
+		if (Math.abs(error.x) > FAR || Math.abs(error.z) > FAR || Math.abs(error.y) > HIGH || climbs) {
 			jump();
 			return;
 		}

@@ -387,6 +387,63 @@ public final class Physics {
 		return free;
 	}
 
+	/** Where a ball touches something: its number, the point, the way from the point to its middle, and the surface. */
+	public record Touch(int ball, Vec3 point, Vec3 normal, int surface, Placement on) {
+	}
+
+	/** For every placement that the balls touch the first of them in their order, at its closest point. */
+	public List<Touch> touches(Vec3[] balls, double radius, Predicate<Placement> keep) {
+		Vec3 low = balls[0];
+		Vec3 high = balls[0];
+		for (Vec3 ball : balls) {
+			low = new Vec3(Math.min(low.x, ball.x), Math.min(low.y, ball.y), Math.min(low.z, ball.z));
+			high = new Vec3(Math.max(high.x, ball.x), Math.max(high.y, ball.y), Math.max(high.z, ball.z));
+		}
+		List<Touch> found = new ArrayList<>();
+		gather(low.x - radius, low.y - radius, low.z - radius, high.x + radius, high.y + radius, high.z + radius, (placement, from) -> {
+			if (from < count && keep.test(placement)) {
+				Touch touch = touch(balls, radius, placement, from);
+				if (touch != null) {
+					found.add(touch);
+				}
+			}
+			count = from;
+		});
+		return found;
+	}
+
+	private @Nullable Touch touch(Vec3[] balls, double radius, Placement on, int from) {
+		double[] q = new double[3];
+		for (int ball = 0; ball < balls.length; ball++) {
+			Vec3 middle = balls[ball];
+			double best = radius * radius;
+			Touch touch = null;
+			for (int i = from; i < count; i++) {
+				closest(i * 9, middle.x, middle.y, middle.z, q);
+				Vec3 point = new Vec3(q[0], q[1], q[2]);
+				double far = point.distanceToSqr(middle);
+				if (far < best) {
+					best = far;
+					touch = new Touch(ball, point, middle.subtract(point).normalize(), grounds[i] & 255, on);
+				}
+			}
+			if (touch != null) {
+				return touch;
+			}
+		}
+		return null;
+	}
+
+	/** Hands can hold on to this surface of data/surfinfo.dat. */
+	public boolean climbable(int surface) {
+		return map.climbable(surface);
+	}
+
+	/** An object, which can move or go away, and not a part of the map. */
+	public boolean moves(Placement placement) {
+		return objects.contains(placement);
+	}
+
 	private double ground(double x, double z, double high, double low) {
 		double best = Double.NaN;
 		for (double[] foot : FEET) {

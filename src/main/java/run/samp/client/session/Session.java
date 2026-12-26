@@ -569,6 +569,16 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return props;
 	}
 
+	/** How far the camera is from the eyes of somebody who climbs. */
+	public Vec3 lift() {
+		return body.lift();
+	}
+
+	/** Test hook. */
+	public OwnPlayer body() {
+		return body;
+	}
+
 	/** The player has been thrown off a bike and is not on their feet yet. */
 	public boolean thrown() {
 		return thrown.active();
@@ -653,11 +663,12 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			combat.holster();
 		}
 		boolean alive = stage == Stage.PLAYING && !spectating;
-		combat.control(player, alive && controllable && !boarding.held() && !thrown.active() && !parachute.flying() && !vending.busy(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
+		combat.control(player, alive && controllable && !boarding.held() && !thrown.active() && !parachute.flying() && !vending.busy() && !body.climbs(),
+				alive, Keys.extra(traffic.ridden() != null), Keys.horn());
 		while (client.options.keySwapOffhand.consumeClick()) {
 			if (parachute.flying()) {
 				parachute.cut(player, body);
-			} else if (alive && vending.waits()) {
+			} else if (alive && vending.waits() && !body.climbs()) {
 				if (controllable) {
 					vending.press(player, body, people.own.acting);
 				}
@@ -819,6 +830,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		people.fasten();
 		hurt(body.after(player, !frozen()));
+		if (body.crashed() && stage == Stage.PLAYING && health > 0) {
+			thrown.crash(player, people.own.acting, body.heading());
+		}
 		hurt(thrown.tick(player, people.own.acting));
 		parachute.ride();
 		hurt(parachute.tick(player, body, !frozen()));

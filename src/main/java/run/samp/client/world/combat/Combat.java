@@ -108,6 +108,8 @@ public final class Combat {
 	private static final double OFFSET_LIMIT = 300;
 	private static final double BLOW_REACH = 1.6;
 	private static final double BLOW_CONE = 0.5;
+	/** Metres ahead of the one who blocks, 0x61C6D2. */
+	private static final double BLOCK_FRONT = 0.3;
 	/** The crosshair of the original is right of the middle of the screen and above it. */
 	public static final float SIGHT_X = 0.53f;
 	public static final float SIGHT_Y = 0.4f;
@@ -179,6 +181,8 @@ public final class Combat {
 	private int pressed;
 	private boolean trigger;
 	private boolean aiming;
+	/** The key of the aim is held with a weapon that is not raised by it. */
+	private boolean targets;
 	private double recoil;
 	/** Of the weapon that was used last on foot; a passenger keeps it. */
 	private int steadiness = 100;
@@ -340,6 +344,7 @@ public final class Combat {
 		leaning = alive && riding && !wheel && ready && (leaning || free && horn);
 		traffic.lean(leaning);
 		aiming = free && !riding && Guns.aimed(weapon) && (options.keyUse.isDown() || first && (trigger || self.pending) && Guns.bullets(weapon));
+		targets = free && !riding && !Guns.aimed(weapon) && options.keyUse.isDown();
 		if (scoped()) {
 			zoom = Math.clamp(zoom * (float) Math.pow(1.25, -turn), 1.5f, 12);
 		} else {
@@ -412,7 +417,7 @@ public final class Combat {
 		if (traffic.ridden() != null) {
 			return trigger ? KEY_FIRE : 0;
 		}
-		return (trigger && arsenal.loaded() ? KEY_FIRE : 0) | (aiming ? KEY_AIM : 0);
+		return (trigger && arsenal.loaded() ? KEY_FIRE : 0) | (aiming || targets ? KEY_AIM : 0);
 	}
 
 	// ---------- the aim packet ----------
@@ -477,6 +482,7 @@ public final class Combat {
 		if (wasReloading && !arsenal.reloading()) {
 			stance.reload(0);
 		}
+		stance.style(self.style);
 		stance.update(guns.get(arsenal.weapon(), self.skill(arsenal.weapon())), aiming(), player.isCrouching(),
 				player.input.getMoveVector().lengthSquared() > 0.01f);
 		recoil = aiming ? recoil * Math.pow(CALM, (now - calmed) / 20.0) : 0;
@@ -1172,6 +1178,9 @@ public final class Combat {
 		if (attacker != people.own) {
 			if (reachable(body, client.player)) {
 				effects.blow(client.player.position().add(0, 1.2, 0));
+				if (blocked(body, weapon, fighter)) {
+					return;
+				}
 				people.byId().forEach((id, person) -> {
 					if (person == attacker) {
 						suffer(id, person, damage, weapon, TORSO);
@@ -1199,6 +1208,14 @@ public final class Combat {
 			effects.blow(best.point());
 			harm(best.kind(), best.id(), best.person(), damage, weapon, TORSO, body.position());
 		}
+	}
+
+	/** The own player has raised the arms towards the attacker; the second kick of the last style goes through. */
+	private boolean blocked(AbstractClientPlayer attacker, int weapon, Fighter fighter) {
+		LocalPlayer own = client.player;
+		Vec3 way = attacker.position().subtract(own.position());
+		return way.dot(Vec3.directionFromRotation(0, own.yBodyRot)) >= BLOCK_FRONT && !(weapon <= 1 && fighter.style == 7 && fighter.step == 1)
+				&& stance(people.own).stops(weapon <= 1 ? "" : guns.get(weapon, Guns.MASTER).group());
 	}
 
 	private boolean reachable(AbstractClientPlayer attacker, AbstractClientPlayer victim) {

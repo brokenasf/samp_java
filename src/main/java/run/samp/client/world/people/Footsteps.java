@@ -89,7 +89,7 @@ public final class Footsteps {
 		if (gait == null || before == null) {
 			return;
 		}
-		if (flies(before) && !flies(gait) && gait != Gait.HOVER) {
+		if (before.flies() && !gait.flies() && gait != Gait.HOVER) {
 			if (gait.swimming()) {
 				play(body, SoundEvents.PLAYER_SPLASH, SPLASH, 1);
 			} else {
@@ -100,10 +100,6 @@ public final class Footsteps {
 		} else if (touch && (gait == Gait.WALK || gait == Gait.RUN || gait == Gait.SPRINT)) {
 			step(body);
 		}
-	}
-
-	private static boolean flies(Gait gait) {
-		return gait == Gait.LAUNCH || gait == Gait.GLIDE || gait == Gait.DROP || gait == Gait.FALL;
 	}
 
 	private void step(AbstractClientPlayer body) {

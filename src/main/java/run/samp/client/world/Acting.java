@@ -34,6 +34,8 @@ public final class Acting {
 
 	/** Seconds of the fade at the end of a clip. */
 	private static final float FADE = 0.25f;
+	/** Moment of the block at which the arms stay up, 6 frames of data/melee.dat. */
+	private static final float BLOCKED = 0.2f;
 	/** Appearance of the clips of movement, per second. */
 	private static final int STEP_RATE = 8;
 	/** Kilometres per hour from which the feet of a cyclist go round. */
@@ -62,9 +64,20 @@ public final class Acting {
 			"str_c1", "str_c2", "str_c2b", "str_a2b", "str_b2c", "str_c2"};
 	/** Movements that the packets do not tell from ordinary steps, by the beginnings of the clip names. */
 	private static final String[] TOLD = {"car_", "climb_", "bike", "wf_", "bmx_", "mtb_", "choppa_", "quad_", "truck_", "van_", "bus_",
-			"coach_", "dozer_", "kart_", "bf_", "vortex_", "tank_", "plane_", "ev_", "crouch_roll", "getup", "kd_", "ko_", "jump_", "fall_"};
+			"coach_", "dozer_", "kart_", "bf_", "vortex_", "tank_", "plane_", "ev_", "crouch_roll", "getup", "kd_", "ko_", "jump_", "fall_",
+			"run_stop", "idle_tired", "fightidle", "fightsh", "fighta_block", "fightb_block", "fightc_block", "fightd_block", "fightb_idle", "fightc_idle",
+			"fightd_idle", "bat_block", "bat_idle", "knife_block", "weapon_knifeidle", "sword_block", "sword_idle", "dildo_block", "dildo_idle", "idle_csaw"};
 	/** Those of them that go on until the next one. */
-	private static final Set<String> ENDLESS = Set.of("jump_glide", "fall_glide", "fall_fall");
+	private static final Set<String> ENDLESS = Set.of("jump_glide", "fall_glide", "fall_fall", "climb_idle", "crouch_roll_l", "crouch_roll_r",
+			"idle_tired", "fightidle", "fightsh_fwd", "fightsh_bwd", "fightsh_left", "fightsh_right", "fightb_idle", "fightc_idle", "fightd_idle", "bat_idle",
+			"weapon_knifeidle", "sword_idle", "dildo_idle", "idle_csaw");
+	/** The body is put to the place of these at once, so nothing may be mixed into them. */
+	private static final Set<String> SUDDEN = Set.of("climb_pull", "climb_stand", "climb_stand_finish", "climb_jump_b", "climb_jump2fall");
+	private static final int AT_ONCE = 1000;
+	/** Beginnings of the clips over which the hands go on fighting. */
+	private static final List<String> FIGHTS = List.of("fight", "bat_idle", "weapon_knifeidle", "sword_idle", "dildo_idle", "idle_csaw");
+	private static final String SHUFFLE = "fightsh";
+	private static final String CLIMB = "climb_";
 
 	/** One clip with its own clock. */
 	private final class Track {
@@ -79,6 +92,8 @@ public final class Acting {
 		private float limit;
 		private double started;
 		private double ended;
+		/** The clip stops at this moment. */
+		private float last = Float.MAX_VALUE;
 
 		boolean play(@Nullable Animation next, float rate, boolean looped, boolean x, boolean y, boolean hold, int time) {
 			if (next == null) {
@@ -94,6 +109,7 @@ public final class Acting {
 			limit = time > 0 ? time / 1000f : 0;
 			started = now();
 			ended = 0;
+			last = Float.MAX_VALUE;
 			return true;
 		}
 
@@ -133,7 +149,7 @@ public final class Acting {
 				return 0;
 			}
 			shown.set(below);
-			clip.sample(time, loop, shown);
+			clip.sample(Math.min(time, last), loop, shown);
 			if (lockX) {
 				shown.y = 0;
 				shown.x = lockY ? 0 : shown.x;
@@ -167,6 +183,8 @@ public final class Acting {
 	private float travelled;
 	/** How the body leans in a fall or under a canopy, in the axes of the ped; null for an upright one. */
 	public @Nullable Quaternionf tilt;
+	/** Library, stance and block of the way in which the own player fights. */
+	public String[] guard = {"ped", "fightidle", "fighta_block"};
 
 	Acting(Animations animations) {
 		this.animations = animations;
@@ -381,9 +399,13 @@ public final class Acting {
 
 	/** How the body moves at this tick. */
 	public void move(Gait next) {
-		Animation clip = told != 0 ? animations.find(told) : animations.find(next.library, clip(next));
+		Animation clip = told != 0 ? animations.find(told) : animations.find(next == Gait.GUARD || next == Gait.BLOCK ? guard[0] : next.library, clip(next));
+		if (told != 0 && next == Gait.STAND && named(SHUFFLE)) {
+			// The original begins no clip when the feet stop, so the number stays.
+			clip = animations.find(guard[0], guard[1]);
+		}
 		if (next != gait) {
-			begun = next != Gait.WALK && next != Gait.RUN ? next : begun == Gait.SPRINT && gait.vanilla() ? Gait.SPRINT : Gait.RUN;
+			begun = next == Gait.GUARD && begun.shuffles() ? begun : next != Gait.WALK && next != Gait.RUN ? next : begun == Gait.SPRINT && gait.vanilla() ? Gait.SPRINT : Gait.RUN;
 			if (sent < 0 && act.clip != null && !act.clip.legs()) {
 				sent = 0; // The clip of the step is the later one now, while the hand keeps the phone.
 			}
@@ -394,8 +416,31 @@ public final class Acting {
 			steps.end();
 		} else if (!steps.running() || steps.clip != clip) {
 			boolean loop = told == 0 ? next.loop : ENDLESS.contains(clip.name.toLowerCase(Locale.ROOT));
-			steps.play(clip, STEP_RATE, loop, true, true, !loop, 0);
+			String name = clip.name.toLowerCase(Locale.ROOT);
+			boolean climbs = name.startsWith(CLIMB);
+			steps.play(clip, SUDDEN.contains(name) ? AT_ONCE : STEP_RATE, loop, !climbs, !climbs, !loop, 0);
+			steps.last = name.endsWith("_block") ? BLOCKED : steps.last;
 		}
+	}
+
+	private boolean named(String start) {
+		Animation clip = told == 0 ? null : animations.find(told);
+		return clip != null && clip.name.toLowerCase(Locale.ROOT).startsWith(start);
+	}
+
+	/** Holds the clip of the movement in its first frame. */
+	public void pause() {
+		steps.started = now();
+	}
+
+	/** Moment of the clip of the movement, from 0 to 1. */
+	public float phase() {
+		return steps.clip == null || steps.clip.duration <= 0 ? 0 : steps.time() / steps.clip.duration % 1;
+	}
+
+	/** Somebody whom the packets show on an edge: their body jumps from place to place. */
+	boolean climbs() {
+		return named(CLIMB);
 	}
 
 	/** True while a clip of the whole body goes on. */
@@ -438,7 +483,7 @@ public final class Acting {
 
 	/** The same for somebody who holds a weapon; a clip of the whole body is above that of the hands. */
 	public int packed(@Nullable Stance stance) {
-		String clip = stance == null || busy() || act.running() && sent > 0 ? null : stance.leading();
+		String clip = stance == null || busy() || act.running() && sent > 0 || gait.whole() ? null : stance.leading();
 		return clip == null ? packed() : movement(clip, STEP_RATE);
 	}
 
@@ -453,13 +498,15 @@ public final class Acting {
 			case RUN -> style.clips()[1];
 			case SPRINT -> style.clips()[2];
 			case STAND -> style.clips()[3];
+			case GUARD -> guard[1];
+			case BLOCK -> guard[2];
 			default -> gait.clip;
 		};
 	}
 
 	/** Only the ordinary steps move the body, so a weapon may take the arms. */
 	public boolean plain() {
-		return gait.vanilla() && told == 0 && !act.running();
+		return (told == 0 ? gait.upright() : FIGHTS.stream().anyMatch(this::named)) && !act.running();
 	}
 
 	/** The pose at this moment, or null when Minecraft animates alone. */

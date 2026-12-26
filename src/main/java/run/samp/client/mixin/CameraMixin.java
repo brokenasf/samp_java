@@ -46,8 +46,8 @@ abstract class CameraMixin {
 			detached = session.bodyVisible();
 			setRotation(view.yaw(), view.pitch());
 			setPosition(view.position());
-		} else if (session != null && !detached) {
-			setPosition(position().subtract(0, session.sunk(partialTicks), 0));
+		} else if (session != null) {
+			setPosition(position().add(session.lift()).subtract(0, detached ? 0 : session.sunk(partialTicks), 0));
 		}
 	}
 }

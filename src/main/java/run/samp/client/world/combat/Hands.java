@@ -31,10 +31,15 @@ public final class Hands {
 	private Hands() {
 	}
 
+	/** Where the weapon is held. An aimed one comes to the middle, a shot kicks it, a blow swings it. */
+	static Vector3f grip(boolean aimed, float kick, float swing) {
+		return new Vector3f((aimed ? 0.1f : 0.2f) - 0.12f * swing, -0.22f + 0.05f * swing, -(aimed ? 0.38f : 0.42f) + 0.05f * kick - 0.2f * swing);
+	}
+
 	/**
 	 * Draws both arms, or only the right one when the left has nothing to hold.
 	 *
-	 * @param sway shaking that the arms share with the weapon
+	 * @param sway movement that the arms share with the weapon
 	 * @param weapon where the weapon is held, or null for the fists
 	 * @param support how far along the barrel the left hand is, or zero when it is free
 	 * @param twin the left hand holds a weapon of its own

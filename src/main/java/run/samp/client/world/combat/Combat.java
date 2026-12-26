@@ -18,6 +18,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Inventory;
@@ -38,6 +39,7 @@ import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Ballistics.Hit;
 import run.samp.client.world.combat.Ballistics.Kind;
 import run.samp.client.world.props.Props;
+import run.samp.client.world.people.Pain;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
@@ -115,7 +117,12 @@ public final class Combat {
 	private static final double AIM_WALK = 1.85;
 	private static final double RUN = 5.7;
 	private static final int WHEEL_REST = 4;
-	private static final float SHARED_SWAY = 0.2f;
+	/** The part of the swaying of the view that a raised weapon keeps. */
+	private static final float STEADY = 0.2f;
+	/** The weapon is nearer to the eyes than an item of Minecraft; with this part of the way it sways as far on the screen. */
+	private static final float NEAR = 0.6f;
+	/** The hands lag behind a turn of the view by this part of it. */
+	private static final float LAG = 0.1f;
 	/** The throwing clip lasts this long, and nothing else can be thrown meanwhile. */
 	private static final int THROW_TIME = 1000;
 	/** How far and how wide a homing rocket looks for a vehicle. */
@@ -143,6 +150,7 @@ public final class Combat {
 	public final Arsenal arsenal;
 	private final Map<Integer, Fighter> fighters = new HashMap<>();
 	private final Fighter self = new Fighter();
+	private final InHand inHand = new InHand();
 	private int ownId = -1;
 	/** 0 when the server does not take hits from the client, 1 and 2 are the two ways to measure offsets. */
 	private int compensation;
@@ -170,7 +178,7 @@ public final class Combat {
 	private @Nullable Vector3f gap;
 	private Death death = new Death(UNKNOWN, Arsenal.NOBODY);
 
-	/** Shaken is what the world is seen through, sway the part of the shaking that is left to the arms. */
+	/** Shaken is what the world is seen through, sway the movement of the hands with everything in them. */
 	private record Held(Vector3f grip, float swing, Matrix4f sway, Matrix4f shaken, Vec3 eye) {
 	}
 
@@ -434,6 +442,7 @@ public final class Combat {
 		boolean wasReloading = arsenal.reloading();
 		arsenal.tick(now);
 		people.own.costume.arm(arsenal.weapon(), twin(arsenal.weapon(), self));
+		inHand.tick(people.own.costume.inHands(), arsenal.weapon());
 		Stance stance = stance(people.own);
 		if (wasReloading && !arsenal.reloading()) {
 			stance.reload(0);
@@ -704,6 +713,7 @@ public final class Combat {
 	/** The own player has hit somebody; damage is raw. */
 	private void harm(Kind kind, int id, People.Person victim, float damage, int weapon, int part, Vec3 from) {
 		stance(victim).flinch(part, behind(victim.body, from));
+		Pain.show(victim.body, from);
 		report(kind, id, damage, weapon, part);
 	}
 
@@ -741,8 +751,10 @@ public final class Combat {
 		if (by != null && by.body != null) {
 			stance(people.own).flinch(part, behind(client.player, by.body.position()));
 		}
-		if (weapon != Guns.FLAMETHROWER) {
-			client.player.animateHurt(0); // Fire hurts every tick, and the view would never rest.
+		if (Guns.jet(weapon)) {
+			Pain.last(client.player);
+		} else {
+			Pain.show(client.player, by == null || by.body == null ? null : by.body.position());
 		}
 		host.wound(damage);
 	}
@@ -789,6 +801,7 @@ public final class Combat {
 				end = Ballistics.minecraft(Ballistics.world(Ballistics.place(victim.body), offset, turned));
 				hit = Kind.PLAYER;
 				stance(victim).flinch(TORSO, behind(victim.body, person.body.position()));
+				Pain.show(victim.body, person.body.position());
 			}
 		} else if (kind == 2) {
 			Traffic.Vehicle vehicle = traffic.vehicle(target);
@@ -1058,7 +1071,10 @@ public final class Combat {
 	private void burn(Hazards.Target target, int owner, float raw, int weapon) {
 		if (target.kind() == null) {
 			suffer(owner, owner == ownId ? null : people.byId().get(owner), raw, weapon, TORSO);
-		} else if (owner == ownId) {
+			return;
+		}
+		Pain.last(target.person().body);
+		if (owner == ownId) {
 			report(target.kind(), target.id(), raw, weapon, TORSO);
 		}
 	}
@@ -1136,10 +1152,18 @@ public final class Combat {
 			game.sampworld$bobView(camera, pose);
 		}
 		Matrix4f shaken = new Matrix4f(pose.last().pose()).mul(camera.viewRotationMatrix);
-		Matrix4f sway = new Matrix4f().lerp(pose.last().pose(), SHARED_SWAY).normalize3x3();
-		held = new Held(Costume.grip(aiming, kick(), arsenal.weapon() <= 1 ? 0 : swing), swing, sway, shaken, camera.pos);
-		people.own.costume.hold(visible, camera.pos, shaken.invert(new Matrix4f()).mul(sway), held.grip, arsenal.weapon() <= 1 ? 0 : swing,
-				arsenal.weapon() < Guns.GRENADE);
+		float share = aiming ? STEADY : 1;
+		Matrix4f sway = new Matrix4f().lerp(pose.last().pose(), share).normalize3x3();
+		sway.setTranslation(sway.m30() * NEAR, sway.m31() * NEAR, sway.m32() * NEAR);
+		LocalPlayer player = client.player;
+		float partial = camera.cameraEntityPartialTicks;
+		float pitch = player.getViewXRot(partial) - Mth.lerp(partial, player.xBobO, player.xBob);
+		float yaw = Mth.wrapDegrees(player.getViewYRot(partial) - Mth.lerp(partial, player.yBobO, player.yBob));
+		sway.rotateX((float) Math.toRadians(pitch * LAG * share)).rotateY((float) Math.toRadians(yaw * LAG * share))
+				.translate(0, -inHand.lowered(partial), 0);
+		float blow = inHand.weapon() <= 1 ? 0 : swing;
+		held = new Held(Hands.grip(aiming, kick(), blow), swing, sway, shaken, camera.pos);
+		inHand.show(visible, camera.pos, shaken.invert(new Matrix4f()).mul(sway), held.grip, blow);
 	}
 
 	/** The own arms in the view from the eyes, in the pose of the weapon of this frame. */
@@ -1147,12 +1171,16 @@ public final class Combat {
 		if (held == null) {
 			return;
 		}
-		int weapon = arsenal.weapon();
-		boolean bare = weapon <= 1;
-		Vector3f hand = Hands.submit(collector, state, held.sway, bare ? null : held.grip, bare ? 0 : arsenal.gun().support(), twin(weapon, self),
-				bare ? held.swing : 0, self.step % 2 == 0);
-		Vec3 gun = bare ? null : people.own.costume.held();
-		gap = gun == null ? null : held.shaken.transformPosition(gun.subtract(held.eye).toVector3f()).sub(hand);
+		int weapon = inHand.weapon();
+		boolean bare = inHand.bare();
+		float support = weapon <= 1 ? 0 : guns.get(weapon, self.skill(weapon)).support();
+		Vector3f hand = Hands.submit(collector, state, held.sway, bare ? null : held.grip, support, inHand.twin(), bare ? held.swing : 0, self.step % 2 == 0);
+		gap = weapon <= 1 ? null : held.shaken.transformPosition(inHand.place().subtract(held.eye).toVector3f()).sub(hand);
+	}
+
+	/** Test hook: the hands are in their place, and not on the way down or up. */
+	public boolean handsReady() {
+		return inHand.weapon() == arsenal.weapon() && inHand.lowered(0) == 0;
 	}
 
 	/** Test hook: from the hand to the weapon as they were drawn last, or null without a weapon. */

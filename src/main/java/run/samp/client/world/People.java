@@ -563,6 +563,9 @@ public final class People {
 
 	private static void hide(@Nullable SampPlayer body) {
 		if (body != null && level() != null) {
+			if (body.isDeadOrDying()) {
+				body.makePoofParticles();
+			}
 			level().removeEntity(body.getId(), Entity.RemovalReason.DISCARDED);
 		}
 	}

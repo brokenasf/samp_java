@@ -22,6 +22,7 @@ import run.samp.client.Samp;
 import run.samp.client.session.Session;
 import run.samp.client.world.people.Footsteps;
 import run.samp.client.world.people.Gait;
+import run.samp.client.world.people.Pain;
 import run.samp.client.world.people.Steps;
 import run.samp.net.message.Messages;
 import run.samp.gta.vehicle.VehicleModel;
@@ -151,6 +152,7 @@ public final class SampPlayer extends RemotePlayer {
 	void heard() {
 		silence = 0;
 		if (getHealth() <= 0) {
+			makePoofParticles();
 			setHealth(getMaxHealth());
 			deathTime = 0;
 		}
@@ -168,6 +170,9 @@ public final class SampPlayer extends RemotePlayer {
 			shrink(this, null, 0);
 			target = feet(foot.position());
 			jump();
+		}
+		if (last != null && foot.health() + foot.armour() < last.health() + last.armour()) {
+			Pain.show(this, null);
 		}
 		last = foot;
 		target = feet(foot.position());

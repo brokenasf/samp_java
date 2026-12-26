@@ -36,7 +36,7 @@ final class Hotbar {
 	private static final int FULL = 2 * ICONS;
 	/** Halves of the health at which the hearts tremble. */
 	private static final int LOW = 4;
-	/** Milliseconds of the flash after a wound, of its half period, and of the slots after a change of the weapon. */
+	/** Milliseconds of the flash after a wound, which is twice as long as after a cure, of its half period, and of the slots after a change of the weapon. */
 	private static final long FLASH = 1000;
 	private static final long BLINK = 150;
 	private static final long SHOWN = 2000;
@@ -70,7 +70,8 @@ final class Hotbar {
 	private long changed;
 	private int halves = FULL;
 	private int before = FULL;
-	private long wounded = -FLASH;
+	/** When the flash ends. */
+	private long flash;
 
 	Hotbar(Textdraws textdraws, IntFunction<@Nullable Picture> icons) {
 		this.textdraws = textdraws;
@@ -145,13 +146,11 @@ final class Hotbar {
 	private int hearts(GuiGraphicsExtractor graphics, float health, int left, int base, long now) {
 		int all = halves(health);
 		if (all != halves) {
-			if (all < halves) {
-				before = halves;
-				wounded = now;
-			}
+			before = halves;
+			flash = now + (all < halves ? FLASH : FLASH / 2);
 			halves = all;
 		}
-		boolean blink = now - wounded < FLASH && (now - wounded) / BLINK % 2 == 0;
+		boolean blink = now < flash && (flash - now) / BLINK % 2 == 0;
 		random.setSeed(now / TREMBLE);
 		for (int i = 0; i < ICONS; i++) {
 			int x = left + i * STEP;

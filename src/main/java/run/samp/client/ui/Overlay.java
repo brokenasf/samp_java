@@ -199,7 +199,9 @@ public final class Overlay implements AutoCloseable {
 
 	/** Without a status the indicators of the player are hidden. */
 	public void draw(GuiGraphicsExtractor graphics, Hud.@Nullable Status status) {
-		tags.draw(graphics);
+		if (!session.mourning()) {
+			tags.draw(graphics); // They would cross the words about the death.
+		}
 		if (wide) {
 			int bar = graphics.guiHeight() / BARS;
 			graphics.fill(0, 0, graphics.guiWidth(), bar, BLACK);

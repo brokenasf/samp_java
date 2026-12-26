@@ -43,6 +43,7 @@ import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
 import run.samp.client.ui.Words;
+import run.samp.client.ui.hud.DeathVeil;
 import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.edit.Editor;
 import run.samp.client.ui.hud.MapScreen;
@@ -66,6 +67,7 @@ import run.samp.client.world.tuning.Tuning;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
 import run.samp.client.world.people.Thrown;
+import run.samp.client.world.people.Pain;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.anim.Walks;
 import run.samp.gta.map.GtaMap;
@@ -89,6 +91,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private static final int FALL = 54;
 	private static final int TORSO = 3;
 	private static final int DEATH_TICKS = 60;
+	private static final int FALLEN = 20;
 	private static final double SPECTATE_DISTANCE = 5;
 	private static final double CLASS_DISTANCE = 4;
 	private static final float CLASS_PITCH = 10;
@@ -161,6 +164,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	/** The server wants the class selection after the next death. */
 	private boolean reselect;
 	private int deathTicks;
+	/** Why and by whom the player has died. */
+	private Combat.Death fate = new Combat.Death(UNKNOWN, NOBODY);
 	private boolean spectating;
 	/** Player or vehicle to spectate, or -1. */
 	private int watchedPlayer = -1;
@@ -283,7 +288,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		doors.frame(partial);
 		props.collect(visible, renderer, partial);
 		works.collect(visible, partial);
-		pickups.collect(visible);
+		pickups.collect(visible, partial);
 		people.collect(visible, partial, (!camera.isFirstPerson || view(1) != null) && bodyVisible());
 		if (camera.isFirstPerson && view(1) == null) {
 			combat.collect(visible, camera);
@@ -331,9 +336,22 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			LoadingArt.draw(graphics, 1, -1, null);
 			return;
 		}
+		if (mourning()) {
+			DeathVeil.draw(graphics, people.player(fate.killer()), fate.reason());
+		}
 		if (overlay != null) {
 			overlay.draw(graphics, bare() || client.player == null ? null : new Hud.Status(health, armour, body.breath(), money, hour, minute, combat));
 		}
+	}
+
+	/** The own player is dead and waits for the next life. */
+	public boolean mourning() {
+		return stage == Stage.DEAD && !spectating;
+	}
+
+	/** Test hook. */
+	public Pickups pickups() {
+		return pickups;
 	}
 
 	/** The game hides its own indicators behind menus of the server and while the player has no body. */
@@ -396,7 +414,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	/** Whether a camera away from the eyes shows the player. */
 	public boolean bodyVisible() {
-		return !spectating && !combat.scoped();
+		return !spectating && !combat.scoped() && client.player.deathTime < FALLEN;
 	}
 
 	/** Height at which rain ends over a column of blocks. */
@@ -714,8 +732,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				&& (traffic.ridden() == null ? body.confine(player) : traffic.seat() == 0 && body.confine(traffic.ridden()))) {
 			overlay.message("Stay within the ~r~world boundries", 1000, 5);
 		}
-		if (stage == Stage.DEAD && !spectating && --deathTicks <= 0) {
+		if (mourning() && --deathTicks <= 0) {
 			revive();
+		}
+		// Minecraft lays a dead body down by this number, and then it goes up in smoke.
+		player.deathTime = mourning() ? Math.min(player.deathTime + 1, FALLEN + 1) : 0;
+		if (player.deathTime == FALLEN) {
+			player.makePoofParticles();
 		}
 		if (!selecting()) {
 			browsing = false;
@@ -791,6 +814,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		// Armour does not help against falls.
 		link.rpc(115, new Bits().bit(true).u16(NOBODY).f32(damage).u32(FALL).u32(TORSO));
 		combat.fallen();
+		Pain.show(client.player, null);
 		health = Math.max(0, health - damage);
 		if (health <= 0) {
 			die(FALL, NOBODY);
@@ -1230,6 +1254,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		anchor = client.player.position();
 		stage = Stage.DEAD;
 		deathTicks = DEATH_TICKS;
+		fate = new Combat.Death(reason, killer);
 		if (reselect) {
 			spawn = null;
 		}

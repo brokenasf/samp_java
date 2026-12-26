@@ -1,7 +1,9 @@
 package run.samp.client.world;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.model.geom.ModelPart;
@@ -15,6 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.combat.Stance;
 import run.samp.gta.anim.Puppet;
+import run.samp.gta.map.Collision;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
 import run.samp.net.raknet.Bits;
@@ -28,12 +31,14 @@ public final class Costume {
 	private static final float BODY_SCALE = 1.25f;
 	private static final float DISTANCE = 90;
 	private static final int WEAPON_SLOT = -1;
-	private static final int STUFF_SLOT = -2;
+	private static final int STUFF_SLOT = -3;
 	private static final int SPINE = 1;
 	private static final int JETPACK = 370;
 	private static final int SECOND_SLOT = -2;
 	private static final int RIGHT_HAND = 6;
 	private static final int LEFT_HAND = 5;
+	/** Things of the server larger or farther than this, in metres, are not shown before the eyes. */
+	private static final float HANDY = 0.4f;
 	/** Models of the weapons by their numbers, from the brass knuckles to the parachute. */
 	private static final int[] WEAPONS = {0, 331, 333, 334, 335, 336, 337, 338, 339, 341, 321, 322, 323, 324, 325, 326, 342, 343, 344, 0, 0, 0, 346,
 			347, 348, 349, 350, 351, 352, 353, 355, 356, 372, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 371};
@@ -57,6 +62,18 @@ public final class Costume {
 	public record Item(SampObject.Custom placement, int bone, float[] offset, float[] turn, float[] scale, int[] colours, Transform joint) {
 		Item(SampObject.Custom placement, int bone, float[] offset, float[] turn, float[] scale) {
 			this(placement, bone, offset, turn, scale, new int[2], new Transform());
+		}
+
+		public boolean left() {
+			return bone == LEFT_HAND;
+		}
+
+		/** Puts the model to a bone given without the place of the eyes; the matrix is changed. */
+		public void put(Matrix4f m, Vec3 from) {
+			m.translate(offset[0], offset[1], offset[2]).rotateX((float) Math.toRadians(turn[0])).rotateY((float) Math.toRadians(turn[1]))
+					.rotateZ((float) Math.toRadians(turn[2])).scale(scale[0], scale[1], scale[2]);
+			Costume.turn(m, placement.transform);
+			placement.transform.position((float) (from.x + m.m30()), (float) -(from.z + m.m32()), (float) (from.y + m.m31()));
 		}
 	}
 
@@ -124,46 +141,27 @@ public final class Costume {
 		}
 	}
 
-	/** Where the weapon is held before the eyes: to the right, up and back. An aimed one comes to the middle, a shot kicks it, a blow swings it. */
-	public static Vector3f grip(boolean aimed, float kick, float swing) {
-		return new Vector3f((aimed ? 0.1f : 0.2f) - 0.12f * swing, -0.22f + 0.05f * swing, -(aimed ? 0.38f : 0.42f) + 0.05f * kick - 0.2f * swing);
-	}
-
-	/**
-	 * Shows the weapon in front of the eyes; cold weapons stand upright and fall forward in a blow.
-	 *
-	 * @param view from the axes before the eyes (to the right, up and back) to those of the world, without the place of the eyes
-	 */
-	public void hold(Collection<SampObject.Custom> visible, Vec3 eye, Matrix4f view, Vector3f grip, float swing, boolean cold) {
-		show(visible, WEAPON_SLOT, grip, eye, view, swing, cold);
-		show(visible, SECOND_SLOT, new Vector3f(-grip.x, grip.y, grip.z), eye, view, swing, cold);
-	}
-
-	private void show(Collection<SampObject.Custom> visible, int slot, Vector3f grip, Vec3 eye, Matrix4f view, float swing, boolean cold) {
-		Item item = items.get(slot);
-		if (item == null) {
-			return;
+	/** Things in the hands: the weapons first, then a bottle, then what the server has fastened there, unless it would hide the view. */
+	public List<Item> inHands() {
+		List<Item> result = new ArrayList<>();
+		for (int slot : new int[] {WEAPON_SLOT, SECOND_SLOT, STUFF_SLOT}) {
+			Item item = items.get(slot);
+			if (item != null && item.bone != SPINE) {
+				result.add(item);
+			}
 		}
-		float lean = cold ? (float) Math.toRadians(20 + 70 * swing) : 0;
-		float cos = (float) Math.cos(lean);
-		float sin = (float) Math.sin(lean);
-		Vector3f[] columns = {new Vector3f(0, -sin, -cos), new Vector3f(-1, 0, 0), new Vector3f(0, cos, -sin)};
-		float[] t = item.placement.transform.m;
-		for (int i = 0; i < 3; i++) {
-			Vector3f column = view.transformDirection(columns[i]);
-			t[i * 3] = column.x;
-			t[i * 3 + 1] = -column.z;
-			t[i * 3 + 2] = column.y;
-		}
-		Vector3f at = view.transformPosition(new Vector3f(grip));
-		item.placement.transform.position((float) (eye.x + at.x), (float) -(eye.z + at.z), (float) (eye.y + at.y));
-		visible.add(item.placement);
+		items.forEach((slot, item) -> {
+			if (slot >= 0 && (item.bone == RIGHT_HAND || item.left()) && small(item)) {
+				result.add(item);
+			}
+		});
+		return result;
 	}
 
-	/** Where the weapon in the right hand has been put, in Minecraft axes, or null. */
-	public @Nullable Vec3 held() {
-		Item item = items.get(WEAPON_SLOT);
-		return item == null ? null : new Vec3(item.placement.transform.x, item.placement.transform.z, -item.placement.transform.y);
+	private boolean small(Item item) {
+		Collision shape = map.collision(item.placement.model);
+		float size = Math.max(item.scale[0], Math.max(item.scale[1], item.scale[2]));
+		return (shape == null || shape.radius * size < HANDY) && new Vector3f(item.offset).length() < HANDY;
 	}
 
 	public int weapon() {
@@ -199,7 +197,7 @@ public final class Costume {
 	}
 
 	void collect(Collection<SampObject.Custom> visible, AbstractClientPlayer body, float partial) {
-		if (parts == null || items.isEmpty() || body.isDeadOrDying()) {
+		if (parts == null || items.isEmpty() || body.isDeadOrDying() || body.deathTime > 0) {
 			return;
 		}
 		Vec3 at = body.getPosition(partial);
@@ -212,11 +210,7 @@ public final class Costume {
 					.translate(parts[p] * PIXEL, parts[p + 1] * PIXEL, parts[p + 2] * PIXEL).rotateZYX(parts[p + 5], parts[p + 4], parts[p + 3])
 					.translate(bone.x * PIXEL, bone.y * PIXEL, bone.z * PIXEL).mul(axes(bone.axes)).scale((bone.part == Puppet.HEAD ? HEAD_SCALE : BODY_SCALE) / MODEL_SCALE);
 			turn(m, item.joint);
-			m.translate(item.offset[0], item.offset[1], item.offset[2]).rotateX((float) Math.toRadians(item.turn[0]))
-					.rotateY((float) Math.toRadians(item.turn[1])).rotateZ((float) Math.toRadians(item.turn[2]))
-					.scale(item.scale[0], item.scale[1], item.scale[2]);
-			turn(m, item.placement.transform);
-			item.placement.transform.position((float) (at.x + m.m30()), (float) -(at.z + m.m32()), (float) (at.y + m.m31()));
+			item.put(m, at);
 			visible.add(item.placement);
 		}
 	}

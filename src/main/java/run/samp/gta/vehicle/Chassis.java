@@ -12,6 +12,7 @@ public final class Chassis extends Body {
 	private static final double GRIP = 0.004;
 	private static final double ROLLING = 0.9;
 	private static final double LOCKED = 20000;
+	private static final double ELASTIC = 0.05;
 	private static final int BOOST_FIRST = 1;
 	private static final int BOOST_SECOND = 2;
 	private static final int REAR_STEER = 0x20;
@@ -19,6 +20,8 @@ public final class Chassis extends Body {
 	private static final int LIMITED = 0x1000000;
 	/** Friction of a tyre by the group of the ground: rubber, hard, road, loose, sand, wet; row "Rubber" of data/surface.dat. */
 	private static final double[] GROUND = {6, 3.6, 4.5, 3.2, 3, 2.8};
+	/** The same for the body: row "Hard". */
+	private static final double[] BODY = {3.6, 2, 3, 3.5, 4, 2};
 	public static final int ROAD = 2;
 	private static final int SAND = 4;
 	/** Tyres that hold better off the road, and the best ones. */
@@ -29,6 +32,9 @@ public final class Chassis extends Body {
 	private static final int SPINS = 1;
 	private static final int SLIDES = 2;
 	private static final int BLOCKED = 3;
+	/** Set by the first slip of any wheel of a car or of a bike and never taken back, as the static flags at 0xC1CDAC and 0xC1CDAF. */
+	private static boolean carsSlipped;
+	private static boolean bikesSlipped;
 
 	private final Handling.Wheels h;
 	private final Handling.@Nullable Bike bike;
@@ -58,18 +64,29 @@ public final class Chassis extends Body {
 	private final Vector3d[] points = new Vector3d[4];
 	private final Vector3d[] speeds = new Vector3d[4];
 	private final double[] radius;
+	/** Of the collision of the model. */
+	private final Vector3d[] corners;
 
 	private final double rest;
 	private final double restPitch;
 	private double brake;
 	private double lean;
+	/** Gas and brake together at a standstill: the driven rear wheels spin freely. */
+	private boolean burning;
+	/** Grip that a bike keeps after such spinning. */
+	private double warm = 1;
 
 	/** wheels: place of the front left, rear left, front right and rear right one, or of the front and rear one of a bike. sizes: diameters. */
-	Chassis(Handling handling, Handling.@Nullable Bike bike, boolean bicycle, float[][] wheels, float frontWheel, float rearWheel) {
+	Chassis(Handling handling, Handling.@Nullable Bike bike, boolean bicycle, float[][] wheels, float frontWheel, float rearWheel, float[] shape) {
 		super(handling, bike == null ? handling.wheels().centre()[2] : 0.1);
 		h = handling.wheels();
 		this.bike = bike;
 		this.bicycle = bicycle;
+		java.util.LinkedHashSet<Vector3d> found = new java.util.LinkedHashSet<>();
+		for (int i = 0; i < shape.length; i += 3) {
+			found.add(new Vector3d(shape[i], shape[i + 1], shape[i + 2]));
+		}
+		corners = found.toArray(Vector3d[]::new);
 
 		double pull = h.engine() * PASSED * ENGINE;
 		double file = handling.limit();
@@ -119,13 +136,17 @@ public final class Chassis extends Body {
 			points[i] = new Vector3d();
 			speeds[i] = new Vector3d();
 		}
+		boolean cars = carsSlipped;
+		boolean bikes = bikesSlipped;
 		height = -lower[0].z * 0.9;
 		press();
 		for (int i = 0; i < 250; i++) {
-			step(1, 0, 0, true, false, 0, ROAD, 0, 0);
+			step(1, 0, false, 0, true, false, 0, ROAD, 0, 0);
 			velocity.x = 0;
 			velocity.y = 0;
 		}
+		carsSlipped = cars;
+		bikesSlipped = bikes;
 		rest = height;
 		restPitch = Math.asin(nose.z);
 		start(0, 0);
@@ -139,13 +160,24 @@ public final class Chassis extends Body {
 	public void start(double across, double ahead) {
 		velocity.set(across, ahead, 0);
 		spin.zero();
+		right.set(1, 0, 0);
+		nose.set(0, Math.cos(restPitch), Math.sin(restPitch));
+		over.set(0, -Math.sin(restPitch), Math.cos(restPitch));
+		height = rest;
+		press();
 		gear = ahead > 0.05 ? 1 : 0;
 		double begin = top / h.gears() * (1 - 0.6667);
 		revs = bike != null ? 0 : gear == 0 ? begin / (begin - down[0]) : (ahead + begin) / (up[1] + begin);
 		clutch = 1;
 		wheel = 0;
 		lean = 0;
+		warm = 1;
 		java.util.Arrays.fill(state, ROLLS);
+	}
+
+	/** Lies on its side, its nose or its roof and has stopped. */
+	public boolean fallen() {
+		return over.z < 0.3 && velocity.length() < 0.02;
 	}
 
 	/** Lean of a bike to the right, in radians. */
@@ -163,11 +195,11 @@ public final class Chassis extends Body {
 	}
 
 	/**
-	 * One step. pedal: from -1, back, to 1, ahead; stick: from -1, left, to 1; burst: bits of the tyres in the order of the damage status:
+	 * One step. pedal: from -1, back, to 1, ahead; both: gas and brake are pressed together, which makes no pedal; stick: from -1, left, to 1; burst: bits of the tyres in the order of the damage status:
 	 * rear right, front right, rear left, front left; slope: pull of the earth along the road and across it, 1 for the whole of it.
 	 */
-	public void step(double time, double pedal, double stick, boolean handbrake, boolean running, int burst, int ground, double ahead, double across) {
-		pedals(running || pedal * velocity.dot(nose) < 0 ? pedal : 0);
+	public void step(double time, double pedal, boolean both, double stick, boolean handbrake, boolean running, int burst, int ground, double ahead, double across) {
+		pedals(running || pedal * velocity.dot(nose) < 0 ? pedal : 0, both && running && !bicycle);
 		steer(stick, h.lock(), time);
 
 		if (bike != null) {
@@ -204,6 +236,7 @@ public final class Chassis extends Body {
 		}
 
 		move(time);
+		strike(ground);
 		press();
 	}
 
@@ -222,6 +255,43 @@ public final class Chassis extends Body {
 		velocity.y *= 1 - 0.005 * held * time;
 	}
 
+	/** For comparing with the original after something has slipped. */
+	public static void slipped() {
+		carsSlipped = true;
+		bikesSlipped = true;
+	}
+
+	/** The body meets the road, as in CPhysical::ApplyCollision with a building, 0x5435C0, and rubs on it, 0x5454C0. */
+	private void strike(int ground) {
+		double deepest = 0;
+		Vector3d lowest = null;
+		for (Vector3d corner : corners) {
+			Vector3d point = whole(corner);
+			double deep = -height - point.z;
+			if (deep > deepest) {
+				deepest = deep;
+				lowest = point;
+			}
+		}
+		if (lowest == null) {
+			return;
+		}
+		double fall = speed(lowest).z;
+		if (fall < 0) {
+			Vector3d arm = arm(lowest);
+			push(new Vector3d(0, 0, -(1 + ELASTIC) * fall / ((arm.x * arm.x + arm.y * arm.y) / h.turn() + 1 / mass)), lowest);
+		}
+		Vector3d rub = speed(lowest);
+		rub.z = 0;
+		double fast = rub.length();
+		if (fast > 0) {
+			rub.div(-fast);
+			double stop = fast / (arm(lowest).cross(rub).lengthSquared() / h.turn() + 1 / mass);
+			push(rub.mul(Math.min(stop, BODY[ground])), lowest);
+		}
+		height += deepest;
+	}
+
 	private boolean touches() {
 		return pressed[0] < 1 || pressed[1] < 1 || pressed[2] < 1 || pressed[3] < 1;
 	}
@@ -238,11 +308,17 @@ public final class Chassis extends Body {
 	}
 
 	/** 0x6AD990: the pedal against the movement is the brake. */
-	private void pedals(double pedal) {
+	private void pedals(double pedal, boolean both) {
 		double forward = velocity.dot(nose);
 		double before = gas;
 		gas = 0;
 		brake = 0;
+		burning = both && Math.abs(forward) < 0.01;
+		if (burning) {
+			gas = 1;
+			brake = 1;
+			return;
+		}
 		if (Math.abs(forward) < 0.01 || forward * pedal >= 0 && (forward >= 0 || pedal < 0) || bike == null && before > 0.5 && forward > -0.15 && forward < 0) {
 			gas = pedal;
 		} else {
@@ -352,6 +428,13 @@ public final class Chassis extends Body {
 			double angle = steers ? front ? steer : -steer : 0;
 			double brakes = !front && handbrake ? LOCKED : h.brake() * ENGINE * brake * time;
 			brakes *= 2 * (front ? h.brakes() : 1 - h.brakes());
+			// 0x6A4FBA: the brake holds the front wheels only. The original also means to turn the rear aside, but gives the place of the
+			// wheel for the force and the force for the place, so that next to nothing comes of it.
+			boolean free = burning && !front && pulls;
+			if (free) {
+				brakes = 0;
+				turn(points[1], new Vector3d());
+			}
 			for (int i = front ? 0 : 1; i < 4; i += 2) {
 				if (contact[i] <= 0) {
 					continue;
@@ -360,7 +443,7 @@ public final class Chassis extends Body {
 				double adhesion = GROUND[ground] * grip * load * 2 * (front ? h.traction() : 1 - h.traction()) * time;
 				adhesion *= ground <= ROAD ? 1 : (h.flags() & OFF_ROAD_BEST) != 0 ? 1.4 : (h.flags() & OFF_ROAD) != 0 ? 1.15 : 1;
 				boolean flat = (burst >> (i == 0 ? 3 : i == 1 ? 2 : i == 2 ? 1 : 0) & 1) != 0;
-				roll(i, angle, touching, pulls ? thrust : 0, brakes, flat ? adhesion * FLAT : adhesion, flat);
+				roll(i, angle, touching, pulls ? thrust : 0, brakes, free ? 0 : flat ? adhesion * FLAT : adhesion, flat);
 				if (pulls && gas < 0 && state[i] == SPINS) {
 					state[i] = ROLLS;
 				}
@@ -378,6 +461,7 @@ public final class Chassis extends Body {
 		double along = speeds[i].dot(ahead);
 		double across = speeds[i].dot(aside);
 		if (state[i] != ROLLS) {
+			carsSlipped = true;
 			adhesion *= h.loss() * (state[i] == SPINS ? 1 - Math.abs(gas) * 0.2 : 1);
 		}
 		int now = ROLLS;
@@ -406,8 +490,9 @@ public final class Chassis extends Body {
 			if (now != BLOCKED) {
 				now = drives && adhesion * (along > 0.15 && i % 2 == 0 ? 0.6 : 0.3) < Math.abs(force) ? SPINS : SLIDES;
 			}
-			side *= adhesion / all;
-			force *= adhesion / all;
+			double kept = carsSlipped ? 1 : h.loss() * (now == SPINS ? 1 - Math.abs(gas) * 0.2 : 1);
+			side *= kept * adhesion / all;
+			force *= kept * adhesion / all;
 		}
 		state[i] = now;
 		if (side == 0 && force == 0) {
@@ -415,8 +500,8 @@ public final class Chassis extends Body {
 		}
 		Vector3d push = new Vector3d().fma(force, ahead).fma(side, aside);
 		velocity.add(push);
-		double kept = h.dive() > 0 && brakes != 0 && !drives ? h.dive() : h.dive() > 0 && drives ? h.dive() * 0.5 : 0;
-		Vector3d tilt = new Vector3d(push).fma(-kept * force, ahead);
+		double level = h.dive() > 0 && brakes != 0 && !drives ? h.dive() : h.dive() > 0 && drives ? h.dive() * 0.5 : 0;
+		Vector3d tilt = new Vector3d(push).fma(-level * force, ahead);
 		double size = tilt.length();
 		if (size > 0) {
 			Vector3d arm = new Vector3d(points[i]).cross(tilt).div(size);
@@ -495,8 +580,26 @@ public final class Chassis extends Body {
 				adhesion *= 0.4;
 			}
 			double brakes = !front && handbrake ? LOCKED : h.brake() * ENGINE * brake * time * 2 * (front ? h.brakes() : 1 - h.brakes());
+			if (!front) {
+				double spun = 0;
+				if (handbrake) {
+					warm = 1;
+				} else if (burning) {
+					spun = 1;
+					brakes = 0;
+					adhesion = 0;
+				} else if (warm < 1 && gas > 0.75) {
+					spun = 1 - warm;
+					adhesion *= warm;
+				}
+				if (spun > 0) {
+					// Here too the force and the place are exchanged, 0x6BB2D4.
+					turn(points[line], new Vector3d(right).mul(-0.0007 * h.turn() * steer * spun * time));
+				}
+			}
 			tyre(front ? 0 : 1, line, front ? steer : 0, front ? 0 : thrust, brakes, adhesion);
 		}
+		warm = burning && state[1] == SPINS ? Math.max(0, warm - 0.002 * time) : Math.min(1, warm + 0.005 * time);
 		double pull = 0;
 		if (contact[0] > 0 || contact[1] > 0 || contact[2] > 0 || contact[3] > 0) {
 			pull = (velocity.x - before.x) * nose.y - (velocity.y - before.y) * nose.x;
@@ -506,13 +609,17 @@ public final class Chassis extends Body {
 		lean = lean * keep + wanted * (1 - keep);
 	}
 
-	/** A tyre of a bike, 0x6D73B0. Once a tyre has slipped, the original counts the grip of all bikes as slipping. */
+	/** A tyre of a bike, 0x6D73B0. */
 	private void tyre(int which, int line, double angle, double thrust, double brakes, double adhesion) {
 		Vector3d ahead = new Vector3d(nose.x, nose.y, 0).normalize().rotateZ(angle);
 		Vector3d aside = new Vector3d(ahead.y, -ahead.x, 0);
 		double along = speeds[line].dot(ahead);
 		double across = speeds[line].dot(aside);
-		adhesion *= h.loss();
+		bikesSlipped |= state[which] != ROLLS;
+		if (bikesSlipped) {
+			adhesion *= h.loss();
+		}
+		int now = ROLLS;
 		double side = -across / 2;
 		boolean drives = brakes == 0 && thrust != 0;
 		boolean braked = brakes != 0;
@@ -531,13 +638,20 @@ public final class Chassis extends Body {
 			}
 			if (brakes <= adhesion) {
 				force = Math.clamp(force, -brakes, brakes);
+			} else if (Math.abs(along) > 0.005) {
+				now = BLOCKED;
 			}
 		}
 		double all = Math.hypot(side, force);
 		if (all > adhesion) {
-			side *= adhesion / all;
-			force *= adhesion / all;
+			if (now != BLOCKED) {
+				now = drives && along < 0.1 ? SPINS : SLIDES;
+			}
+			double kept = bikesSlipped ? 1 : h.loss();
+			side *= kept * adhesion / all;
+			force *= kept * adhesion / all;
 		}
+		state[which] = now;
 		if (side == 0 && force == 0) {
 			return;
 		}

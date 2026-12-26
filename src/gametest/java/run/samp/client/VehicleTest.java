@@ -646,6 +646,7 @@ public final class VehicleTest implements FabricClientGameTest {
 	/** The model of the wheels and of the hull against the machine code of the original, from a standstill with the pedal down. */
 	private void curves() {
 		context.runOnClient(client -> {
+			run.samp.gta.vehicle.Chassis.slipped();
 			try (java.io.InputStream in = VehicleTest.class.getResourceAsStream("/vehicle_speeds.txt")) {
 				for (String line : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).lines().filter(l -> l.charAt(0) != '#').toList()) {
 					String[] f = line.split(" ");
@@ -657,7 +658,7 @@ public final class VehicleTest implements FabricClientGameTest {
 					for (int half = 1; half < f.length; half++) {
 						for (int i = 0; i < 30; i++) {
 							if (wheels != null) {
-								wheels.step(2.5 / 3, 1, 0, false, true, 0, run.samp.gta.vehicle.Chassis.ROAD, 0, 0);
+								wheels.step(2.5 / 3, 1, false, 0, false, true, 0, run.samp.gta.vehicle.Chassis.ROAD, 0, 0);
 							} else {
 								hull.step(2.5 / 3, 1, 0, false, true);
 							}

@@ -54,9 +54,9 @@ public final class Motion {
 	private static final float STILL = 0.15f;
 	private static final float DROP = 1;
 
-	/** What the driver does: from -1 to 1 forward, to the right and up. */
-	public record Controls(int throttle, int steering, int lift, boolean handbrake) {
-		public static final Controls NONE = new Controls(0, 0, 0, false);
+	/** What the driver does: from -1 to 1 forward, to the right and up. both: gas and brake together, with no throttle then. */
+	public record Controls(int throttle, boolean both, int steering, int lift, boolean handbrake) {
+		public static final Controls NONE = new Controls(0, false, 0, 0, false);
 	}
 
 	/** Speed against an obstacle and the side it is on, in the axes of the vehicle. */
@@ -345,9 +345,13 @@ public final class Motion {
 			body.push(across() / WIRE, along() / WIRE);
 			int under = type.ground(physics.surface(at.x, -at.y, at.z - type.ride));
 			for (int i = 0; i < STEPS; i++) {
-				body.step(SPAN, controls.throttle, controls.steering, controls.handbrake, engine, burst, under, -Math.sin(pitch), Math.sin(tilt));
+				body.step(SPAN, controls.throttle, controls.both, controls.steering, controls.handbrake, engine, burst, under, -Math.sin(pitch), Math.sin(tilt));
 			}
 			next += (float) body.align();
+			if (body.fallen()) {
+				// The original throws the rider off; here the vehicle is put back on its wheels.
+				body.start(0, 0);
+			}
 			float sin = (float) Math.sin(next);
 			float cos = (float) Math.cos(next);
 			float along = (float) body.velocity.y * WIRE;
@@ -446,7 +450,7 @@ public final class Motion {
 	private @Nullable Impact sail(Controls controls, boolean engine) {
 		double level = physics.water(at.x, -at.y);
 		if (hull == null || Double.isNaN(level) || level > at.z + 3) {
-			return roll(new Controls(0, 0, 0, false), false, 0);
+			return roll(Controls.NONE, false, 0);
 		}
 		hull.push(across() / WIRE, along() / WIRE);
 		for (int i = 0; i < STEPS; i++) {

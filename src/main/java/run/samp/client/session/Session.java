@@ -522,7 +522,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		traffic.tick();
 		ambience.tick();
 		if (controllable) {
-			traffic.drive(Reports.axis(client.options.keyUp, client.options.keyDown), Reports.axis(client.options.keyRight, client.options.keyLeft),
+			traffic.drive(Reports.axis(client.options.keyUp, client.options.keyDown), client.options.keyUp.isDown() && client.options.keyDown.isDown(),
+					Reports.axis(client.options.keyRight, client.options.keyLeft),
 					client.options.keyJump.isDown(),
 					traffic.flying() ? client.options.keyShift.isDown() : Keys.horn(), boarding.leaving());
 			traffic.gear(Keys.gear());

@@ -884,16 +884,16 @@ public final class Traffic {
 	 * Moves the ridden vehicle by the driver's keys: -1, 0 or 1. up brakes with the hand or lifts an aircraft, down is the horn or lets
 	 * an aircraft sink. A driver who is leaving stops the vehicle first.
 	 */
-	public void drive(int throttle, int steering, boolean up, boolean down, boolean leaving) {
+	public void drive(int throttle, boolean both, int steering, boolean up, boolean down, boolean leaving) {
 		Vehicle v = ridden;
 		if (v == null || seat != 0) {
 			return;
 		}
 		boolean flying = v.type.kind == Kind.HELI || v.type.kind == Kind.PLANE;
 		if (leaving) {
-			controls = new Controls(0, 0, flying ? -1 : 0, !flying);
+			controls = new Controls(0, false, 0, flying ? -1 : 0, !flying);
 		} else {
-			controls = new Controls(throttle, steering, flying ? (up ? 1 : 0) - (down ? 1 : 0) : 0, !flying && up);
+			controls = new Controls(throttle, both, steering, flying ? (up ? 1 : 0) - (down ? 1 : 0) : 0, !flying && up);
 		}
 		horn(down);
 		push(v);
@@ -1286,7 +1286,7 @@ public final class Traffic {
 		Kind kind = v.type.kind;
 		int pressed = keys & ~(HORN | ACCELERATE | BRAKE | HANDBRAKE) | (horn ? HORN : 0) | (controls.handbrake() ? HANDBRAKE : 0);
 		int forward = kind == Kind.HELI ? controls.lift() : controls.throttle();
-		pressed |= forward > 0 ? ACCELERATE : forward < 0 ? BRAKE : 0;
+		pressed |= controls.both() ? ACCELERATE | BRAKE : forward > 0 ? ACCELERATE : forward < 0 ? BRAKE : 0;
 		int stick = kind == Kind.HELI ? -controls.throttle() * STICK : kind == Kind.PLANE ? controls.lift() * STICK : upDown;
 		Vector3f speed = v.motion.reported();
 		Quaternionf q = v.motion.turn;

@@ -162,7 +162,7 @@ public final class VehicleModel {
 				return null;
 			}
 		}
-		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel);
+		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel, collision == null ? new float[0] : collision.triangles);
 	}
 
 	/** Friction group of a surface of the collision, for {@link Chassis#step}. */

@@ -707,6 +707,9 @@ public final class VehicleTest implements FabricClientGameTest {
 		private double[] before;
 		private int ticks;
 		private double step;
+		/** How often the step has jumped one way right after the other. */
+		private int flips;
+		private double jump;
 		private double height;
 		private double pitch;
 		private double turn;
@@ -730,6 +733,8 @@ public final class VehicleTest implements FabricClientGameTest {
 				if (ticks++ > 10) {
 					double change = next[0] - before[0];
 					step = Math.max(step, Math.abs(change));
+					flips += Math.min(Math.abs(change), Math.abs(jump)) > 0.02 && change * jump < 0 ? 1 : 0;
+					jump = change;
 					squares += change * change;
 					height = Math.max(height, Math.abs(next[1] - before[1]));
 					pitch = Math.max(pitch, Math.toDegrees(Math.abs(next[2] - before[2])));
@@ -796,8 +801,10 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.getInput().holdKeyFor(options -> way < 0 ? options.keyUp : options.keyDown, 12);
 			watcher = traffic -> {
 			};
-			// The reverse gear changes the step by 0.053 m in a tick, and a fast car slides aside when it is steered backwards.
-			jitter.check("own " + (way < 0 ? "backwards" : "forwards"), way < 0 ? 0.09 : 0.05);
+			// The reverse gear changes the step by 0.053 m in a tick, the brakes by 0.065 m, and a car steered backwards slides aside.
+			jitter.check("own " + (way < 0 ? "backwards" : "forwards"), way < 0 ? 0.09 : 0.07);
+			Samp.LOG.info("the step has jumped to and fro {} times", jitter.flips);
+			check(jitter.flips < 3, "the own car shakes to and fro " + jitter.flips + " times");
 			server.push(165, new Bits().u16(73));
 			context.waitTicks(5);
 		}

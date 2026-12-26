@@ -66,5 +66,10 @@ void main() {
     face = dot(face, view) > 0.0 ? -face : face;
     result = aired(sunlit(result, ray, face, away, hash(gl_FragCoord.xy) * 6.2832), ray, view, away);
 #endif
+#ifdef SOLID
+    // The light over the finished world tells people from the map by the alpha.
+    fragColor = vec4(result, 0.5);
+#else
     fragColor = vec4(result, color.a);
+#endif
 }

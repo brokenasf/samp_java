@@ -87,7 +87,7 @@ public final class MapRenderer implements AutoCloseable {
 	/** Sides of a checkpoint cylinder. */
 	private static final int RING = 32;
 	private static final float MARKER_HEIGHT = 2.5f;
-	private static final RenderPipeline SOLID = pipeline("solid", "map", ColorTargetState.DEFAULT, true);
+	private static final RenderPipeline SOLID = builder("solid", "map", ColorTargetState.DEFAULT, true).withShaderDefine("SOLID").build();
 	private static final RenderPipeline BLENDED = pipeline("blended", "map", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
 	private static final RenderPipeline SEA = pipeline("sea", "water", new ColorTargetState(BlendFunction.TRANSLUCENT), false);
 	private static final RenderPipeline BLENDED_LIT = lit("blended_lit", "map");

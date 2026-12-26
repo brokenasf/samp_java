@@ -115,12 +115,12 @@ public final class ForumShots implements FabricClientGameTest {
 	}
 
 	private void grove() {
-		light(18, 1);
+		light(15, 1);
 		stand(2493, -1671, 13.4f, 5, 7);
 		player(1, "Sweet_Johnson", 270, 2494.6f, -1677.4f, 13.35f, 15, 0x33AA33FF);
-		player(2, "Big_Smoke", 269, 2496.6f, -1676.6f, 13.35f, 40, 0x33AA33FF);
-		player(3, "Lance_Wilson", 271, 2490.4f, -1677.4f, 13.35f, 340, 0x33AA33FF);
-		player(4, "Kendl_Johnson", 65, 2488.6f, -1676, 13.35f, 320, 0xFFAA33FF);
+		player(2, "Big_Smoke", 269, 2498.6f, -1675.4f, 13.35f, 40, 0x33AA33FF);
+		player(3, "Lance_Wilson", 271, 2490.8f, -1678.2f, 13.35f, 340, 0x33AA33FF);
+		player(4, "Kendl_Johnson", 65, 2486.6f, -1675, 13.35f, 320, 0xFFAA33FF);
 		vehicle(10, 567, 2499.5f, -1682, 13.2f, 60, 86, 86);
 		vehicle(11, 492, 2486, -1682.5f, 13.2f, 300, 86, 86);
 		context.waitTicks(20);
@@ -219,8 +219,8 @@ public final class ForumShots implements FabricClientGameTest {
 		light(16, 1);
 		stand(1850, -2494, 13.6f, 90, 2);
 		server.push(22, new Bits().u32(31).u32(300));
-		player(1, "Officer_Tenpenny", 265, 1838, -2491, 13.55f, 270, 0x3366FFFF);
-		player(2, "Officer_Hernandez", 267, 1837, -2498.5f, 13.55f, 270, 0x3366FFFF);
+		player(1, "Officer_Tenpenny", 265, 1838, -2487.5f, 13.55f, 270, 0x3366FFFF);
+		player(2, "Officer_Hernandez", 267, 1837, -2500f, 13.55f, 270, 0x3366FFFF);
 		vehicle(13, 596, 1834, -2494.5f, 13.3f, 20, 0, 1);
 		vehicle(16, 596, 1833, -2487, 13.3f, 340, 0, 1);
 		context.waitTicks(25);

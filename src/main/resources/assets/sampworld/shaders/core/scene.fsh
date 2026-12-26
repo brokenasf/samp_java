@@ -78,6 +78,11 @@ void main() {
     }
     // Neighbouring pixels take evenly spread angles; that looks calmer than chance.
     float turn = fract(52.9829189 * fract(dot(vec2(pixel), vec2(0.06711056, 0.00583715)))) * 6.2832;
+    // Minecraft has shaded its people already; that comes off, or their dark sides would be darkened twice.
+    if (Options.w < 0.5 && texelFetch(ColorSampler, pixel, 0).a > 0.75) {
+        float shaded = min(0.4 + 0.6 * (max(dot(normal, normalize(vec3(0.2, 1.0, -0.7))), 0.0) + max(dot(normal, normalize(vec3(-0.2, 1.0, 0.7))), 0.0)), 1.0);
+        color *= (0.85 + 0.15 * normal.y) / shaded;
+    }
     vec3 base = color;
 
     color = sunlit(color, position, normal, away, turn);

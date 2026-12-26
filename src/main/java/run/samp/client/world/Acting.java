@@ -1,10 +1,12 @@
 package run.samp.client.world;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
 import net.minecraft.util.Util;
 
+import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.people.Gait;
@@ -12,6 +14,7 @@ import run.samp.gta.anim.Animation;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.anim.Puppet;
 import run.samp.gta.anim.Walks;
+import run.samp.gta.vehicle.Seating;
 import run.samp.net.raknet.Bits;
 
 /** The clips of the original game that a player or an actor performs over the movement of Minecraft. */
@@ -32,6 +35,8 @@ public final class Acting {
 	private static final float FADE = 0.25f;
 	/** Appearance of the clips of movement, per second. */
 	private static final int STEP_RATE = 8;
+	/** Kilometres per hour from which the feet of a cyclist go round. */
+	private static final int PEDALLING = 3;
 	/** Bit of the packed value for ordinary movement; the number below it is still the clip that is seen. */
 	private static final int MOVING = 1 << 31;
 	private static final int LOOP = 1 << 24;
@@ -51,7 +56,8 @@ public final class Acting {
 	private static final String[][] DANCES = {{"wop", "dance_loop"}, {"gfunk", "dance_loop"}, {"runningman", "dance_loop"},
 			{"strip", "str_loop_b"}};
 	/** Movements that the packets do not tell from ordinary steps, by the beginnings of the clip names. */
-	private static final String[] TOLD = {"car_", "climb_", "ev_", "crouch_roll", "getup", "kd_", "ko_", "jump_", "fall_"};
+	private static final String[] TOLD = {"car_", "climb_", "bike", "wf_", "bmx_", "mtb_", "choppa_", "quad_", "truck_", "van_", "bus_",
+			"coach_", "dozer_", "kart_", "bf_", "vortex_", "tank_", "plane_", "ev_", "crouch_roll", "getup", "kd_", "ko_", "jump_", "fall_"};
 	/** Those of them that go on until the next one. */
 	private static final Set<String> ENDLESS = Set.of("jump_glide", "fall_glide", "fall_fall");
 
@@ -185,10 +191,41 @@ public final class Acting {
 	}
 
 	/** Plays a clip of the game once and holds its last frame until {@link #stop} or the next clip. */
-	public void perform(String library, String name) {
+	public void perform(Animation clip) {
 		scripted = true;
-		act.play(animations.find(library, name), STEP_RATE, false, true, true, true, 0);
-		sent = animations.index(library, name) | STEP_RATE << 16 | MOVING;
+		act.play(clip, STEP_RATE, false, true, true, true, 0);
+		sent = animations.index(clip) | STEP_RATE << 16 | MOVING;
+	}
+
+	/** The clips of the game. */
+	public Animations animations() {
+		return animations;
+	}
+
+	/**
+	 * The pose on a seat, with the hips where Minecraft has them.
+	 *
+	 * @param steer from -1, the wheel to the left, to 1
+	 * @param tilt  how the vehicle lies, in the axes of the model
+	 */
+	public @Nullable Frame seated(Seating seating, boolean driver, float speed, float steer, Quaternionf tilt) {
+		List<@Nullable Animation> clips = seating.pose(animations, driver, speed > PEDALLING);
+		Animation still = clips.getFirst();
+		if (still == null) {
+			return null;
+		}
+		Animation.Pose sitting = new Animation.Pose().set(animations.idle);
+		still.sample((float) now(), true, sitting);
+		Animation aside = clips.get(steer < 0 ? 1 : 2);
+		if (aside != null && steer != 0) {
+			Animation.Pose turned = new Animation.Pose().set(sitting);
+			aside.sample(aside.duration, false, turned);
+			sitting.blend(turned, Math.min(1, Math.abs(steer)));
+		}
+		float[] parts = new float[6 * Puppet.STRIDE];
+		Puppet.pose(animations.skeleton, sitting, false, false, parts);
+		Puppet.seat(parts, tilt);
+		return new Frame(parts, 1, true);
 	}
 
 	/** A clip of {@link #perform} goes on. */

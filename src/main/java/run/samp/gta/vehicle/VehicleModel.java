@@ -81,6 +81,7 @@ public final class VehicleModel {
 	public final Kind kind;
 	private final float[] rooms = {Float.NaN, Float.NaN, Float.NaN, Float.NaN};
 	public final Handling handling;
+	public final Seating seating;
 	/** Diameters of tuning wheels, front and rear. */
 	public final float frontWheel;
 	public final float rearWheel;
@@ -103,6 +104,7 @@ public final class VehicleModel {
 		Garage.Type type = garage.type(model.id());
 		kind = type.kind();
 		handling = garage.handling(type);
+		seating = garage.seating(type);
 		frontWheel = type.frontWheel();
 		rearWheel = type.rearWheel();
 		List<Rw.Section> parts = Mesh.clump(data);

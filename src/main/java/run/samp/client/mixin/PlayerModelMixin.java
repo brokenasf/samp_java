@@ -31,8 +31,14 @@ abstract class PlayerModelMixin extends HumanoidModel<AvatarRenderState> {
 		ModelPart[] order = {head, body, rightArm, leftArm, rightLeg, leftLeg};
 		Acting.Frame frame = state.getData(People.FRAME);
 		if (frame != null) {
+			// On a seat the head follows the camera.
+			float turned = head.yRot;
+			float raised = head.xRot;
 			for (int i = 0; i < (frame.legs() ? order.length : Puppet.RIGHT_LEG); i++) {
 				sampworld$blend(order[i], frame.parts(), i * Puppet.STRIDE, frame.weight());
+			}
+			if (state.isPassenger) {
+				head.setRotation(raised, turned, 0);
 			}
 		}
 		Costume costume = state.getData(People.COSTUME);

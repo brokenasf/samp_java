@@ -126,6 +126,13 @@ public final class Animation {
 		return tracks.stream().anyMatch(track -> track.bone == 41 || track.bone == 51);
 	}
 
+	/** Where the middle of the body is at a moment: right, forward, up. */
+	public float[] root(float time) {
+		Pose at = new Pose();
+		sample(Math.min(time, duration), false, at);
+		return new float[] {at.x, at.y, at.z};
+	}
+
 	/** Metres per second that the body goes forward in the clip. */
 	double speed() {
 		for (Track track : tracks) {

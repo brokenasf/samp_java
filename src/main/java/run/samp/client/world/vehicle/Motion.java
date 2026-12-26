@@ -695,7 +695,7 @@ public final class Motion {
 		return power;
 	}
 
-	float steer(float partial) {
+	public float steer(float partial) {
 		return steerBefore + (steer - steerBefore) * partial;
 	}
 

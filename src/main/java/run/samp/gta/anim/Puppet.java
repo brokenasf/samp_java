@@ -1,5 +1,9 @@
 package run.samp.gta.anim;
 
+import org.joml.Matrix3f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
 /**
  * GTA pose carried over to the six boxes of a Minecraft player. Model axes: x left, y down, z back,
  * pixels, the ground at y = 24.
@@ -32,6 +36,7 @@ public final class Puppet {
 	private static final int[] FOOT = {53, 43};
 
 	private static final float GROUND = 24;
+	private static final float HIPS = 12;
 	/** Ground below the middle of the ped, metres. */
 	private static final float CENTRE = 1;
 	/** Pixels per metre along the ground: the player model is drawn at 15/16 of its size. */
@@ -90,6 +95,24 @@ public final class Puppet {
 					(length(reach) + SOLE) / (whole + SOLE));
 		}
 		stand(bones, parts);
+	}
+
+	/** Moves the hips to the place where Minecraft has them and turns the whole figure about them. */
+	public static void seat(float[] parts, Quaternionf tilt) {
+		int right = RIGHT_LEG * STRIDE;
+		int left = LEFT_LEG * STRIDE;
+		Vector3f hips = new Vector3f(parts[right + X] + parts[left + X], parts[right + Y] + parts[left + Y], parts[right + Z] + parts[left + Z]).mul(0.5f);
+		for (int at = 0; at < parts.length; at += STRIDE) {
+			Vector3f pivot = tilt.transform(new Vector3f(parts[at + X], parts[at + Y], parts[at + Z]).sub(hips));
+			parts[at + X] = pivot.x;
+			parts[at + Y] = pivot.y + HIPS;
+			parts[at + Z] = pivot.z;
+			Quaternionf turn = new Quaternionf(tilt).mul(new Quaternionf().rotationZYX(parts[at + Z_ROT], parts[at + Y_ROT], parts[at + X_ROT]));
+			Vector3f angles = new Matrix3f().rotation(turn).getEulerAnglesZYX(new Vector3f());
+			parts[at + X_ROT] = angles.x;
+			parts[at + Y_ROT] = angles.y;
+			parts[at + Z_ROT] = angles.z;
+		}
 	}
 
 	/** Lifts the figure out of the ground unless the GTA pose goes there itself. */

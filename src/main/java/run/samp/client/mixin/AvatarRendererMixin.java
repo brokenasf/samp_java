@@ -28,7 +28,7 @@ abstract class AvatarRendererMixin {
 		if (!person.costume.empty()) {
 			state.setData(People.COSTUME, person.costume);
 		}
-		Acting.Frame frame = state.isPassenger ? null : person.acting.frame();
+		Acting.Frame frame = state.isPassenger ? session.people().seated(person, partialTicks) : person.acting.frame();
 		if (!state.isPassenger && person.costume.stance != null && (frame == null || person.acting.plain())) {
 			Acting.Frame armed = person.costume.stance.frame(state.xRot);
 			frame = armed == null ? frame : frame == null || armed.legs() ? armed : armed.over(frame);

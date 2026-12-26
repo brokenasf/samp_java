@@ -474,6 +474,15 @@ public final class People {
 		}
 	}
 
+	/** The pose of somebody in a vehicle, null on foot and for those who lean out with a weapon. */
+	public Acting.@Nullable Frame seated(Person person, float partial) {
+		Traffic.Vehicle vehicle = person == own ? traffic.ridden() : person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
+		if (vehicle == null || (person == own ? traffic.leaning() : person.leaning)) {
+			return null;
+		}
+		return traffic.seated(person.acting, vehicle, person == own ? traffic.seat() : person.seat, partial);
+	}
+
 	public boolean occupied(Traffic.Vehicle vehicle, int seat) {
 		return players.values().stream().anyMatch(person -> person.vehicle == vehicle.id && person.seat == seat);
 	}

@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.world.Acting;
 import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
+import run.samp.gta.anim.Animation;
+import run.samp.gta.vehicle.Seating;
 
 /** Getting into a vehicle and out of it takes the way to the door and the time of the original animations. */
 final class Boarding {
@@ -19,11 +21,9 @@ final class Boarding {
 	/** The original gives up the way to the door after three seconds. */
 	private static final int WALK_TICKS = 60;
 	private static final double DOOR_REACH = 0.7;
-	private static final double DOOR_SIDE = 0.75;
-	private static final int OPEN_TICKS = 22;
-	private static final int SIT_TICKS = 20;
+	/** The last steps to the exact place, metres in a tick. */
+	private static final double STEP = 0.2;
 	private static final int LEAVE_TICKS = 6;
-	private static final int CLIMB_TICKS = 20;
 	private static final int ROLL_TICKS = 28;
 	/** Kilometres per hour. Slower vehicles are stopped by a driver who leaves, out of faster ones everybody jumps. */
 	private static final int STANDING_STILL = 3;
@@ -42,6 +42,13 @@ final class Boarding {
 	private boolean steady;
 	private boolean taken;
 	private Vec3 speed = Vec3.ZERO;
+	private Seating.@Nullable Way way;
+	private @Nullable Animation clip;
+	/** Ticks since the clip has begun. */
+	private int played;
+	/** Where the clips begin on the ground, and the heading of the body in all of them. */
+	private Vec3 base = Vec3.ZERO;
+	private float yaw;
 
 	Boarding(Traffic traffic) {
 		this.traffic = traffic;
@@ -92,19 +99,21 @@ final class Boarding {
 		switch (stage) {
 			case WALKING -> walk(client, player, acting);
 			case OPENING -> {
+				face(player);
 				if (--ticks <= 0) {
 					stage = Stage.SITTING_DOWN;
-					ticks = SIT_TICKS;
-					acting.perform("ped", left() ? "car_getin_lhs" : "car_getin_rhs");
+					play(acting, way.in());
 				}
 			}
 			case CLIMBING_OUT, ROLLING -> {
+				face(player);
 				if (--ticks <= 0) {
 					acting.stop();
 					cancel();
 				}
 			}
 			case SITTING_DOWN -> {
+				face(player);
 				if (--ticks <= 0) {
 					acting.stop();
 					traffic.sit(vehicle, seat);
@@ -133,10 +142,53 @@ final class Boarding {
 		if (jump && traffic.aloft(from)) {
 			return speed;
 		}
-		stage = jump ? Stage.ROLLING : Stage.CLIMBING_OUT;
-		ticks = jump ? ROLL_TICKS : CLIMB_TICKS;
-		acting.perform("ped", (jump ? "car_rollout_" : "car_getout_") + (left() ? "lhs" : "rhs"));
+		yaw = from.yaw();
+		if (jump) {
+			stage = Stage.ROLLING;
+			play(acting, acting.animations().find("ped", left() ? "car_rollout_lhs" : "car_rollout_rhs"));
+			ticks = ROLL_TICKS;
+		} else {
+			stage = Stage.CLIMBING_OUT;
+			play(acting, way.out());
+		}
 		return null;
+	}
+
+	/** Where somebody stands who has climbed out of the vehicle; null for those who jump. */
+	@Nullable Vec3 beside(Acting acting, Traffic.Vehicle from) {
+		way = traffic.way(acting.animations(), from, seat);
+		if (jump) {
+			return null;
+		}
+		base = traffic.door(from, seat, way.out().root(0));
+		return base;
+	}
+
+	private void play(Acting acting, Animation next) {
+		clip = next;
+		played = 0;
+		ticks = Math.max(1, Math.round(next.duration * 20));
+		acting.perform(next);
+	}
+
+	private void face(LocalPlayer player) {
+		played++;
+		player.setYBodyRot(yaw);
+	}
+
+	/** The way of this tick for a body that a clip carries, along the ground. */
+	Vec3 way(LocalPlayer player) {
+		if (clip == null) {
+			return Vec3.ZERO;
+		}
+		Vec3 left = on(clip.root(played / 20f)).subtract(player.position());
+		boolean sliding = stage == Stage.OPENING && left.length() > STEP;
+		return sliding ? left.normalize().scale(STEP) : left;
+	}
+
+	/** A point of a clip in the world. */
+	private Vec3 on(float[] root) {
+		return base.add(new Vec3(-root[0], 0, root[1]).yRot((float) -Math.toRadians(yaw)));
 	}
 
 	/** A clip of getting in or out goes on. */
@@ -174,16 +226,19 @@ final class Boarding {
 			cancel();
 			return;
 		}
-		Vec3 door = traffic.door(vehicle, seat, DOOR_SIDE);
-		Vec3 way = door.subtract(player.position());
+		way = traffic.way(acting.animations(), vehicle, seat);
+		yaw = vehicle.yaw();
+		base = traffic.door(vehicle, seat, way.in().root(way.in().duration));
+		Animation first = taken && !vehicle.type.seating.saddle() ? acting.animations().find("ped", left() ? "car_pullout_lhs" : "car_pullout_rhs")
+				: way.open() == null ? way.in() : way.open();
+		Vec3 way = on(first.root(0)).subtract(player.position());
 		if (way.horizontalDistance() < DOOR_REACH) {
 			client.options.keyUp.setDown(false);
 			player.setDeltaMovement(Vec3.ZERO);
-			player.setYRot(vehicle.yaw() + (left() ? 90 : -90));
-			stage = Stage.OPENING;
-			ticks = OPEN_TICKS;
+			player.setYRot(yaw);
+			stage = first == this.way.in() ? Stage.SITTING_DOWN : Stage.OPENING;
 			traffic.open(vehicle, seat);
-			acting.perform("ped", (taken ? "car_pullout_" : "car_open_") + (left() ? "lhs" : "rhs"));
+			play(acting, first);
 			return;
 		}
 		player.setYRot((float) Math.toDegrees(Math.atan2(-way.x, way.z)));

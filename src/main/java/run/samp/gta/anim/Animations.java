@@ -77,6 +77,12 @@ public final class Animations {
 		return find(name[0], name[1]);
 	}
 
+	/** Number of a clip that {@link #find} has returned, or 0. */
+	public int index(Animation clip) {
+		return libraries.entrySet().stream().filter(library -> library.getValue().containsValue(clip)).findFirst()
+				.map(library -> index(library.getKey(), clip.name)).orElse(0);
+	}
+
 	/** Number of the clip in movement packets, or 0. */
 	public int index(String library, String name) {
 		return names.indexOf((library + ":" + name).toLowerCase(Locale.ROOT)) + 1;

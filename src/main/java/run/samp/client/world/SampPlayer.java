@@ -23,6 +23,7 @@ import run.samp.client.session.Session;
 import run.samp.client.world.people.Gait;
 import run.samp.client.world.people.Steps;
 import run.samp.net.message.Messages;
+import run.samp.gta.vehicle.VehicleModel;
 
 /** A SA-MP player or actor shown with the Minecraft player model. */
 public final class SampPlayer extends RemotePlayer {
@@ -48,6 +49,7 @@ public final class SampPlayer extends RemotePlayer {
 	/** Time for the skin to be painted before the body is shown without it. */
 	private static final int PATIENCE = 20;
 	private static final double SEATED_SCALE = 0.72;
+	private static final double SADDLE_SCALE = 0.85;
 	/** From the hips to the top of the hair at full size, and the air above. */
 	private static final double UPPER = 1.2;
 	private static final double AIR = 0.03;
@@ -116,15 +118,15 @@ public final class SampPlayer extends RemotePlayer {
 		gaze = new Vec3(front[0], front[2], -front[1]);
 	}
 
-	/** Size of a body that has so much room over the seat. */
-	static double seated(float room) {
-		return Math.min(SEATED_SCALE, (room - AIR) / UPPER);
+	/** Size of a body on a seat: under a roof the head has to fit, on a saddle the feet have to reach the pegs. */
+	static double seated(VehicleModel type, int place) {
+		return type.seating.saddle() ? SADDLE_SCALE : Math.min(SEATED_SCALE, (type.room(place) - AIR) / UPPER);
 	}
 
 	/** Bodies in vehicles are smaller, or they would not fit under the roof. */
 	public static void shrink(LivingEntity body, Traffic.@Nullable Vehicle vehicle, int place) {
 		AttributeInstance scale = body.getAttribute(Attributes.SCALE);
-		double wanted = vehicle == null ? 1 : seated(vehicle.type.room(place));
+		double wanted = vehicle == null ? 1 : seated(vehicle.type, place);
 		if (scale.getBaseValue() != wanted) {
 			scale.setBaseValue(wanted);
 		}

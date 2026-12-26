@@ -18,13 +18,17 @@ import run.samp.gta.map.GtaMap;
 /** What the data files of the game say about vehicles: kinds, colours, handling, tuning. */
 public final class Garage {
 	private static final int NO_RULE = 0xF;
+	private static final int LOW = 4;
+	private static final int SITS_IN_BOAT = 0x400;
 
 	/** Line of vehicles.ide. rules choose the optional parts. */
-	record Type(VehicleModel.Kind kind, String handling, int rules, float frontWheel, float rearWheel) {
+	record Type(VehicleModel.Kind kind, String handling, String clips, int rules, float frontWheel, float rearWheel) {
 	}
 
 	private final Map<Integer, Type> types = new HashMap<>();
 	private final Map<String, Handling> handlings = new HashMap<>();
+	/** Model flags of handling.cfg. One line has a digit too many; the lower 32 bits count. */
+	private final Map<String, Integer> shapes = new HashMap<>();
 	private final Map<String, Handling.Bike> bikes = new HashMap<>();
 	private final Map<String, Handling.Boat> boats = new HashMap<>();
 	private final Map<String, List<int[]>> colours = new HashMap<>();
@@ -59,6 +63,7 @@ public final class Garage {
 			String[] f = line.split("\\s+");
 			if (f.length == 36 && Character.isLetterOrDigit(line.charAt(0))) {
 				handlings.put(f[0], Handling.parse(f));
+				shapes.put(f[0], (int) Long.parseLong(f[31], 16));
 			} else if (f[0].equals("!")) {
 				bikes.put(f[1], Handling.Bike.parse(f));
 			} else if (f[0].equals("%")) {
@@ -98,7 +103,7 @@ public final class Garage {
 			default -> VehicleModel.Kind.CAR;
 		};
 		boolean wheels = f.length > 13;
-		types.put(id, new Type(kind, f[4], f.length > 10 ? Integer.parseUnsignedInt(f[10], 16) : 0,
+		types.put(id, new Type(kind, f[4], f.length > 6 ? f[6] : "null", f.length > 10 ? Integer.parseUnsignedInt(f[10], 16) : 0,
 				wheels ? Float.parseFloat(f[12]) : 1, wheels ? Float.parseFloat(f[13]) : 1));
 	}
 
@@ -108,6 +113,12 @@ public final class Garage {
 
 	Handling handling(Type type) {
 		return handlings.getOrDefault(type.handling, Handling.DEFAULT);
+	}
+
+	Seating seating(Type type) {
+		int shape = shapes.getOrDefault(type.handling, 0);
+		boolean boat = type.kind == VehicleModel.Kind.BOAT;
+		return new Seating(type.clips, (shape & LOW) != 0, boat, boat && (shape & SITS_IN_BOAT) == 0);
 	}
 
 	Handling.Bike bike(Type type) {

@@ -441,6 +441,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		if (boarding.rolling()) {
 			return boarding.roll(player, physics);
 		}
+		if (boarding.held()) {
+			return boarding.way(player);
+		}
 		if (frozen()) {
 			return Vec3.ZERO;
 		}
@@ -544,7 +547,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			overlay.message("~r~Car Jacked~w~!", 1000, 5);
 		}
 		if (own != null && boarding.left(own)) {
-			teleport(traffic.leave());
+			Vec3 beside = boarding.beside(people.own.acting, own);
+			Vec3 side = traffic.leave();
+			teleport(beside == null ? side : beside);
 			Vec3 fall = boarding.out(people.own.acting, own);
 			if (fall != null) {
 				body.push(player, fall);

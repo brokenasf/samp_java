@@ -32,9 +32,11 @@ import run.samp.client.world.vehicle.Motion.Controls;
 import run.samp.client.world.vehicle.Motion.Impact;
 import run.samp.client.world.vehicle.Motion;
 import run.samp.client.world.vehicle.Shell;
+import run.samp.gta.anim.Animations;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
 import run.samp.gta.vehicle.Rails;
+import run.samp.gta.vehicle.Seating;
 import run.samp.gta.vehicle.VehicleModel.Kind;
 import run.samp.gta.vehicle.VehicleModel;
 import run.samp.net.raknet.Bits;
@@ -43,7 +45,7 @@ import run.samp.net.raknet.Link;
 /** Vehicles of the server and the one the player sits in. Poses are in game axes. */
 public final class Traffic {
 	/** Seated bodies are lowered so that the hips meet the seat. */
-	private static final double HIPS = 0.722;
+	private static final double HIPS = 0.703;
 	private static final float ENTER_REACH = 8;
 	private static final float BESIDE = 0.55f;
 	/** The server leaves this state to the game. */
@@ -682,6 +684,10 @@ public final class Traffic {
 		solid(vehicle, false);
 	}
 
+	public boolean leaning() {
+		return leaning;
+	}
+
 	/** The passenger leans out with a weapon or gets back. */
 	public void lean(boolean on) {
 		leaning = on;
@@ -751,12 +757,31 @@ public final class Traffic {
 		return place == 0 || place == 2;
 	}
 
-	/** Where a pedestrian stands to open the door of the seat, on the floor beside the vehicle. */
-	public Vec3 door(Vehicle vehicle, int place, double aside) {
-		vehicle.passable = DOOR_TIME * 2;
+	/** The clips for a seat. */
+	public Seating.Way way(Animations animations, Vehicle vehicle, int place) {
+		return vehicle.type.seating.way(animations, left(place), place > 1);
+	}
+
+	/** Where a body stands that a clip brings from the given point of its way to the seat: on the floor beside the vehicle. */
+	public Vec3 door(Vehicle vehicle, int place, float[] way) {
+		vehicle.passable = DOOR_TIME * 3;
 		float[] offset = vehicle.type.seat(place);
-		offset[0] += (left(place) ? -1 : 1) * aside;
-		return vehicle.point(offset);
+		offset[0] -= way[0];
+		offset[1] -= way[1];
+		Vec3 at = vehicle.point(offset);
+		double floor = physics.floor(at.x, at.z, at.y + 1);
+		return Double.isNaN(floor) || floor < at.y - 4 ? at.add(0, -SampPlayer.CENTRE, 0) : new Vec3(at.x, floor, at.z);
+	}
+
+	/** The pose of somebody on a seat between two ticks. */
+	public Acting.@Nullable Frame seated(Acting acting, Vehicle vehicle, int place, float partial) {
+		Matrix4f pose = vehicle.motion.pose(partial);
+		Vector3f nose = pose.transformDirection(new Vector3f(0, 1, 0));
+		Quaternionf turn = new Quaternionf().rotationZ((float) Math.atan2(nose.x, nose.y)).mul(pose.getNormalizedRotation(new Quaternionf()));
+		float lock = vehicle.type.handling.steeringLock();
+		float steer = place != 0 || lock <= 0 ? 0 : Math.clamp(-vehicle.motion.steer(partial) / lock, -1, 1);
+		// The model looks along its negative third axis with the second one down.
+		return acting.seated(vehicle.type.seating, place == 0, vehicle.speed(), steer, new Quaternionf(-turn.x, -turn.z, -turn.y, turn.w));
 	}
 
 	/** Swings the door of a seat open for a moment. */
@@ -774,7 +799,7 @@ public final class Traffic {
 	/** The same between two ticks. */
 	public Vec3 seat(Vehicle vehicle, int place, float partial) {
 		Vector3f p = vehicle.motion.pose(partial).transformPosition(new Vector3f(vehicle.type.seat(place)));
-		return new Vec3(p.x, p.z - HIPS * SampPlayer.seated(vehicle.type.room(place)), -p.y);
+		return new Vec3(p.x, p.z - HIPS * SampPlayer.seated(vehicle.type, place), -p.y);
 	}
 
 	/** After the entities have moved: the body goes from tick to tick exactly as its vehicle does, or it would shake in the seat. */

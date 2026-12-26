@@ -16,6 +16,10 @@ import run.samp.gta.vehicle.VehicleModel;
  * step of a fiftieth of a second, loudness is in decibels.
  */
 final class Tyres extends Parts {
+	/** A sample of the bank, its loudness and its speed. */
+	record Tone(int sample, double decibels, double speed) {
+	}
+
 	private static final int ROAD = 0;
 	private static final int FLAT = 1;
 	private static final int BACK = 2;
@@ -102,9 +106,13 @@ final class Tyres extends Parts {
 			end(ROAD);
 			return;
 		}
-		SurfaceAudio.Kind kind = surfaces.kind(surface);
-		double pitch = 0.75 + 0.5 * Math.max(1, distance() / 72);
-		hum(ROAD, BANK, kind.loose() ? 22 : 21, loudness + (kind.loose() ? -7.5 : -12) + decibels(part), kind.green() ? pitch * 1.3 : pitch, 3);
+		Tone tone = road(surfaces.kind(surface), part, distance());
+		hum(ROAD, BANK, tone.sample, loudness + tone.decibels, tone.speed, 3);
+	}
+
+	static Tone road(SurfaceAudio.Kind kind, double part, double distance) {
+		double pitch = 0.75 + 0.5 * Math.max(1, distance / 72);
+		return new Tone(kind.loose() ? 22 : 21, (kind.loose() ? -7.5 : -12) + decibels(part), kind.green() ? pitch * 1.3 : pitch);
 	}
 
 	private void skid(Traffic.Vehicle vehicle, @Nullable Chassis body, double speed) {
@@ -119,17 +127,21 @@ final class Tyres extends Parts {
 			skid.end(this);
 			return;
 		}
-		SurfaceAudio.Kind kind = surfaces.kind(surface);
-		double level = loudness + decibels(part);
-		if (audio.kind() == VehicleAudio.BICYCLE) {
-			skid.play(this, BANK, 0, level - 12, 0.9 + 0.25 * sliding, 2.5f);
+		Tone tone = skid(surfaces.kind(surface), audio.kind(), sliding, slips.length);
+		skid.play(this, BANK, tone.sample, loudness + tone.decibels, tone.speed, 2.5f);
+	}
+
+	/** sum: from {@link #squeal}. */
+	static Tone skid(SurfaceAudio.Kind kind, int vehicle, double sum, int wheels) {
+		double level = decibels(sum / wheels);
+		if (vehicle == VehicleAudio.BICYCLE) {
+			return new Tone(0, level - 12, 0.9 + 0.25 * sum);
 		} else if (kind.green()) {
-			skid.play(this, BANK, 6, level - 12, 0.9 + 0.2 * sliding, 2.5f);
+			return new Tone(6, level - 12, 0.9 + 0.2 * sum);
 		} else if (kind.loose()) {
-			skid.play(this, BANK, 8, level - 9, 0.9 + 0.2 * sliding, 2.5f);
-		} else {
-			skid.play(this, BANK, 24, level, (0.8 + 0.125 * sliding) * (audio.kind() == VehicleAudio.MOTORBIKE ? 1.2 : 1), 2.5f);
+			return new Tone(8, level - 9, 0.9 + 0.2 * sum);
 		}
+		return new Tone(24, level, (0.8 + 0.125 * sum) * (vehicle == VehicleAudio.MOTORBIKE ? 1.2 : 1));
 	}
 
 	/** The network tells nothing about the wheels of others: the handbrake locks the rear ones, and whoever goes sideways slides. */

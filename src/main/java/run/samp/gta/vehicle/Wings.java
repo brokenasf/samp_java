@@ -95,6 +95,11 @@ public final class Wings {
 		return model == 460 || model == 447 || model == 417 || model == VORTEX;
 	}
 
+	/** The Vortex on its cushion: it is never held where it has stopped, 0x6B356A, and its springs push along the body, 0x6B0017. */
+	boolean cushion() {
+		return model == VORTEX;
+	}
+
 	/** The gear can be drawn in, 0x6CB382. */
 	public boolean folds() {
 		return !rotor && flight.gearUp() < 1 && model != BARON;

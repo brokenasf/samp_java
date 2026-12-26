@@ -101,6 +101,8 @@ public final class Motion {
 	/** Null for a train, for what has no data, and until it moves by itself; it goes on from the last pose only while driving is set. */
 	private @Nullable Body body;
 	private boolean driving;
+	/** The body has just been started and does not know the ground under it yet. */
+	private boolean started;
 	private @Nullable Around around;
 	private @Nullable Motion broken;
 	private Saddle.@Nullable Toss toss;
@@ -303,6 +305,7 @@ public final class Motion {
 				wings.run();
 			}
 			driving = true;
+			started = true;
 		} else {
 			// The server, the water and other vehicles change the speed from outside.
 			body.velocity.set(velocity).div(WIRE);
@@ -320,7 +323,9 @@ public final class Motion {
 		for (int i = 0; i < 4; i++) {
 			float x = type.kind.twoWheeled() ? 0 : (i % 2 == 0 ? type.low[0] : type.high[0]) * 0.7f;
 			float y = (i < 2 ? type.high[1] : type.low[1]) * 0.7f;
-			Vector3f wheel = turn.transform(new Vector3f(x, y, -type.ride)).add(at);
+			// The road under an aircraft that stands with its nose up.
+			float under = (-type.ride - y * (float) Math.sin(type.stance)) / (float) Math.cos(type.stance);
+			Vector3f wheel = turn.transform(new Vector3f(x, y, under)).add(at);
 			double road = physics.floor(wheel.x, -wheel.y, at.z + reach(), wheel.z);
 			most = Double.isNaN(road) ? most : Math.max(most, (float) road - wheel.z);
 		}
@@ -359,7 +364,11 @@ public final class Motion {
 			each.body.load(i == 0 && (controls != Controls.NONE || engine), load);
 			if (each.body instanceof Chassis chassis) {
 				chassis.towed(i > 0);
+				if (each.started) {
+					chassis.press(each.around);
+				}
 			}
+			each.started = false;
 		}
 		toss = null;
 		boolean saddle = (controls != Controls.NONE || engine) && (type.kind.twoWheeled() || type.id() == Saddle.QUAD);

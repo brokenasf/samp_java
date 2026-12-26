@@ -426,7 +426,7 @@ public final class Chassis extends Body {
 			swim(time);
 		}
 		if (gas == 0 && Math.abs(velocity.x) < 0.005 && Math.abs(velocity.y) < 0.005 && Math.abs(velocity.z) < 0.005 && touches()
-				&& (wings == null || !wings.lifts())) {
+				&& (wings == null || !wings.lifts() && !wings.cushion())) {
 			velocity.zero();
 			spin.z = 0;
 		}
@@ -547,8 +547,8 @@ public final class Chassis extends Body {
 		return contact[line] > 0 ? grounds[line] : -1;
 	}
 
-	/** Ends of the lines on the road. */
-	private void press(Around around) {
+	/** Ends of the lines on the road; to be called after a start, or a vehicle at rest falls through the first step and settles lower. */
+	public void press(Around around) {
 		for (int i = 0; i < upper.length; i++) {
 			Vector3d from = whole(upper[i]);
 			Vector3d to = whole(lower[i]);
@@ -650,7 +650,7 @@ public final class Chassis extends Body {
 			if (tight[i] < 1) {
 				double strength = i >= LEGS ? 1.5 : h.spring() * (front(i) ? h.bias() : 1 - h.bias());
 				force[i] = (1 - tight[i]) * time * mass * strength * 0.016;
-				push(new Vector3d(normals[i]).mul(force[i]), points[i]);
+				push(new Vector3d(wings != null && wings.cushion() ? over : normals[i]).mul(force[i]), points[i]);
 			}
 		}
 		for (int i = 0; i < force.length; i++) {

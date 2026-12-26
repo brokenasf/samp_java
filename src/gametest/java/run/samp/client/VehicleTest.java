@@ -47,17 +47,20 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.waitFor(client -> server.log.contains("spawned"), 200);
 			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
-			objects();
-			curves();
-			sunk();
-			hanging();
-			standing();
-			camera();
-			speeds();
-			smooth();
-			looks();
-			driving();
-			others();
+			step("objects", this::objects);
+			step("curves", this::curves);
+			step("sunk", this::sunk);
+			step("hanging", this::hanging);
+			step("standing", this::standing);
+			step("camera", this::camera);
+			step("speeds", this::speeds);
+			step("smooth", this::smooth);
+			step("looks", this::looks);
+			step("driving", this::driving);
+			step("others", this::others);
+			if (!failures.isEmpty()) {
+				throw new AssertionError(failures.size() + " failures:\n" + String.join("\n", failures));
+			}
 			context.runOnClient(client -> client.disconnectFromWorld(Component.literal("done")));
 			context.waitFor(client -> client.level == null && client.getSingleplayerServer() == null && Samp.session() == null, 400);
 			// The test runner postpones the disconnect, so the title screen set by the game is already gone.
@@ -67,9 +70,29 @@ public final class VehicleTest implements FabricClientGameTest {
 		}
 	}
 
+	/** A run takes minutes, so it goes on after a failure and tells all of them at the end. */
+	private static final List<String> failures = java.util.Collections.synchronizedList(new ArrayList<>());
+	private static volatile String running;
+
 	private static void check(boolean condition, String what) {
 		if (!condition) {
-			throw new AssertionError(what);
+			failures.add(running + ": " + what);
+			Samp.LOG.error("FAILED {}: {}", running, what);
+		}
+	}
+
+	/** SAMP_STEPS: the only steps to run, as "standing,camera". */
+	private void step(String name, Runnable body) {
+		String only = System.getenv("SAMP_STEPS");
+		if (only != null && !List.of(only.split(",")).contains(name)) {
+			return;
+		}
+		running = name;
+		try {
+			body.run();
+		} catch (RuntimeException | AssertionError error) {
+			Samp.LOG.error("the step {} has stopped", name, error);
+			failures.add(name + " has stopped: " + error);
 		}
 	}
 
@@ -182,21 +205,21 @@ public final class VehicleTest implements FabricClientGameTest {
 		float[] beside = server.lastPosition;
 		check(Math.abs(beside[1] + 2494) < 4, "left far from the door: " + beside[1]);
 
-		steady();
-		jump();
-		passenger();
-		siren();
-		coupling();
-		jacking();
-		sinking();
-		windows();
-		train();
-		towing();
-		trailer();
-		aircraft();
-		boat();
-		bike();
-		explosion();
+		step("steady", this::steady);
+		step("jump", this::jump);
+		step("passenger", this::passenger);
+		step("siren", this::siren);
+		step("coupling", this::coupling);
+		step("jacking", this::jacking);
+		step("sinking", this::sinking);
+		step("windows", this::windows);
+		step("train", this::train);
+		step("towing", this::towing);
+		step("trailer", this::trailer);
+		step("aircraft", this::aircraft);
+		step("boat", this::boat);
+		step("bike", this::bike);
+		step("explosion", this::explosion);
 	}
 
 	private void take(int id, int model, float x, float y, float z, float angle) {
@@ -727,11 +750,14 @@ public final class VehicleTest implements FabricClientGameTest {
 
 	/**
 	 * Aircraft stand on the ground as in the original: created by the server, with a pilot, and again after a flight of a helicopter.
-	 * game: how deep the springs of the original itself let the lowest point into the ground.
+	 * game: how deep the springs of the original itself let the lowest point into the ground. The machine code run on a flat road, the origin
+	 * and the rise of the nose: the Vortex always comes to 0.360 m, 7 cm of its skirt under the road. The original holds anything else where
+	 * it slows down, so the height depends on the fall: the Baron comes to 0.19 to 0.31 m, highest at 0.307 with 0.236, where its wheels are
+	 * just on the road; that is how the mod puts it.
 	 */
 	private void standing() {
 		float road = RUNWAY - 1;
-		java.util.Map<Integer, Float> game = java.util.Map.of(487, -0.19f, 447, -0.16f, 464, -0.09f, 539, -0.14f, 512, 0f);
+		java.util.Map<Integer, Float> game = java.util.Map.of(487, -0.19f, 447, -0.16f, 539, -0.07f);
 		for (int model : new int[] {417, 425, 447, 469, 487, 488, 497, 548, 563, 464, 465, 501, 476, 511, 512, 513, 519, 520, 539, 553, 577, 592, 593}) {
 			float ride = context.computeOnClient(client -> Samp.session().map().vehicle(Samp.session().map().models.get(model)).ride);
 			server.push(164, FakeServer.vector(new Bits().u16(80).u32(model), 1930, -2494, road + ride + 0.25f).f32(0).u8(1).u8(3).f32(1000).raw(new byte[27]).u32(-1).u32(-1));

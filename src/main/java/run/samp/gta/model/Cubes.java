@@ -28,6 +28,8 @@ public final class Cubes {
 	/** Steps are darker than the surface they belong to: east and west, north and south, below. */
 	private static final float[] SHADE = {0.9f, 0.82f, 0.68f};
 
+	private static final Pattern NETTING = Pattern.compile("(?i).*(fen|fnc|fync|mjfnce|mesh|grid|rail|cage|barb|bwire|steel|netting|grating|scaff|gate|bars?).*");
+
 	/** Instead of the main axis of a triangle that is kept as it is. */
 	private static final int THREAD = -2;
 
@@ -40,6 +42,7 @@ public final class Cubes {
 	private final boolean small;
 	private final Mesh to = new Mesh();
 	private int faces;
+	private final boolean[] flat;
 	/** Cubes from lower up to upper get faces. */
 	private final int[] lower;
 	private final int[] upper;
@@ -146,6 +149,7 @@ public final class Cubes {
 		ground = new boolean[count];
 		images = new Texture[from.parts.size()];
 		over = new boolean[images.length];
+		flat = new boolean[images.length];
 		tiles = new float[images.length];
 		density = new float[images.length];
 		for (int p = 0; p < from.parts.size(); p++) {
@@ -157,7 +161,8 @@ public final class Cubes {
 			for (int t = part.first() / 3; t < (part.first() + part.count()) / 3; t++) {
 				parts[t] = p;
 				cut[t] = holes;
-				boolean thin = part.material().texture() != null && THIN.matcher(part.material().texture()).matches();
+				boolean thin = part.material().texture() != null && (THIN.matcher(part.material().texture()).matches()
+						|| holes && netting(part.material().texture(), images[p]));
 				if (thin) {
 					main[t] = THREAD;
 				} else {
@@ -196,13 +201,23 @@ public final class Cubes {
 		}
 	}
 
+	/** Wire netting and bars would fall apart into crumbs. */
+	private static boolean netting(String name, Texture image) {
+		return NETTING.matcher(name).matches() && clear(image) > 0.4f;
+	}
+
 	private static boolean holes(Texture image) {
+		return clear(image) > 0.005f;
+	}
+
+	/** Share of the holes. */
+	private static float clear(Texture image) {
 		byte[] pixels = image.levels.getFirst();
 		int clear = 0;
 		for (int i = 3; i < pixels.length; i += 4) {
 			clear += (pixels[i] & 255) < 128 ? 1 : 0;
 		}
-		return clear * 200 > pixels.length / 4;
+		return clear / (pixels.length / 4f);
 	}
 
 	/** Coordinate of a corner in cubes. */
@@ -332,6 +347,7 @@ public final class Cubes {
 			if (main[t] != THREAD || floor(at(t, 0, 0)) < lower[0] || floor(at(t, 0, 0)) >= upper[0] || floor(at(t, 0, 1)) < lower[1] || floor(at(t, 0, 1)) >= upper[1]) {
 				continue;
 			}
+			flat[parts[t]] = true;
 			Out out = outs[parts[t]] == null ? outs[parts[t]] = new Out() : outs[parts[t]];
 			for (int corner = 0; corner < 3; corner++) {
 				out.room();
@@ -832,6 +848,9 @@ public final class Cubes {
 				to.indices[first + i] = out.indices[i] + base;
 			}
 			Mesh.Part part = from.parts.get(p);
+			if (flat[p]) {
+				to.flat.set(to.parts.size());
+			}
 			to.parts.add(new Mesh.Part(part.slot(), part.material(), first, out.used));
 			base += out.count;
 			first += out.used;

@@ -39,6 +39,8 @@ public final class Mesh {
 	public boolean shiny;
 	/** Cubes to a metre when {@link Cubes} built it, otherwise 0. */
 	public int cubes;
+	/** Numbers of the parts that stayed flat there, as wire does. */
+	public final java.util.BitSet flat = new java.util.BitSet();
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
 

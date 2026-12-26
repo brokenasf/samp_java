@@ -54,6 +54,10 @@ vec4 pixelated() {
     // The average of the square, not one of its many texels.
     float grow = cell / sqrt(max(min(a, c), 1e-12));
     vec4 square = textureGrad(Sampler0, uv, ux * max(grow, 1.0) * 0.7, uy * max(grow, 1.0) * 0.7);
+    if (cubes > 63.0) {
+        // A wire thinner than a square still fills it.
+        square.a = min(square.a * 2.5, 1.0);
+    }
     return mix(texture(Sampler0, texCoord0), square, near);
 }
 

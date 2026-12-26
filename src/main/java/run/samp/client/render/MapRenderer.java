@@ -106,6 +106,8 @@ public final class MapRenderer implements AutoCloseable {
 	/** Cubes are drawn up to so many of their sides away; farther they are smaller than a pixel or two. */
 	private static final float CUBES_SEEN = 640;
 	private static final float LEAST_SEEN = 25;
+	/** Pixels to a metre of wire and bars, for the shader; thinner ones would vanish in bigger squares. */
+	private static final int NETTING = 64;
 	/** Models with a bigger radius are cut into tiles of this side, metres. */
 	private static final float BIG = 45;
 	private static final int TILE = 64;
@@ -534,7 +536,7 @@ public final class MapRenderer implements AutoCloseable {
 		return textures;
 	}
 
-	/** Vertices of cubes belong to one material each. */
+	/** Vertices of cubes belong to one material each. For the shader: cubes to a metre, and 128 in the lattice of the world. */
 	private Loaded pack(Entry entry, Mesh mesh, Map<String, Texture> textures) {
 		if (mesh.indices.length == 0) {
 			return new Loaded(entry, null, null, null, Map.of());
@@ -546,16 +548,20 @@ public final class MapRenderer implements AutoCloseable {
 		for (int i = 0; i < count; i++) {
 			corners[i] = i;
 		}
-		for (Mesh.Part part : mesh.parts) {
+		int lattice = mesh.cubes | (entry.shape != null && entry.shape.world ? 128 : 0);
+		byte[] lattices = new byte[count];
+		for (int p = 0; p < mesh.parts.size(); p++) {
+			Mesh.Part part = mesh.parts.get(p);
 			Mesh.Material m = part.material();
 			int tint = m.red() | m.green() << 8 | m.blue() << 16 | m.alpha() << 24;
 			byte polish = (byte) (!mesh.shiny ? 0 : glossy(m) ? GLOSSY : MATTE);
 			for (int i = part.first(); i < part.first() + part.count(); i++) {
 				tints[mesh.indices[i]] = tint;
 				finish[mesh.indices[i]] = polish;
+				lattices[mesh.indices[i]] = (byte) (mesh.flat.get(p) ? NETTING : lattice);
 			}
 		}
-		return pack(entry, mesh, textures, corners, tints, finish, count, mesh.indices);
+		return pack(entry, mesh, textures, corners, tints, finish, lattices, count, mesh.indices);
 	}
 
 	/** Paint, bare metal and glass of a vehicle; tyres, seats and lamps have textures of their own. */
@@ -593,16 +599,15 @@ public final class MapRenderer implements AutoCloseable {
 					}
 				}
 			}
-			return pack(entry, mesh, textures, corners, tints, finish, count, indexes);
+			return pack(entry, mesh, textures, corners, tints, finish, new byte[count], count, indexes);
 		} catch (RuntimeException error) {
 			Samp.LOG.warn("Cannot load {}", entry.model.name(), error);
 			return new Loaded(entry, null, null, null, Map.of());
 		}
 	}
 
-	private static Loaded pack(Entry entry, Mesh mesh, Map<String, Texture> textures, int[] corners, int[] tints, byte[] finish, int count, int[] indexes) {
-		// For the shader: cubes to a metre, and whether they lie in the lattice of the world.
-		int lattice = mesh.cubes | (entry.shape != null && entry.shape.world ? 128 : 0);
+	private static Loaded pack(Entry entry, Mesh mesh, Map<String, Texture> textures, int[] corners, int[] tints, byte[] finish, byte[] lattices,
+			int count, int[] indexes) {
 		ByteBuffer vertices = MemoryUtil.memAlloc(count * VERTEX_BYTES);
 		for (int k = 0; k < count; k++) {
 			int i = corners[k];
@@ -620,7 +625,7 @@ public final class MapRenderer implements AutoCloseable {
 				// The day is drawn at half its strength at night; this is what the night has over it.
 				int light = i * 4 + c < mesh.night.length && c < 3
 						? Math.max(0, (mesh.night[i * 4 + c] & 255) - Math.min(255, (mesh.colours[i * 4 + c] & 255) + AMBIENT) / 2) : 0;
-				vertices.put((byte) (c == 3 ? lattice : light * (tints[k] >>> c * 8 & 255) / 255));
+				vertices.put((byte) (c == 3 ? lattices[k] : light * (tints[k] >>> c * 8 & 255) / 255));
 			}
 		}
 		ByteBuffer indices = MemoryUtil.memAlloc(mesh.indices.length * 4);

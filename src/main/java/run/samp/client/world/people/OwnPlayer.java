@@ -513,7 +513,7 @@ public final class OwnPlayer {
 		Vec3 wish = wish(player);
 		boolean jump = client.options.keyJump.isDown();
 		Vec3 motion = player.getDeltaMovement();
-		carriedBy = guard.active() && stance.strikes() ? front().scale(stance.lunge()) : Vec3.ZERO;
+		carriedBy = guard.active() && stance.strikes() ? front().scale(Math.min(stance.lunge(), people.room(player.position(), front()))) : Vec3.ZERO;
 		if (player.onGround() && !drive.active() && !acting().busy()) {
 			manoeuvre(wanted, crouched, stance);
 		}

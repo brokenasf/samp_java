@@ -6,6 +6,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -134,6 +135,8 @@ public final class People {
 	private final Objects objects;
 	final Physics physics;
 	private final Map<Integer, Person> players = new HashMap<>();
+	/** Two bodies of the game touch at this distance, metres. */
+	private static final double TOUCH = 0.7;
 	private final Map<Integer, Person> actors = new HashMap<>();
 	private final GtaMap map;
 	private final Animations animations;
@@ -229,6 +232,24 @@ public final class People {
 
 	public Map<Integer, Person> byId() {
 		return players;
+	}
+
+	/** Metres that somebody can go this way before touching the body of a player or an actor. */
+	public double room(Vec3 from, Vec3 way) {
+		double room = Double.MAX_VALUE;
+		for (Map<Integer, Person> some : List.of(players, actors)) {
+			for (Person person : some.values()) {
+				if (person.body == null || person.vehicle >= 0) {
+					continue;
+				}
+				Vec3 rest = person.body.position().subtract(from);
+				double ahead = rest.dot(way);
+				if (ahead > 0 && Math.abs(rest.y) < 1.5 && rest.subtract(way.scale(ahead)).horizontalDistance() < TOUCH) {
+					room = Math.min(room, Math.max(0, ahead - TOUCH));
+				}
+			}
+		}
+		return room;
 	}
 
 	public Map<Integer, Person> actorsById() {

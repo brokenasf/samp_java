@@ -164,7 +164,9 @@ public final class OwnStateTest extends Ride {
 		expect((last().keys & 8) != 0, "no key of the sprint");
 		context.getInput().releaseKey(InputConstants.KEY_LSHIFT);
 		context.getInput().releaseKey(options -> options.keyUp);
-		context.waitTicks(15);
+		context.waitTicks(8);
+		expect(name(last().clip).startsWith("ped:run_stop"), "no skid after the sprint: " + name(last().clip));
+		context.waitTicks(25);
 		is("stands", "ped:idle_stance", MOVING, 0);
 		context.getInput().holdKey(InputConstants.KEY_LALT);
 		hold(options -> options.keyUp, 15);

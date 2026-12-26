@@ -74,6 +74,47 @@ public final class Cubes {
 		}
 	}
 
+	/** The same shape with every triangle lit as a flat panel; pixels: how many to a metre its paint has. */
+	public static Mesh panels(Mesh from, int pixels) {
+		Mesh to = new Mesh();
+		int count = from.indices.length;
+		to.positions = new float[count * 3];
+		to.coords = new float[count * 2];
+		to.normals = new float[count * 3];
+		to.colours = new byte[count * 4];
+		to.indices = new int[count];
+		for (int i = 0; i < count; i++) {
+			int at = from.indices[i];
+			to.indices[i] = i;
+			for (int c = 0; c < 3; c++) {
+				to.positions[i * 3 + c] = from.positions[at * 3 + c];
+			}
+			System.arraycopy(from.coords, at * 2, to.coords, i * 2, 2);
+			System.arraycopy(from.colours, at * 4, to.colours, i * 4, 4);
+		}
+		for (int t = 0; t < count; t += 3) {
+			float[] e = new float[3];
+			float[] f = new float[3];
+			float[] old = new float[3];
+			for (int c = 0; c < 3; c++) {
+				e[c] = to.positions[t * 3 + 3 + c] - to.positions[t * 3 + c];
+				f[c] = to.positions[t * 3 + 6 + c] - to.positions[t * 3 + c];
+				old[c] = from.normals[from.indices[t] * 3 + c];
+			}
+			float[] n = cross(e, f);
+			float length = (float) Math.sqrt(dot(n, n)) * (dot(n, old) < 0 ? -1 : 1);
+			for (int i = 0; i < 9; i++) {
+				to.normals[t * 3 + i] = length == 0 ? old[i % 3] : n[i % 3] / length;
+			}
+		}
+		to.parts.addAll(from.parts);
+		to.lamps.addAll(from.lamps);
+		to.radius = from.radius;
+		to.shiny = from.shiny;
+		to.cubes = pixels;
+		return to;
+	}
+
 	private Cubes(Mesh from, Map<String, Texture> textures, float size, float[] phase, boolean small) {
 		this.from = from;
 		this.size = size;
@@ -636,9 +677,10 @@ public final class Cubes {
 		}
 		if (!baked) {
 			// The slant of the surface still shows a little.
-			float x = normals[own * 3] * 0.45f + (axis == 0 ? sign : 0);
-			float y = normals[own * 3 + 1] * 0.45f + (axis == 1 ? sign : 0);
-			float z = normals[own * 3 + 2] * 0.45f + (axis == 2 ? sign : 0);
+			float slant = 0.15f;
+			float x = normals[own * 3] * slant + (axis == 0 ? sign : 0);
+			float y = normals[own * 3 + 1] * slant + (axis == 1 ? sign : 0);
+			float z = normals[own * 3 + 2] * slant + (axis == 2 ? sign : 0);
 			float length = (float) Math.sqrt(x * x + y * y + z * z);
 			out.normals[n * 3] = x / length;
 			out.normals[n * 3 + 1] = y / length;

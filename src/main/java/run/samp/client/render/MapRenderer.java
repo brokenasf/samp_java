@@ -105,7 +105,6 @@ public final class MapRenderer implements AutoCloseable {
 	private static final int KEEP_CUBES = 600;
 	/** Cubes are drawn up to so many of their sides away; farther they are smaller than a pixel or two. */
 	private static final float CUBES_SEEN = 640;
-	private static final float[] NOWHERE = new float[3];
 	/** Texels taken along a surface seen at a low angle. */
 	private static final int ANISOTROPY = 8;
 	/** Last byte of a normal of a vehicle: rubber and seats, then paint and glass. */
@@ -368,7 +367,7 @@ public final class MapRenderer implements AutoCloseable {
 	/** Side of the cubes of a model, metres. */
 	private static float side(Entry entry, boolean indoors) {
 		if (entry.model.look() != null) {
-			return entry.radius > 7 ? 1 / 8f : 1 / 16f;
+			return 1 / 16f;
 		}
 		if (entry.radius < 2.5f) {
 			return 1 / 16f;
@@ -409,9 +408,7 @@ public final class MapRenderer implements AutoCloseable {
 			straight &= Math.abs(value) < 0.001f || Math.abs(value) > 0.999f;
 		}
 		if (!straight) {
-			// The parts of a vehicle fit together where they rest.
-			float[] rest = entry.model.look() == null ? NOWHERE : map.vehicle(entry.model).rest(entry.model.look());
-			return new Shape(entry.model, false, phase(rest[0]), phase(rest[1]), phase(rest[2]));
+			return new Shape(entry.model, false, 0, 0, 0);
 		}
 		int[] phase = new int[3];
 		for (int c = 0; c < 3; c++) {
@@ -432,7 +429,8 @@ public final class MapRenderer implements AutoCloseable {
 			Map<String, Texture> textures = textures(entry.model, mesh);
 			Shape shape = entry.shape;
 			long start = System.nanoTime();
-			Mesh built = Cubes.build(mesh, textures, side, new float[] {shape.x / 256f, shape.y / 256f, shape.z / 256f}, side < 1 / 4f);
+			// Steps would eat the shape of a vehicle; it gets flat panels with paint in pixels.
+			Mesh built = entry.model.look() != null ? Cubes.panels(mesh, Math.round(1 / side)) : Cubes.build(mesh, textures, side, new float[] {shape.x / 256f, shape.y / 256f, shape.z / 256f}, side < 1 / 4f);
 			Samp.LOG.debug("{} r {} side {}: {} -> {} triangles in {} ms", entry.model.name(), mesh.radius, side, mesh.indices.length / 3,
 					built.indices.length / 3, (System.nanoTime() - start) / 1_000_000);
 			return pack(entry, built, textures);

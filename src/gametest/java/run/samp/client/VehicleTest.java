@@ -50,6 +50,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			objects();
 			curves();
 			sunk();
+			hanging();
 			standing();
 			camera();
 			speeds();
@@ -699,6 +700,24 @@ public final class VehicleTest implements FabricClientGameTest {
 				server.push(165, new Bits().u16(79));
 				context.waitTicks(5);
 			}
+		}
+	}
+
+	/** An empty vehicle that the server puts into the air comes down on its wheels by itself. */
+	private void hanging() {
+		float road = RUNWAY - 1;
+		for (int model : new int[] {515, 411, 522}) {
+			float ride = context.computeOnClient(client -> Samp.session().map().vehicle(Samp.session().map().models.get(model)).ride);
+			server.push(164, FakeServer.vector(new Bits().u16(79).u32(model), 1930, -2494, road + ride + 3).f32(0).u8(1).u8(3).f32(1000).raw(new byte[27]).u32(-1).u32(-1));
+			context.waitTicks(70);
+			for (int i = 0; i < 2; i++) {
+				double off = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - road - ride;
+				check(Math.abs(off) < 0.06, model + " hangs " + off + " m over the road");
+				server.push(159, FakeServer.vector(new Bits().u16(79), 1930, -2494, road + ride + 3));
+				context.waitTicks(70);
+			}
+			server.push(165, new Bits().u16(79));
+			context.waitTicks(5);
 		}
 	}
 

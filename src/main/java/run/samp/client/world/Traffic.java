@@ -62,6 +62,9 @@ public final class Traffic {
 	/** Ticks from one blow of the horn to the next. */
 	private static final int ALARM_BEAT = 15;
 	private static final int DOOR_TIME = 25;
+	/** Ticks before a vehicle in the air falls: the objects of the server it may stand on come after it. */
+	private static final int HANGING = 20;
+	private static final double HOVER = 0.1;
 	private static final int BONNET = 0;
 	private static final int BOOT = 1;
 	private static final int FIRST_SEAT_DOOR = 2;
@@ -156,6 +159,8 @@ public final class Traffic {
 		private float steering;
 		/** Rolls without a driver because of this player. */
 		private boolean loose;
+		/** Ticks since the server has put it somewhere. */
+		private int put;
 		private int synced;
 		private boolean solid;
 		/** Ticks during which bodies pass through. */
@@ -471,7 +476,10 @@ public final class Traffic {
 			}
 			case 147 -> health(vehicle, in.real());
 			case 149 -> unhitch(vehicle);
-			case 159 -> vehicle.motion.place(in.vector());
+			case 159 -> {
+				vehicle.motion.place(in.vector());
+				vehicle.put = 0;
+			}
 			case 160 -> vehicle.motion.face(in.real());
 			default -> {
 				vehicle.objective = in.u8() != 0;
@@ -862,6 +870,9 @@ public final class Traffic {
 				smoke(vehicle);
 				continue;
 			}
+			if (++vehicle.put == HANGING && !driver && !vehicle.loose && hangs(vehicle)) {
+				vehicle.loose = true;
+			}
 			if (vehicle.loose && !driver) {
 				vehicle.motion.move(Controls.NONE, false, vehicle.shell.tyres);
 				soak(vehicle);
@@ -904,6 +915,18 @@ public final class Traffic {
 			}
 		}
 		return false;
+	}
+
+	/** Whether an empty vehicle was put over the ground: it falls on its wheels as any other thing. */
+	private boolean hangs(Vehicle vehicle) {
+		Kind kind = vehicle.type.kind;
+		if (kind == Kind.BOAT || kind == Kind.TRAIN || vehicle.tractor != null || vehicle.motion.silent() < HANGING) {
+			return false;
+		}
+		// Its own body must not count as the ground.
+		solid(vehicle, false);
+		Vector3f at = vehicle.motion.at;
+		return at.z - vehicle.type.ride - physics.floor(at.x, -at.y, at.z) > HOVER;
 	}
 
 	private void solid(Vehicle vehicle, boolean on) {

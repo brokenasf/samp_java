@@ -133,7 +133,11 @@ public final class VehicleModel {
 	/** The body for swimming; null for what is no boat. */
 	public @Nullable Hull hull() {
 		Handling.Boat boat = kind == Kind.BOAT ? garage.boat(garage.type(model.id())) : null;
-		return boat == null || handling.wheels() == null ? null : new Hull(handling, boat, model.id(), low, high);
+		if (boat == null || handling.wheels() == null || collision == null) {
+			return null;
+		}
+		float[] box = collision.box;
+		return new Hull(handling, boat, model.id(), new float[] {box[0], box[1], box[2]}, new float[] {box[3], box[4], box[5]});
 	}
 
 	/** The body on its springs for driving on wheels; null for what has none. */

@@ -14,8 +14,13 @@ public final class Collision {
 	/** Number in data/surfinfo.dat for every triangle. */
 	public final byte[] surfaces;
 	public final float radius;
+	/** Box in the head of the model: the lowest corner, then the highest. */
+	public final float[] box = new float[6];
 
-	private Collision(Builder shape) {
+	private Collision(Builder shape, ByteBuffer in, int bounds) {
+		for (int i = 0; i < box.length; i++) {
+			box[i] = in.getFloat(bounds + i * 4);
+		}
 		triangles = shape.values;
 		surfaces = shape.surfaces;
 		float far = 0;
@@ -39,7 +44,7 @@ public final class Collision {
 			String name = Archive.text(data.duplicate().position(at + 8), 22);
 			if (size > 32) {
 				ByteBuffer body = data.slice(at, size).order(ByteOrder.LITTLE_ENDIAN);
-				out.put(name, new Collision(version == 1 ? first(body) : later(body)));
+				out.put(name, version == 1 ? new Collision(first(body), body, 48) : new Collision(later(body), body, 32));
 			}
 			at += size;
 		}

@@ -12,11 +12,13 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
+import net.minecraft.util.Mth;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 
+import run.samp.client.world.SampPlayer;
 import run.samp.client.ui.ClassScreen;
 import run.samp.client.world.People;
 import run.samp.client.world.people.Gait;
@@ -152,8 +154,20 @@ public final class PeopleTest implements FabricClientGameTest {
 		context.waitTicks(20);
 		check(context.computeOnClient(client -> {
 			People people = Samp.session().people();
-			return people.player(1).body.isPassenger() && people.player(2).body.isPassenger() && !people.player(3).body.isPassenger();
+			return people.player(1).body.sits() && people.player(2).body.sits() && !people.player(3).body.sits();
 		}), "the wrong player sits");
+		// The head of a passenger follows their camera, but not farther than a neck turns; with the camera behind it looks ahead.
+		for (int[] turn : new int[][] {{0, 0}, {45, 45}, {100, 70}, {180, 0}, {-45, -45}}) {
+			double yaw = Math.toRadians(context.computeOnClient(client -> Samp.session().people().player(1).body.yBodyRot) + turn[0]);
+			server.packet(new Bits().u8(203).u16(1).u8(18).f32((float) -Math.sin(yaw)).f32((float) -Math.cos(yaw)).f32(0).f32(0).f32(0).f32(0).f32(0)
+					.u8(0).u8(0));
+			context.waitTicks(20);
+			float head = context.computeOnClient(client -> {
+				SampPlayer body = Samp.session().people().player(1).body;
+				return Mth.wrapDegrees(body.yHeadRot - body.yBodyRot);
+			});
+			check(Math.abs(head - turn[1]) < 2, "the head of a passenger is turned by " + head + " with the camera at " + turn[0]);
+		}
 		context.runOnClient(client -> client.options.setCameraType(CameraType.THIRD_PERSON_FRONT));
 		shot("people-seats", 20);
 		context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));

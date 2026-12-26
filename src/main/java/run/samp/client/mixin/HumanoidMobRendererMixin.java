@@ -12,14 +12,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import run.samp.client.Samp;
 import run.samp.client.session.Session;
+import run.samp.client.world.SampPlayer;
 
 @Mixin(HumanoidMobRenderer.class)
 abstract class HumanoidMobRendererMixin {
-	/** The own player sits in a vehicle that Minecraft knows nothing about. */
+	/** People sit in vehicles that Minecraft knows nothing about. */
 	@Inject(method = "extractHumanoidRenderState", at = @At("TAIL"))
 	private static void sampworld$sit(LivingEntity entity, HumanoidRenderState state, float partialTicks, ItemModelResolver items, CallbackInfo call) {
 		Session session = Samp.session();
-		if (session != null && session.isLocal(entity) && session.riding()) {
+		if (session != null && session.isLocal(entity) && session.riding() || entity instanceof SampPlayer player && player.sits()) {
 			state.isPassenger = true;
 		}
 	}

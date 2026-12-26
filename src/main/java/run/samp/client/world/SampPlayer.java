@@ -55,6 +55,8 @@ public final class SampPlayer extends RemotePlayer {
 	private static final double AIR = 0.03;
 	/** How far the head turns away from the body, in degrees. */
 	private static final float NECK = 70;
+	/** A camera farther behind does not turn the head at all. */
+	private static final float BEHIND = 120;
 	private static final int KEY_FIRE = 4;
 	private static final int KEY_SPRINT = 8;
 	private static final int KEY_JUMP = 32;
@@ -184,10 +186,9 @@ public final class SampPlayer extends RemotePlayer {
 		shrink(this, vehicle, place);
 	}
 
-	/** Gives the riding pose. */
-	@Override
-	public boolean isPassenger() {
-		return seated || super.isPassenger();
+	/** On a seat. Minecraft must not take the body for a passenger: it leaves those to their vehicles and does not tick them. */
+	public boolean sits() {
+		return seated;
 	}
 
 	/** Vehicles of the game are no entities, so a seated body has nothing above it; vanilla would look for that under the crosshair. */
@@ -249,7 +250,8 @@ public final class SampPlayer extends RemotePlayer {
 		float head = 0;
 		float up = 0;
 		if (gaze != null) {
-			head = Math.clamp(Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z)) - getYRot()), -NECK, NECK);
+			float aside = Mth.wrapDegrees((float) Math.toDegrees(Math.atan2(-gaze.x, gaze.z)) - getYRot());
+			head = Math.abs(aside) > BEHIND ? 0 : Math.clamp(aside, -NECK, NECK);
 			up = (float) -Math.toDegrees(Math.atan2(gaze.y, gaze.horizontalDistance()));
 		}
 		setYHeadRot(getYHeadRot() + Mth.wrapDegrees(getYRot() + head - getYHeadRot()) * 0.5f);

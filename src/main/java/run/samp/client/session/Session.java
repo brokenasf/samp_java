@@ -312,6 +312,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return renderer != null && renderer.settled() && overlay != null && overlay.settled();
 	}
 
+	/** Triangles of the map in memory: smooth ones and those of cubes. */
+	public String triangles() {
+		return java.util.Arrays.toString(renderer.triangles());
+	}
+
 	public void draw(GuiGraphicsExtractor graphics) {
 		if (!entered && LoadingArt.wanted()) {
 			// The empty world behind is covered until the server has answered.

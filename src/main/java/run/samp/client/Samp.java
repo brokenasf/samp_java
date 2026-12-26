@@ -45,6 +45,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import run.samp.client.render.Atmosphere;
+import run.samp.client.render.MapRenderer;
 import run.samp.client.session.Session;
 import run.samp.client.sound.MenuMusic;
 import run.samp.client.ui.LoadingArt;
@@ -98,6 +99,7 @@ public final class Samp implements ClientModInitializer {
 			MenuMusic.load(game);
 		}
 		Atmosphere.load();
+		MapRenderer.load();
 		KeyMappingHelper.registerKeyMapping(PASSENGER);
 		KeyMappingHelper.registerKeyMapping(MAP);
 		ClientTickEvents.START_CLIENT_TICK.register(client -> {

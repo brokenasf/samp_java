@@ -17,13 +17,61 @@ layout(location = 1) in vec4 vertexColor;
 layout(location = 2) in vec3 ray;
 layout(location = 3) in vec4 direction;
 layout(location = 4) in vec3 night;
+layout(location = 5) in vec3 place;
+layout(location = 6) flat in float cubes;
 
 layout(location = 0) out vec4 fragColor;
 
 // ModelOffset: light of the hour. ColorModulator: 1 for cut-out surfaces, fog start, fog end, alpha below which a pixel is dropped.
-// TextureMat columns: direction of the sun and its strength; upper sky; lower sky; share of the night colours.
+// TextureMat columns: direction of the sun and its strength; upper sky; lower sky; share of the night colours, and the eye in the lattice, below 0 for the smooth world.
+// Pixels of Minecraft: 16 to a metre.
+const float PIXELS = 16.0;
+
+// The texture as squares of one colour each.
+vec4 pixelated() {
+    vec3 px = dFdx(place);
+    vec3 py = dFdy(place);
+    vec2 ux = dFdx(texCoord0);
+    vec2 uy = dFdy(texCoord0);
+    float a = dot(px, px);
+    float b = dot(px, py);
+    float c = dot(py, py);
+    float whole = a * c - b * b;
+    float cell = 1.0 / PIXELS;
+    float near = 1.0 - smoothstep(0.5, 1.0, sqrt(max(a, c)) / cell);
+    if (near <= 0.0 || whole <= 1e-20) {
+        return texture(Sampler0, texCoord0);
+    }
+    // The normal points to the eye. The surface may lie exactly on the lattice; from a little inside the squares do not flicker.
+    vec3 face = normalize(cross(px, py));
+    vec3 inside = place - face * 0.003;
+    vec3 back = (floor(inside * PIXELS) + 0.5) * cell - inside;
+    float ax = dot(back, px);
+    float ay = dot(back, py);
+    vec2 steps = vec2(ax * c - ay * b, ay * a - ax * b) / whole;
+    vec2 uv = texCoord0 + ux * steps.x + uy * steps.y;
+    // The average of the square, not one of its many texels.
+    float grow = cell / sqrt(max(min(a, c), 1e-12));
+    vec4 square = textureGrad(Sampler0, uv, ux * max(grow, 1.0) * 0.7, uy * max(grow, 1.0) * 0.7);
+    return mix(texture(Sampler0, texCoord0), square, near);
+}
+
+float chance(vec3 cell) {
+    vec3 p = fract(mod(cell, 256.0) * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
+}
+
 void main() {
-    vec4 image = texture(Sampler0, texCoord0);
+    bool cubic = TextureMat[3].y > -0.5;
+    vec4 image = cubic ? pixelated() : texture(Sampler0, texCoord0);
+    if (cubic && cubes > 0.5) {
+        // No two cubes are quite alike.
+        vec3 face = normalize(cross(dFdx(place), dFdy(place)));
+        float size = length(fwidth(place)) * cubes;
+        float tone = chance(floor((place - face * 0.004) * cubes)) - 0.5;
+        image.rgb *= 1.0 + tone * 0.18 * (1.0 - smoothstep(0.3, 1.0, size));
+    }
     vec4 color = image * vertexColor;
 #ifdef ATMOSPHERE
     vec3 slope = cross(dFdx(ray), dFdy(ray));

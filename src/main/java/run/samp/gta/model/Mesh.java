@@ -37,6 +37,8 @@ public final class Mesh {
 	public float radius;
 	/** Painted metal catches more light than walls. */
 	public boolean shiny;
+	/** Cubes to a metre when {@link Cubes} built it, otherwise 0. */
+	public int cubes;
 
 	private static final Pattern HIDDEN = Pattern.compile(".*_(dam|l1|l2|vlo)|extra\\d|.*gunflash.*");
 
@@ -88,6 +90,19 @@ public final class Mesh {
 		}
 		mesh.measure();
 		return mesh;
+	}
+
+	/** The colours of the model make this part transparent. */
+	public static boolean soft(Mesh mesh, Part part) {
+		if (part.material.alpha < 250) {
+			return true;
+		}
+		for (int i = part.first; i < part.first + part.count; i++) {
+			if ((mesh.colours[mesh.indices[i] * 4 + 3] & 255) < 250) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Call once after the last geometry. */

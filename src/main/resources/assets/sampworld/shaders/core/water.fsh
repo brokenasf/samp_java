@@ -13,15 +13,19 @@ uniform sampler2D ShadowSampler;
 #endif
 
 // Metres of the game: x to the east, y to the north.
-layout(location = 0) in vec2 place;
+layout(location = 0) in vec2 spot;
 // From the eye to the water, in axes of Minecraft.
 layout(location = 1) in vec3 ray;
 
 layout(location = 0) out vec4 fragColor;
 
 // TextureMat columns: direction of the sun and its strength; upper sky and time; lower sky and rain; water and its opacity.
-// ColorModulator: fog start, fog end. ModelOffset: light of the hour.
+// ColorModulator: fog start, fog end, 1 for a world in cubes. ModelOffset: light of the hour.
 const float TEXEL = 1.5 / 256.0;
+// Squares to a metre near the eye.
+const float PIXELS = 4.0;
+
+vec2 place;
 
 float height(vec2 uv) {
     return dot(texture(Sampler0, uv).rgb, vec3(0.333));
@@ -53,6 +57,7 @@ void main() {
     float time = TextureMat[1].w;
     float rain = TextureMat[2].w;
     float away = length(ray);
+    place = ColorModulator.b > 0.5 ? mix((floor(spot * PIXELS) + 0.5) / PIXELS, spot, smoothstep(0.3, 1.0, length(fwidth(spot)) * PIXELS)) : spot;
     vec3 look = ray / away;
 
     // Three turned layers of different sizes do not repeat together.

@@ -609,6 +609,16 @@ public final class VehicleModel {
 		return mesh;
 	}
 
+	/** Where a part of the vehicle has its origin while it rests. */
+	public float[] rest(Look look) {
+		int door = DOORS.indexOf(look.part());
+		if (look.part().equals(Look.WHOLE) || look.part().equals(Look.BODY) || look.part().startsWith(TUNED)) {
+			return new float[3];
+		}
+		float[] frame = whole(door >= 0 ? doorFrames.get(door) : index(look.part()));
+		return new float[] {frame[9], frame[10], frame[11]};
+	}
+
 	/** Mesh of a wheel from the tuning shop, a metre across. */
 	private Mesh wheel(Look look, GtaMap.Model part) {
 		Mesh mesh = new Mesh();

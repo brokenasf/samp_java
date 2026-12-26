@@ -60,6 +60,7 @@ import run.samp.gta.map.GtaMap.Model;
 import run.samp.gta.map.GtaMap.Placement;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
+import run.samp.gta.model.Cubes;
 import run.samp.gta.model.Mesh;
 import run.samp.gta.model.Texture;
 
@@ -101,11 +102,32 @@ public final class MapRenderer implements AutoCloseable {
 	private static final long UPLOAD_LIMIT = 12_000_000;
 	/** Frames after which an unseen model leaves video memory. */
 	private static final int KEEP = 1800;
+	private static final int KEEP_CUBES = 600;
+	/** Cubes are drawn up to so many of their sides away; farther they are smaller than a pixel or two. */
+	private static final float CUBES_SEEN = 640;
+	private static final float[] NOWHERE = new float[3];
 	/** Texels taken along a surface seen at a low angle. */
 	private static final int ANISOTROPY = 8;
 	/** Last byte of a normal of a vehicle: rubber and seats, then paint and glass. */
 	private static final int MATTE = 64;
 	private static final int GLOSSY = 127;
+
+	private static final String KEY = "graphics";
+	private static boolean cubic = true;
+
+	/** Takes the choice of the settings: the world in cubes or as San Andreas has it. */
+	public static void load() {
+		cubic = !Samp.setting(KEY, "cubes").equals("gta");
+	}
+
+	public static boolean cubic() {
+		return cubic;
+	}
+
+	public static void cubic(boolean on) {
+		cubic = on;
+		Samp.store(KEY, on ? "cubes" : "gta");
+	}
 
 	/** With the light and the air of {@link Atmosphere}. */
 	private static RenderPipeline lit(String name, String shader) {
@@ -179,8 +201,16 @@ public final class MapRenderer implements AutoCloseable {
 	private record Loaded(Entry entry, Mesh mesh, ByteBuffer vertices, ByteBuffer indices, Map<String, Texture> textures) {
 	}
 
+	/** A model in cubes, in the lattice of the world or with a corner of its own at the origin; the lattice is moved by so many 1/256 metres. */
+	private record Shape(Model model, boolean world, int x, int y, int z) {
+	}
+
 	private static final class Entry {
 		final Model model;
+		/** Null for the original shape. */
+		final @Nullable Shape shape;
+		/** How the original turns into cubes; asked for when it first comes near. */
+		@Nullable Entry cubes;
 		GpuBuffer vertices;
 		GpuBuffer indices;
 		List<Part> parts = List.of();
@@ -194,8 +224,9 @@ public final class MapRenderer implements AutoCloseable {
 		final List<List<Placement>> casting = List.of(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
 		final int[] shadow = new int[3];
 
-		Entry(Model model) {
+		Entry(Model model, @Nullable Shape shape) {
 			this.model = model;
+			this.shape = shape;
 		}
 	}
 
@@ -209,8 +240,17 @@ public final class MapRenderer implements AutoCloseable {
 		thread.setPriority(Thread.MIN_PRIORITY);
 		return thread;
 	});
+	private final ExecutorService builders = Executors.newFixedThreadPool(Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 6), task -> {
+		Thread thread = new Thread(task, "San Andreas cubes");
+		thread.setDaemon(true);
+		thread.setPriority(Thread.MIN_PRIORITY);
+		return thread;
+	});
 	private final ConcurrentLinkedQueue<Loaded> loaded = new ConcurrentLinkedQueue<>();
 	private final Map<Model, Entry> entries = new HashMap<>();
+	/** How many times the map has a model. */
+	private final Map<Model, Integer> copies = new HashMap<>();
+	private final Map<Shape, Entry> cubes = new HashMap<>();
 	private final Map<String, Image> images = new HashMap<>();
 	/** Textures of the server by dictionary and name; null for those that the game does not have. */
 	private final Map<String, @Nullable Image> overrides = new HashMap<>();
@@ -229,6 +269,7 @@ public final class MapRenderer implements AutoCloseable {
 	private MappableRingBuffer instances;
 	private int instanceCount;
 	private int frame;
+	private Vec3 eye = Vec3.ZERO;
 	private long lastFrame = System.nanoTime();
 	private final GpuSampler sampler;
 	private final @Nullable Image waves;
@@ -238,6 +279,7 @@ public final class MapRenderer implements AutoCloseable {
 	public MapRenderer(GtaMap map, Weather weather) {
 		this.map = map;
 		this.weather = weather;
+		map.placements.forEach(placement -> copies.merge(placement.model, 1, Integer::sum));
 		atmosphere = new Atmosphere(this, map, weather);
 		ByteBuffer pixel = MemoryUtil.memAlloc(4).putInt(-1).flip();
 		GpuDevice device = RenderSystem.getDevice();
@@ -293,7 +335,16 @@ public final class MapRenderer implements AutoCloseable {
 
 	/** True once everything requested so far has been drawn at least once. */
 	public boolean settled() {
-		return !entries.isEmpty() && entries.values().stream().allMatch(e -> e.ready);
+		return !entries.isEmpty() && entries.values().stream().allMatch(e -> e.ready) && cubes.values().stream().allMatch(e -> e.ready);
+	}
+
+	/** Triangles in memory: of the original models and of their cubes. */
+	public long[] triangles() {
+		return new long[] {count(entries.values()), count(cubes.values())};
+	}
+
+	private static long count(Collection<Entry> of) {
+		return of.stream().filter(e -> e.vertices != null).mapToLong(e -> e.indices.size() / 12).sum();
 	}
 
 	public int visibleObjects() {
@@ -305,13 +356,125 @@ public final class MapRenderer implements AutoCloseable {
 	private Entry request(Model model) {
 		Entry entry = entries.get(model);
 		if (entry == null) {
-			entry = new Entry(model);
+			entry = new Entry(model, null);
 			entries.put(model, entry);
 			Entry target = entry;
 			workers.execute(() -> loaded.add(load(target)));
 		}
 		entry.used = frame;
 		return entry;
+	}
+
+	/** Side of the cubes of a model, metres. */
+	private static float side(Entry entry, boolean indoors) {
+		if (entry.model.look() != null) {
+			return entry.radius > 7 ? 1 / 8f : 1 / 16f;
+		}
+		if (entry.radius < 2.5f) {
+			return 1 / 16f;
+		}
+		return entry.radius < 9 || indoors ? 1 / 8f : 1 / 4f;
+	}
+
+	/** The cubes of a placement when it is near and they are ready, otherwise the entry itself. */
+	private Entry cubic(Entry entry, Placement placement, Vec3 eye) {
+		if (!cubic || entry.vertices == null) {
+			return entry;
+		}
+		float side = side(entry, placement.area != 0 || weather.indoors());
+		double away = Math.sqrt(distance(placement, eye)) - entry.radius;
+		if (away > side * CUBES_SEEN) {
+			return entry;
+		}
+		Shape shape = shape(entry, placement, side);
+		if (entry.cubes == null || !entry.cubes.shape.equals(shape)) {
+			Entry made = cubes.get(shape);
+			if (made == null) {
+				made = new Entry(entry.model, shape);
+				cubes.put(shape, made);
+				Entry target = made;
+				builders.execute(() -> loaded.add(cubes(target, side)));
+			}
+			entry.cubes = made;
+		}
+		entry.cubes.used = frame;
+		return entry.cubes.ready && entry.cubes.vertices != null ? entry.cubes : entry;
+	}
+
+	/** Big things that stand straight share the lattice of the world, so that neighbours fit together. */
+	private Shape shape(Entry entry, Placement placement, float side) {
+		Transform t = placement.transform;
+		boolean straight = side == 1 / 4f && !(placement instanceof SampObject.Custom) && copies.get(entry.model) == 1;
+		for (float value : t.m) {
+			straight &= Math.abs(value) < 0.001f || Math.abs(value) > 0.999f;
+		}
+		if (!straight) {
+			// The parts of a vehicle fit together where they rest.
+			float[] rest = entry.model.look() == null ? NOWHERE : map.vehicle(entry.model).rest(entry.model.look());
+			return new Shape(entry.model, false, phase(rest[0]), phase(rest[1]), phase(rest[2]));
+		}
+		int[] phase = new int[3];
+		for (int c = 0; c < 3; c++) {
+			float along = t.m[c * 3] * t.x + t.m[c * 3 + 1] * t.y + t.m[c * 3 + 2] * t.z;
+			phase[c] = phase(along);
+		}
+		return new Shape(entry.model, true, phase[0], phase[1], phase[2]);
+	}
+
+	/** Cubes of every size fit into a metre. */
+	private static int phase(float place) {
+		return Math.floorMod(Math.round(place * 256), 256);
+	}
+
+	private Loaded cubes(Entry entry, float side) {
+		try {
+			Mesh mesh = map.mesh(entry.model);
+			Map<String, Texture> textures = textures(entry.model, mesh);
+			Shape shape = entry.shape;
+			long start = System.nanoTime();
+			Mesh built = Cubes.build(mesh, textures, side, new float[] {shape.x / 256f, shape.y / 256f, shape.z / 256f}, side < 1 / 4f);
+			Samp.LOG.debug("{} r {} side {}: {} -> {} triangles in {} ms", entry.model.name(), mesh.radius, side, mesh.indices.length / 3,
+					built.indices.length / 3, (System.nanoTime() - start) / 1_000_000);
+			return pack(entry, built, textures);
+		} catch (RuntimeException error) {
+			Samp.LOG.warn("No cubes for {}", entry.model.name(), error);
+			return new Loaded(entry, null, null, null, Map.of());
+		}
+	}
+
+	private Map<String, Texture> textures(Model model, Mesh mesh) {
+		Map<String, Texture> textures = new HashMap<>();
+		for (Mesh.Part part : mesh.parts) {
+			String name = part.material().texture();
+			if (name != null && !textures.containsKey(name)) {
+				textures.put(name, map.texture(model.txd(), name));
+			}
+		}
+		return textures;
+	}
+
+	/** Vertices of cubes belong to one material each. */
+	private Loaded pack(Entry entry, Mesh mesh, Map<String, Texture> textures) {
+		if (mesh.indices.length == 0) {
+			return new Loaded(entry, null, null, null, Map.of());
+		}
+		int count = mesh.positions.length / 3;
+		int[] tints = new int[count];
+		byte[] finish = new byte[count];
+		int[] corners = new int[count];
+		for (int i = 0; i < count; i++) {
+			corners[i] = i;
+		}
+		for (Mesh.Part part : mesh.parts) {
+			Mesh.Material m = part.material();
+			int tint = m.red() | m.green() << 8 | m.blue() << 16 | m.alpha() << 24;
+			byte polish = (byte) (!mesh.shiny ? 0 : glossy(m) ? GLOSSY : MATTE);
+			for (int i = part.first(); i < part.first() + part.count(); i++) {
+				tints[mesh.indices[i]] = tint;
+				finish[mesh.indices[i]] = polish;
+			}
+		}
+		return pack(entry, mesh, textures, corners, tints, finish, count, mesh.indices);
 	}
 
 	/** Paint, bare metal and glass of a vehicle; tyres, seats and lamps have textures of their own. */
@@ -326,7 +489,7 @@ public final class MapRenderer implements AutoCloseable {
 			if (mesh == null || mesh.indices.length == 0) {
 				return new Loaded(entry, null, null, null, Map.of());
 			}
-			Map<String, Texture> textures = new HashMap<>();
+			Map<String, Texture> textures = textures(entry.model, mesh);
 			// A corner shared by two materials is stored once for each of them.
 			int[] corners = new int[mesh.indices.length];
 			int[] tints = new int[mesh.indices.length];
@@ -336,9 +499,6 @@ public final class MapRenderer implements AutoCloseable {
 			Map<Corner, Integer> known = new HashMap<>();
 			for (Mesh.Part part : mesh.parts) {
 				Mesh.Material m = part.material();
-				if (m.texture() != null && !textures.containsKey(m.texture())) {
-					textures.put(m.texture(), map.texture(entry.model.txd(), m.texture()));
-				}
 				byte polish = (byte) (!mesh.shiny ? 0 : glossy(m) ? GLOSSY : MATTE);
 				for (int i = part.first(); i < part.first() + part.count(); i++) {
 					int tint = m.red() | m.green() << 8 | m.blue() << 16 | m.alpha() << 24;
@@ -351,35 +511,41 @@ public final class MapRenderer implements AutoCloseable {
 					}
 				}
 			}
-			ByteBuffer vertices = MemoryUtil.memAlloc(count * VERTEX_BYTES);
-			for (int k = 0; k < count; k++) {
-				int i = corners[k];
-				vertices.putFloat(mesh.positions[i * 3]).putFloat(mesh.positions[i * 3 + 1]).putFloat(mesh.positions[i * 3 + 2]);
-				vertices.putFloat(mesh.coords[i * 2]).putFloat(mesh.coords[i * 2 + 1]);
-				for (int c = 0; c < 4; c++) {
-					int light = Math.min(255, (mesh.colours[i * 4 + c] & 255) + (c < 3 ? AMBIENT : 0));
-					vertices.put((byte) (light * (tints[k] >>> c * 8 & 255) / 255));
-				}
-				for (int c = 0; c < 3; c++) {
-					vertices.put((byte) Math.round(mesh.normals[i * 3 + c] * 127));
-				}
-				vertices.put(finish[k]);
-				for (int c = 0; c < 4; c++) {
-					// The day is drawn at half its strength at night; this is what the night has over it.
-					int light = i * 4 + c < mesh.night.length && c < 3
-							? Math.max(0, (mesh.night[i * 4 + c] & 255) - Math.min(255, (mesh.colours[i * 4 + c] & 255) + AMBIENT) / 2) : 0;
-					vertices.put((byte) (light * (tints[k] >>> c * 8 & 255) / 255));
-				}
-			}
-			ByteBuffer indices = MemoryUtil.memAlloc(mesh.indices.length * 4);
-			for (int index : indexes) {
-				indices.putInt(index);
-			}
-			return new Loaded(entry, mesh, vertices.flip(), indices.flip(), textures);
+			return pack(entry, mesh, textures, corners, tints, finish, count, indexes);
 		} catch (RuntimeException error) {
 			Samp.LOG.warn("Cannot load {}", entry.model.name(), error);
 			return new Loaded(entry, null, null, null, Map.of());
 		}
+	}
+
+	private static Loaded pack(Entry entry, Mesh mesh, Map<String, Texture> textures, int[] corners, int[] tints, byte[] finish, int count, int[] indexes) {
+		// For the shader: cubes to a metre, and whether they lie in the lattice of the world.
+		int lattice = mesh.cubes | (entry.shape != null && entry.shape.world ? 128 : 0);
+		ByteBuffer vertices = MemoryUtil.memAlloc(count * VERTEX_BYTES);
+		for (int k = 0; k < count; k++) {
+			int i = corners[k];
+			vertices.putFloat(mesh.positions[i * 3]).putFloat(mesh.positions[i * 3 + 1]).putFloat(mesh.positions[i * 3 + 2]);
+			vertices.putFloat(mesh.coords[i * 2]).putFloat(mesh.coords[i * 2 + 1]);
+			for (int c = 0; c < 4; c++) {
+				int light = Math.min(255, (mesh.colours[i * 4 + c] & 255) + (c < 3 ? AMBIENT : 0));
+				vertices.put((byte) (light * (tints[k] >>> c * 8 & 255) / 255));
+			}
+			for (int c = 0; c < 3; c++) {
+				vertices.put((byte) Math.round(mesh.normals[i * 3 + c] * 127));
+			}
+			vertices.put(finish[k]);
+			for (int c = 0; c < 4; c++) {
+				// The day is drawn at half its strength at night; this is what the night has over it.
+				int light = i * 4 + c < mesh.night.length && c < 3
+						? Math.max(0, (mesh.night[i * 4 + c] & 255) - Math.min(255, (mesh.colours[i * 4 + c] & 255) + AMBIENT) / 2) : 0;
+				vertices.put((byte) (c == 3 ? lattice : light * (tints[k] >>> c * 8 & 255) / 255));
+			}
+		}
+		ByteBuffer indices = MemoryUtil.memAlloc(mesh.indices.length * 4);
+		for (int index : indexes) {
+			indices.putInt(index);
+		}
+		return new Loaded(entry, mesh, vertices.flip(), indices.flip(), textures);
 	}
 
 	private void upload() {
@@ -419,18 +585,9 @@ public final class MapRenderer implements AutoCloseable {
 				image = images.computeIfAbsent(key, k -> image(k, texture));
 				image.users++;
 			}
-			boolean soft = material.alpha() < 250 || softVertices(mesh, part);
+			boolean soft = Mesh.soft(mesh, part);
 			entry.parts.add(new Part(part.slot(), part.first(), part.count(), key, image, soft));
 		}
-	}
-
-	private static boolean softVertices(Mesh mesh, Mesh.Part part) {
-		for (int i = part.first(); i < part.first() + part.count(); i++) {
-			if ((mesh.colours[mesh.indices[i] * 4 + 3] & 255) < 250) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	private static Image image(String name, Texture source) {
@@ -450,8 +607,18 @@ public final class MapRenderer implements AutoCloseable {
 	}
 
 	private void evict() {
-		entries.values().removeIf(entry -> {
-			if (!entry.ready || frame - entry.used < KEEP) {
+		evict(entries.values(), KEEP);
+		evict(cubes.values(), KEEP_CUBES);
+		for (Entry entry : entries.values()) {
+			if (entry.cubes != null && !cubes.containsKey(entry.cubes.shape)) {
+				entry.cubes = null;
+			}
+		}
+	}
+
+	private void evict(Collection<Entry> from, int age) {
+		from.removeIf(entry -> {
+			if (!entry.ready || frame - entry.used < age) {
 				return false;
 			}
 			free(entry);
@@ -491,7 +658,7 @@ public final class MapRenderer implements AutoCloseable {
 			}
 			casters.get(square).clear();
 		}
-		Vec3 eye = camera.pos;
+		eye = camera.pos;
 		if (Atmosphere.on()) {
 			atmosphere.begin(camera);
 		}
@@ -502,7 +669,7 @@ public final class MapRenderer implements AutoCloseable {
 				if (distance(placement, eye) < range * range) {
 					Entry entry = request(placement.model);
 					placement.shown = entry.ready;
-					show(entry, placement, camera.cullFrustum);
+					show(cubic(entry, placement, eye), placement, camera.cullFrustum);
 				}
 			}
 		}
@@ -526,7 +693,7 @@ public final class MapRenderer implements AutoCloseable {
 				} else if (object.stale != null) {
 					entry = request(object.stale);
 				}
-				show(entry, object, camera.cullFrustum);
+				show(cubic(entry, object, eye), object, camera.cullFrustum);
 			}
 		}
 		write(eye);
@@ -750,7 +917,7 @@ public final class MapRenderer implements AutoCloseable {
 			atmosphere.bind(pass);
 		}
 		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
-				new Vector4f(weather.fogStart(), weather.fogEnd(), 0, 0), weather.light(), surroundings));
+				new Vector4f(weather.fogStart(), weather.fogEnd(), cubic ? 1 : 0, 0), weather.light(), surroundings));
 		pass.setVertexBuffer(0, waterVertices.slice());
 		pass.setVertexBuffer(1, matrices.slice((long) instanceCount * INSTANCE_BYTES, INSTANCE_BYTES));
 		pass.setUniform("Sampler0", (waves == null ? white : waves).view, sampler);
@@ -788,7 +955,13 @@ public final class MapRenderer implements AutoCloseable {
 
 	/** Models have no use for the colour of the water; they take the share of their night colours from there. */
 	private Matrix4f dark(Matrix4f surroundings) {
-		return new Matrix4f(surroundings).setColumn(3, new Vector4f(Atmosphere.on() ? weather.night() : 0, 0, 0, 0));
+		return new Matrix4f(surroundings).setColumn(3, new Vector4f(Atmosphere.on() ? weather.night() : 0,
+				cubic ? within(eye.x) : -1, within(eye.y), within(eye.z)));
+	}
+
+	/** The place in a block of 64 metres, enough for the shader to find the lattice of the world. */
+	private static float within(double value) {
+		return (float) (value - Math.floor(value / 64) * 64);
 	}
 
 	private static @Nullable Override override(Part part, Placement placement) {
@@ -844,8 +1017,11 @@ public final class MapRenderer implements AutoCloseable {
 	@java.lang.Override
 	public void close() {
 		workers.shutdownNow();
+		builders.shutdownNow();
 		entries.values().forEach(this::free);
 		entries.clear();
+		cubes.values().forEach(this::free);
+		cubes.clear();
 		for (Image image : overrides.values()) {
 			if (image != null) {
 				image.close();

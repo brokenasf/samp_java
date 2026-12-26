@@ -132,9 +132,15 @@ public final class NickScreen extends Screen {
 	}
 
 	@Override
+	public void extractBackground(GuiGraphicsExtractor graphics) {
+		super.extractBackground(graphics);
+		Look.panel(graphics, width / 2 - 114, height / 2 - 48, 228, locked ? 130 : 102);
+	}
+
+	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
-		graphics.centeredText(font, title, width / 2, height / 2 - 44, -1);
-		graphics.centeredText(font, address, width / 2, height / 2 - 28, 0xFFA0A0A0);
+		graphics.text(font, title, width / 2 - 104, height / 2 - 40, Look.TITLE, false);
+		graphics.text(font, font.plainSubstrByWidth(address, 208), width / 2 - 104, height / 2 - 26, Look.TITLE, false);
 	}
 }

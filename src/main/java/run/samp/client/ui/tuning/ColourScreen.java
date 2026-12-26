@@ -1,7 +1,6 @@
 package run.samp.client.ui.tuning;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.platform.Window;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -9,7 +8,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-import run.samp.client.ui.textdraw.Quads;
+import run.samp.client.ui.Look;
 import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.client.world.tuning.Tuning;
 import run.samp.gta.map.GtaMap;
@@ -18,10 +17,10 @@ import run.samp.gta.map.GtaMap;
 public final class ColourScreen extends Screen {
 	private static final int SIDE = 8;
 	private static final float CELL = 25.7f;
-	private static final float GAP = 2;
+	/** The panel around the colours, in units of the interface. */
+	private static final int EDGE = 7;
 	private static final float HEAD = 20;
 	private static final int OPAQUE = 0xFF000000;
-	private static final int BACK = 0xC8000000;
 	private static final int WHITE = 0xFFFFFFFF;
 
 	private final Tuning tuning;
@@ -91,27 +90,30 @@ public final class ColourScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
-		fill(graphics, 0, -HEAD, SIDE * CELL, SIDE * CELL, BACK);
+		int left = across(0);
+		int title = Math.round(page.menu().y() * height / Textdraws.GRID_HEIGHT);
+		Look.panel(graphics, left - EDGE, title - EDGE, across(SIDE) - left + 2 * EDGE, down(SIDE) - title + 2 * EDGE);
+		graphics.text(font, page.menu().title(), left + 1, title, Look.TITLE, false);
 		for (int i = 0; i < page.palette().length; i++) {
-			float x = i % SIDE * CELL;
-			float y = i / SIDE * CELL;
+			int x = across(i % SIDE);
+			int y = down(i / SIDE);
+			int w = across(i % SIDE + 1) - x;
+			int h = down(i / SIDE + 1) - y;
+			Look.inset(graphics, x, y, w, h, OPAQUE | map.colour(page.palette()[i]));
 			if (i == selected) {
-				fill(graphics, x, y, x + CELL, y + CELL, WHITE);
+				graphics.outline(x, y, w, h, WHITE);
+				graphics.outline(x + 1, y + 1, w - 2, h - 2, OPAQUE);
 			}
-			fill(graphics, x + GAP, y + GAP, x + CELL - GAP, y + CELL - GAP, OPAQUE | map.colour(page.palette()[i]));
 		}
-		graphics.text(font, page.menu().title(), Math.round((page.menu().x() + 3 * GAP) * width / Textdraws.GRID_WIDTH),
-				Math.round((page.menu().y() + HEAD / 2) * height / Textdraws.GRID_HEIGHT - font.lineHeight / 2f), WHITE);
 	}
 
-	/** Corners are counted from the first colour. */
-	private void fill(GuiGraphicsExtractor graphics, float left, float top, float right, float bottom, int colour) {
-		Window window = minecraft.getWindow();
-		float sx = window.getWidth() / Textdraws.GRID_WIDTH;
-		float sy = window.getHeight() / Textdraws.GRID_HEIGHT;
-		float x = page.menu().x();
-		float y = page.menu().y() + HEAD;
-		Quads.fill(graphics, (x + left) * sx, (y + top) * sy, (x + right) * sx, (y + bottom) * sy, colour);
+	/** Left edge of a column and upper edge of a row of colours in units of the interface. */
+	private int across(int column) {
+		return Math.round((page.menu().x() + column * CELL) * width / Textdraws.GRID_WIDTH);
+	}
+
+	private int down(int row) {
+		return Math.round((page.menu().y() + HEAD + row * CELL) * height / Textdraws.GRID_HEIGHT);
 	}
 
 	@Override

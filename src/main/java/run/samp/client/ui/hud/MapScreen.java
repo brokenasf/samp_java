@@ -8,6 +8,7 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.session.Session;
+import run.samp.client.ui.Look;
 import run.samp.client.ui.Words;
 
 /** The map of the pause menu: dragged by the mouse, zoomed by the wheel, with zones, icons and players. The right button puts a mark. */
@@ -15,6 +16,9 @@ public final class MapScreen extends Screen {
 	private static final float EDGE = 3000;
 	private static final float MOST_ZOOM = 12;
 	private static final float SAME = 30;
+	/** The paper around the picture. */
+	private static final int EDGE_WIDTH = 14;
+	private static final int PAPER = 2;
 
 	private final Hud hud;
 	private final Session session;
@@ -53,8 +57,11 @@ public final class MapScreen extends Screen {
 		}
 		float w = minecraft.getWindow().getWidth() / 2f;
 		float h = minecraft.getWindow().getHeight() / 2f;
-		hud.map(graphics, new Radar.View(w, h, w, h, east, north, scale(), 0, false), minecraft.player);
-		graphics.centeredText(font, Words.of("map.help"), width / 2, height - 14, -1);
+		Look.paper(graphics, 0, 0, width, height, PAPER);
+		float edge = EDGE_WIDTH * gui();
+		hud.map(graphics, new Radar.View(w, h, w - edge, h - edge, east, north, scale(), 0, false), minecraft.player);
+		String help = Words.of("map.help");
+		graphics.text(font, help, (width - font.width(help)) / 2, height - EDGE_WIDTH + 2, Look.TITLE, false);
 	}
 
 	@Override

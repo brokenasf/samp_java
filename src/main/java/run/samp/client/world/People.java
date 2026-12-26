@@ -148,6 +148,11 @@ public final class People {
 		own = person(-1, nick);
 	}
 
+	/** Number of the skin for a portrait, or -1 for a player who has not been seen yet. */
+	public int face(Person person) {
+		return person != own && person.body == null && person.skin == 0 ? -1 : person.skin;
+	}
+
 	/** The walk of the skin, or that of CJ when the server wants it for everybody; see CPed::SetModelIndex. */
 	public Walks.Style style(Person person) {
 		return cjWalk ? walks.player : walks.of(person.skin);

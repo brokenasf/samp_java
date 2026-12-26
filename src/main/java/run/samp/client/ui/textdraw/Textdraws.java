@@ -44,6 +44,8 @@ public final class Textdraws implements AutoCloseable {
 	private static final float PADDING = 4;
 	private static final int LONGEST_TOKEN = 24;
 	private static final Pattern KEY_CODE = Pattern.compile("~k~~([^~]+)~");
+	/** Everything in a text that leaves no trace on the screen. */
+	private static final Pattern BLANK = Pattern.compile("(~[^~]*~|[_\\s])*");
 	private static final int[] AROUND = {-1, 0, 1, 0, 0, -1, 0, 1, -1, -1, 1, -1, -1, 1, 1, 1};
 	private static final Pattern SPRITE_NAME = Pattern.compile("([^:\\\\/]+):([^:\\\\/]+)");
 
@@ -54,6 +56,15 @@ public final class Textdraws implements AutoCloseable {
 
 		boolean solid() {
 			return right - left > 1 && bottom - top > 1;
+		}
+
+		boolean meets(Box other) {
+			return left < other.right && other.left < right && top < other.bottom && other.top < bottom;
+		}
+
+		Box with(@Nullable Box other) {
+			return other == null ? this
+					: new Box(Math.min(left, other.left), Math.min(top, other.top), Math.max(right, other.right), Math.max(bottom, other.bottom));
 		}
 
 		boolean contains(float x, float y) {
@@ -70,6 +81,8 @@ public final class Textdraws implements AutoCloseable {
 		Box box = new Box(0, 0, 0, 0);
 		/** Clickable area; an inverted one catches nothing, as in the original client. */
 		Box target = box;
+		/** What is really painted; null when nothing can be seen. */
+		@Nullable Box ink;
 
 		Item(Textdraw draw) {
 			this.draw = draw;
@@ -143,16 +156,50 @@ public final class Textdraws implements AutoCloseable {
 		return hit;
 	}
 
-	/** The pointer is in window pixels; null when the selection has no cursor now. */
-	public void draw(GuiGraphicsExtractor graphics, float @Nullable [] pointer) {
+	/** Whether something visible lies in an area given in window pixels. */
+	public boolean covers(float left, float top, float right, float bottom) {
+		fit();
+		Box area = new Box(left, top, right, bottom);
+		return items.values().stream().anyMatch(item -> item.ink != null && item.ink.meets(area));
+	}
+
+	/** Measures what is new or was made for another size of the window. */
+	private void fit() {
 		Window window = Minecraft.getInstance().getWindow();
 		float sx = window.getWidth() / GRID_WIDTH;
 		float sy = window.getHeight() / GRID_HEIGHT;
 		for (Item item : items.values()) {
 			if (item.sx != sx || item.sy != sy) {
 				measure(item, sx, sy);
+				item.ink = ink(item);
 			}
 		}
+	}
+
+	private static @Nullable Box ink(Item item) {
+		Textdraw draw = item.draw;
+		if (draw.style() >= SPRITE) {
+			return draw.colour() >>> 24 == 0 ? null : Box.of(item.box.left, item.box.top, item.box.right, item.box.bottom);
+		}
+		if (item.layout == null) {
+			return null;
+		}
+		Box ink = draw.box() && item.box.solid() && draw.boxColour() >>> 24 != 0 ? item.box : null;
+		if (draw.colour() >>> 24 == 0 || BLANK.matcher(draw.text()).matches()) {
+			return ink;
+		}
+		float y = draw.y() * item.sy;
+		for (Lettering.Line line : item.layout.lines()) {
+			float x = left(draw, draw.x() * item.sx, line.width);
+			ink = new Box(x, y, x + line.width, y + item.layout.rise() * Lettering.PITCH).with(ink);
+			y += item.layout.rise() * Lettering.PITCH;
+		}
+		return ink;
+	}
+
+	/** The pointer is in window pixels; null when the selection has no cursor now. */
+	public void draw(GuiGraphicsExtractor graphics, float @Nullable [] pointer) {
+		fit();
 		if (pictures.size() > PICTURES) {
 			evict();
 		}

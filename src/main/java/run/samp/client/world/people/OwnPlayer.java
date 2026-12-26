@@ -42,6 +42,8 @@ public final class OwnPlayer {
 	private static final double VANILLA_SNEAK = 0.3;
 	/** Depth of the feet of a swimmer at the surface. */
 	private static final double FLOAT = 1.35;
+	/** CPlayerPed::HandlePlayerBreath, 0x60A8D0: a chest of 1000 empties by 50 in a second under water and fills twice as fast. */
+	private static final float BREATH = 1f / 20 / TICKS;
 	private static final double WATER_GRIP = 0.25;
 	private static final double WATER_LIFT = 0.1;
 	private static final double AIR_GRIP = 0.15;
@@ -95,6 +97,7 @@ public final class OwnPlayer {
 	/** Largest and smallest x, then y, of the area the server lets the player walk in. */
 	private float[] bounds = {LIMIT, -LIMIT, LIMIT, -LIMIT};
 	private int drunk;
+	private float breath = 1;
 	private int special;
 	private Vec3 last = Vec3.ZERO;
 	private Vec3 velocity = Vec3.ZERO;
@@ -231,12 +234,18 @@ public final class OwnPlayer {
 	public void spawned() {
 		act(0);
 		drunk = 0;
+		breath = 1;
 	}
 
 	/** Everything the server has set for the game mode. */
 	public void clear() {
 		spawned();
 		bounds = new float[] {LIMIT, -LIMIT, LIMIT, -LIMIT};
+	}
+
+	/** What is left of the breath, from 0 to 1. */
+	public float breath() {
+		return breath;
 	}
 
 	// ---------- before the body moves ----------
@@ -399,6 +408,7 @@ public final class OwnPlayer {
 		}
 		boolean grounded = player.onGround();
 		double depth = depth(player);
+		breath = Math.clamp(breath + (depth > FLOAT * 2 ? -BREATH : 2 * BREATH), 0, 1);
 		if (grounded) {
 			velocity = velocity.with(Direction.Axis.Y, surface == 0 ? 0 : velocity.y);
 			flight = way.horizontal();

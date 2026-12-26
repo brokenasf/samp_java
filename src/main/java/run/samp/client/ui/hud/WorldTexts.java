@@ -16,6 +16,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector4f;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.ui.Look;
 import run.samp.client.ui.NameTags;
 import run.samp.client.ui.Text;
 import run.samp.client.world.People;
@@ -31,7 +32,7 @@ final class WorldTexts {
 	private static final double HEAD = 2.3;
 	/** Rows between a name and the text over it, and the height of a name with both bars. */
 	private static final int GAP = 3;
-	private static final int NAME = 20;
+	private static final int NAME = 22;
 	/** Letters in a line of a bubble, and the shortest line that ends at a space. */
 	private static final int BUBBLE_WIDTH = 36;
 	private static final int BUBBLE_SHORT = 24;
@@ -190,7 +191,7 @@ final class WorldTexts {
 		int colour = rgb;
 		for (String line : lines) {
 			Component text = Text.parse(line, colour);
-			graphics.centeredText(font, text, x, y, -1);
+			Look.tag(graphics, font, text, x, y);
 			colour = Text.last(line, colour);
 			y += LINE;
 		}

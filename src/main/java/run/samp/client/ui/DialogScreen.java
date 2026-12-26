@@ -32,10 +32,16 @@ public final class DialogScreen extends Screen {
 	private static final int LONGEST_ANSWER = 128;
 	private static final int WHITE = 0xFFFFFF;
 	private static final int TEXT = 0xA9C4E4;
-	private static final int ROW = 11;
+	private static final int ROW = 12;
 	private static final int MARGIN = 8;
 	private static final int GAP = 12;
-	private static final int BAR = 3;
+	/** The panel around the dark area with the text, over which the title stands. */
+	private static final int EDGE = 7;
+	private static final int HEAD = 20;
+	private static final int FOOT = 34;
+	/** What the panel leaves free above and below. */
+	private static final int FREE = 10;
+	private static final int RULE = 0xFF5A5A5A;
 	private static final int BUTTON = 100;
 	private static final int NARROWEST = 2 * BUTTON + 24;
 
@@ -54,6 +60,8 @@ public final class DialogScreen extends Screen {
 	private int w;
 	private int h;
 	private int bottom;
+	/** The bar of the list is being dragged. */
+	private boolean dragged;
 
 	DialogScreen(Overlay overlay, Dialog dialog) {
 		super(Text.parse(dialog.title().substring(0, Math.min(LONGEST_TITLE, dialog.title().length())), WHITE));
@@ -95,28 +103,29 @@ public final class DialogScreen extends Screen {
 
 	@Override
 	protected void init() {
-		int widest = width - 20;
-		w = Math.max(NARROWEST, font.width(title) + 2 * MARGIN);
+		int widest = width - 20 - 2 * EDGE;
+		w = Math.clamp(font.width(title) + 2 * MARGIN, NARROWEST, Math.max(NARROWEST, widest));
+		int controls = (header == null ? 0 : ROW) + (typed() ? 26 : 0);
+		int most = Math.max(ROW, (height - HEAD - FOOT - FREE - controls) / ROW * ROW);
 		if (list()) {
 			measure();
-			w = Math.clamp(Arrays.stream(columns).sum() + 2 * MARGIN, Math.min(w, widest), widest);
 			h = rows.size() * ROW;
+			w = Math.clamp(Arrays.stream(columns).sum() + 2 * MARGIN + (h > most ? Look.BAR : 0), Math.min(w, widest), widest);
 		} else {
-			lines = font.split(Text.parse(dialog.body().replace("\r", "").replace("\t", "    "), TEXT), widest - 2 * MARGIN);
+			lines = font.split(Text.parse(dialog.body().replace("\r", "").replace("\t", "    "), TEXT), widest - 2 * MARGIN - Look.BAR);
 			for (FormattedCharSequence line : lines) {
-				w = Math.max(w, font.width(line) + 2 * MARGIN);
+				w = Math.max(w, font.width(line) + 2 * MARGIN + Look.BAR);
 			}
 			w = Math.min(w, widest);
 			h = lines.size() * ROW;
 		}
-		int controls = (header == null ? 0 : ROW) + (typed() ? 26 : 0);
-		h = Math.clamp(h, ROW, Math.max(ROW, (height - 64 - controls) / ROW * ROW));
-		y = (height - h - controls - 44) / 2 + 16;
+		h = Math.clamp(h, ROW, most);
+		y = (height - h - controls - HEAD - FOOT) / 2 + HEAD;
 		x = (width - w) / 2;
-		bottom = top() + h + 6;
+		bottom = top() + h + EDGE;
 		if (typed()) {
 			String old = input == null ? "" : input.getValue();
-			input = new EditBox(font, x + MARGIN, bottom, w - 2 * MARGIN, 18, title);
+			input = new EditBox(font, x, bottom, w, 20, title);
 			input.setMaxLength(LONGEST_ANSWER);
 			input.setValue(old);
 			if (dialog.style() == PASSWORD) {
@@ -222,10 +231,43 @@ public final class DialogScreen extends Screen {
 		return super.keyPressed(event);
 	}
 
+	private boolean inside(double mouseX, double mouseY) {
+		return mouseX >= x && mouseX < x + w - bar() && mouseY >= top() && mouseY < top() + h;
+	}
+
+	/** Width of the scroll bar, zero when everything is seen. */
+	private int bar() {
+		return count() > visible() ? Look.BAR : 0;
+	}
+
+	private void drag(double mouseY) {
+		scroll((int) Math.round((mouseY - top()) / h * count() - visible() / 2.0));
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		if (dragged) {
+			drag(event.y());
+			return true;
+		}
+		return super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		dragged = false;
+		return super.mouseReleased(event);
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean twice) {
+		dragged = event.isLeftMouse() && event.x() >= x + w - bar() && event.x() < x + w && event.y() >= top() && event.y() < top() + h;
+		if (dragged) {
+			drag(event.y());
+			return true;
+		}
 		int row = (int) Math.floor((event.y() - top()) / ROW);
-		if (list() && event.x() >= x && event.x() < x + w && row >= 0 && row < visible() && row + scroll < count()) {
+		if (list() && inside(event.x(), event.y()) && row + scroll < count()) {
 			boolean same = row + scroll == selected;
 			select(row + scroll);
 			if (twice && same) {
@@ -246,41 +288,38 @@ public final class DialogScreen extends Screen {
 
 	@Override
 	public void extractBackground(GuiGraphicsExtractor graphics) {
-		graphics.fill(x, y - 18, x + w, y - 4, 0xFF000000);
-		graphics.fill(x, y - 4, x + w, bottom + 26, 0xD0101418);
+		Look.panel(graphics, x - EDGE, y - HEAD, w + 2 * EDGE, bottom - y + HEAD + FOOT - EDGE);
+		Look.inset(graphics, x - 1, y - 1, w + 2, top() + h - y + 2);
 	}
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics) {
 		super.extractRenderState(graphics);
-		graphics.text(font, title, x + 6, y - 15, -1);
+		boolean coloured = title.getSiblings().stream().anyMatch(part -> part.getStyle().getColor().getValue() != WHITE);
+		Look.title(graphics, font, title, coloured, x + 3, y - 13);
 		if (header != null) {
 			row(graphics, header, y, TEXT);
+			graphics.horizontalLine(x, x + w - 1, top() - 1, RULE);
 		}
 		graphics.enableScissor(x, top(), x + w, top() + h);
 		for (int i = 0; i < visible() && i + scroll < count(); i++) {
 			int at = top() + i * ROW;
 			if (!list()) {
-				graphics.text(font, lines.get(i + scroll), x + MARGIN, at + 1, -1);
+				graphics.text(font, lines.get(i + scroll), x + MARGIN, at + 2, -1);
 				continue;
 			}
-			if (i + scroll == selected) {
-				graphics.fill(x + 4, at, x + w - 4, at + ROW, 0xFF7A1F1F);
-			}
+			boolean hovered = inside(graphics.mouseX(), graphics.mouseY()) && (graphics.mouseY() - top()) / ROW == i;
+			Look.row(graphics, x, at, w - bar(), ROW, i + scroll == selected, hovered);
 			row(graphics, rows.get(i + scroll), at, WHITE);
 		}
 		graphics.disableScissor();
-		if (count() > visible()) {
-			int size = Math.max(6, h * visible() / count());
-			int at = top() + (h - size) * scroll / (count() - visible());
-			graphics.fill(x + w - BAR, at, x + w, at + size, 0xFF808890);
-		}
+		Look.scroller(graphics, x + w - Look.BAR, top(), h, scroll, visible(), count());
 	}
 
 	private void row(GuiGraphicsExtractor graphics, String[] cells, int at, int colour) {
 		int left = x + MARGIN;
 		for (int i = 0; i < cells.length; i++) {
-			graphics.text(font, cell(cells[i], colour), left, at + 1, -1);
+			graphics.text(font, cell(cells[i], colour), left, at + 2, -1);
 			left += columns[i];
 		}
 	}

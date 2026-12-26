@@ -1,6 +1,9 @@
 package run.samp.client.world.combat;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.IntUnaryOperator;
+import java.util.stream.IntStream;
 
 import org.jspecify.annotations.Nullable;
 
@@ -9,12 +12,18 @@ import run.samp.net.raknet.Bits;
 /** Weapons of the own player in the thirteen slots of the game. */
 public final class Arsenal {
 	static final int SLOTS = 13;
+	/** Slots that Minecraft shows at once. */
+	public static final int SHOWN = 9;
 	/** Submachine guns. */
 	private static final int SMALL = 4;
 	private static final int GIFTS = 10;
 	private static final int LIMIT = 99_999;
 	private static final int REPEAT = 100;
 	static final int NOBODY = 0xFFFF;
+
+	/** A weapon in the row of slots; rounds is all its ammunition. */
+	public record Held(int weapon, int rounds) {
+	}
 
 	private final Guns guns;
 	/** Skill by weapon. */
@@ -112,10 +121,10 @@ public final class Arsenal {
 	}
 
 	void clear() {
-		java.util.Arrays.fill(weapons, 0);
-		java.util.Arrays.fill(total, 0);
-		java.util.Arrays.fill(clip, 0);
-		java.util.Arrays.fill(ready, 0);
+		Arrays.fill(weapons, 0);
+		Arrays.fill(total, 0);
+		Arrays.fill(clip, 0);
+		Arrays.fill(ready, 0);
 		slot = 0;
 	}
 
@@ -137,9 +146,27 @@ public final class Arsenal {
 		slot = at;
 	}
 
-	void select(int at) {
-		if (usable(at)) {
-			slot = at;
+	/** Slots of the game shown on the screen: the fists and what can be used, up to the held weapon when there are too many. */
+	private int[] shown() {
+		int[] all = IntStream.range(0, SLOTS).filter(this::usable).toArray();
+		int from = Math.max(0, Arrays.binarySearch(all, slot) - SHOWN + 1);
+		return Arrays.copyOfRange(all, from, Math.min(all.length, from + SHOWN));
+	}
+
+	public List<Held> row() {
+		return Arrays.stream(shown()).mapToObj(at -> new Held(weapons[at], total[at])).toList();
+	}
+
+	/** Place of the held weapon in the row, negative for one that has just run out. */
+	public int picked() {
+		return Arrays.binarySearch(shown(), slot);
+	}
+
+	/** Takes the weapon at a place of the row. */
+	void pick(int place) {
+		int[] shown = shown();
+		if (place < shown.length) {
+			slot = shown[place];
 		}
 	}
 

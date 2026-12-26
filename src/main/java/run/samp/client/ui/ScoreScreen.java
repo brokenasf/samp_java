@@ -9,9 +9,11 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import run.samp.client.session.Session;
 import run.samp.client.world.People;
+import run.samp.client.world.Skins;
 import run.samp.net.raknet.Bits;
 
 /** Players of the server with numbers, scores and pings; a double click tells the server about one of them. */
@@ -25,21 +27,27 @@ final class ScoreScreen extends Screen {
 	/** Left edges of the number, name, score and ping. */
 	private static final int[] COLUMNS = {8, 44, 240, 310};
 	private static final String[] TITLES = {"score.id", "score.name", "score.score", "score.ping"};
-	private static final int BACK = 0xC0101418;
-	private static final int LINE = 0x30FFFFFF;
-	private static final int TITLE = 0xFF95B0D0;
-	private static final int GREY = 0xFFBEBEBE;
+	/** The colours of the player list of Minecraft, darker behind, or the indicators show through. */
+	private static final int BACK = 0xD0000000;
+	private static final int LINE = 0x20FFFFFF;
+	private static final int HOVERED = 0x50FFFFFF;
+	private static final int TITLE = 0xFFFFFF55;
+	private static final int GREY = 0xFFAAAAAA;
+	/** Pings from which one bar less is lit. */
+	private static final int[] PINGS = {150, 300, 600, 1000};
 
 	private final Session session;
 	private final People people;
+	private final Skins skins;
 	private final String server;
 	private long asked;
 	private int first;
 
-	ScoreScreen(Session session, People people, String server) {
+	ScoreScreen(Session session, People people, Skins skins, String server) {
 		super(Component.literal(Words.of("score.title")));
 		this.session = session;
 		this.people = people;
+		this.skins = skins;
 		this.server = server;
 	}
 
@@ -83,25 +91,33 @@ final class ScoreScreen extends Screen {
 		int top = top();
 		int shown = Math.min(visible(), rows.size());
 		first = Math.clamp(first, 0, rows.size() - shown);
-		graphics.fill(left, top, left + WIDTH, top + HEAD + visible() * ROW + 4, BACK);
-		graphics.text(font, font.plainSubstrByWidth(server, WIDTH - 110), left + 8, top + 7, GREY);
-		String count = Words.of("score.count", rows.size());
-		graphics.text(font, count, left + WIDTH - 8 - font.width(count), top + 7, GREY);
+		graphics.fill(left - 1, top, left + WIDTH + 1, top + HEAD + shown * ROW, BACK);
+		graphics.centeredText(font, font.plainSubstrByWidth(server, WIDTH - 16), width / 2, top + 2, -1);
+		graphics.centeredText(font, Words.of("score.count", rows.size()), width / 2, top + 12, GREY);
 		for (int i = 0; i < TITLES.length; i++) {
-			graphics.text(font, Words.of(TITLES[i]), left + COLUMNS[i], top + HEAD - 12, TITLE);
+			graphics.text(font, Words.of(TITLES[i]), left + COLUMNS[i], top + HEAD - 11, TITLE);
 		}
 		for (int i = 0; i < shown; i++) {
 			People.Person person = rows.get(first + i);
 			int y = top + HEAD + i * ROW;
-			if (row(mouseX, mouseY) == i) {
-				graphics.fill(left, y, left + WIDTH, y + ROW, LINE);
-			}
+			graphics.fill(left, y, left + WIDTH, y + ROW - 1, row(mouseX, mouseY) == i ? HOVERED : LINE);
+			Look.face(graphics, skins.portrait(people.face(person)), left + COLUMNS[1] - Look.FACE - 3, y + 1);
+			Look.sprite(graphics, ping(person.ping), left + WIDTH - 20, y + 1, 10, 8);
 			int colour = 0xFF000000 | person.colour;
 			String[] cells = {String.valueOf(Math.max(0, person.id)), person.name, String.valueOf(person.score), String.valueOf(person.ping)};
 			for (int c = 0; c < cells.length; c++) {
 				graphics.text(font, cells[c], left + COLUMNS[c], y + 2, colour);
 			}
 		}
+		Look.scroller(graphics, left + WIDTH - Look.BAR, top + HEAD, shown * ROW, first, shown, rows.size());
+	}
+
+	private static Identifier ping(int ping) {
+		int bars = 5;
+		for (int slow : PINGS) {
+			bars -= ping >= slow ? 1 : 0;
+		}
+		return Identifier.withDefaultNamespace("icon/ping_" + bars);
 	}
 
 	private int row(double x, double y) {

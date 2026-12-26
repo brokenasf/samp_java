@@ -116,9 +116,9 @@ public final class WeaponTest implements FabricClientGameTest {
 		context.getInput().scroll(-1);
 		context.waitTicks(2);
 		check(context.computeOnClient(client -> Samp.session().combat().arsenal.weapon()) == 0, "the wheel leads from the last weapon to the fists");
-		context.getInput().pressKey(options -> options.keyHotbarSlots[2]);
+		context.getInput().pressKey(options -> options.keyHotbarSlots[1]);
 		context.waitTicks(2);
-		check(context.computeOnClient(client -> Samp.session().combat().arsenal.weapon()) == DEAGLE, "key 3 takes the pistol");
+		check(context.computeOnClient(client -> Samp.session().combat().arsenal.weapon()) == DEAGLE, "key 2 takes the first weapon, the pistol");
 		server.push(145, new Bits().u8(DEAGLE).u16(50));
 		server.push(67, new Bits().u32(M4));
 		context.waitTicks(4);

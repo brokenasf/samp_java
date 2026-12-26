@@ -290,7 +290,7 @@ public final class Combat {
 		for (int i = 0; i < Inventory.getSelectionSize(); i++) {
 			while (options.keyHotbarSlots[i].consumeClick()) {
 				if (allowed && !riding) {
-					arsenal.select(i);
+					arsenal.pick(i);
 				}
 			}
 		}

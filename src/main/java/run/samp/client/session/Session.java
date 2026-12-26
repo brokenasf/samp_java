@@ -324,7 +324,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return;
 		}
 		if (overlay != null) {
-			overlay.draw(graphics, bare() || client.player == null ? null : new Hud.Status(health, armour, money, hour, minute, combat));
+			overlay.draw(graphics, bare() || client.player == null ? null : new Hud.Status(health, armour, body.breath(), money, hour, minute, combat));
 		}
 	}
 

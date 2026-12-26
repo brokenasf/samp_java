@@ -3,7 +3,6 @@ package run.samp.client.ui;
 import java.util.function.IntConsumer;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import com.mojang.blaze3d.platform.Window;
 
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -11,7 +10,6 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
-import run.samp.client.ui.textdraw.Quads;
 import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.net.message.HudMessages.Column;
 import run.samp.net.message.HudMessages.Menu;
@@ -20,10 +18,11 @@ import run.samp.net.message.HudMessages.Menu;
 public final class MenuScreen extends Screen {
 	private static final int PITCH = 20;
 	private static final int PADDING = 6;
+	/** The panel around the rows in units of the interface. */
+	private static final int EDGE = 6;
 	/** Rows of the title and the column headers. */
 	private static final int HEAD = 2;
 	private static final int WHITE = 0xFFFFFFFF;
-	private static final int HEADER = 0xFFE1E1E1;
 	private static final int DISABLED = 0xFF8C8C8C;
 
 	private final IntConsumer choose;
@@ -111,14 +110,17 @@ public final class MenuScreen extends Screen {
 		for (Column column : menu.columns()) {
 			rows = Math.max(rows, column.cells().size());
 		}
-		fill(graphics, 0, rows + HEAD, 0xC8000000);
+		int x = across(menu.x());
+		int w = across(right()) - x;
+		Look.panel(graphics, x - EDGE, down(0) - EDGE, w + 2 * EDGE, down(rows + HEAD) - down(0) + 2 * EDGE);
+		Look.inset(graphics, x - 1, down(HEAD) - 1, w + 2, down(rows + HEAD) - down(HEAD) + 2);
 		if (selected >= 0) {
-			fill(graphics, selected + HEAD, 1, 0xA06478AA);
+			Look.row(graphics, x, down(selected + HEAD), w, down(selected + HEAD + 1) - down(selected + HEAD), true, false);
 		}
-		text(graphics, menu.title(), menu.x(), 0, WHITE);
+		text(graphics, menu.title(), menu.x(), 0, Look.TITLE);
 		float left = menu.x();
 		for (Column column : menu.columns()) {
-			text(graphics, column.header(), left, 1, HEADER);
+			text(graphics, column.header(), left, 1, Look.TITLE);
 			for (int row = 0; row < column.cells().size(); row++) {
 				text(graphics, column.cells().get(row), left, row + HEAD, menu.selectable(row) ? WHITE : DISABLED);
 			}
@@ -126,18 +128,18 @@ public final class MenuScreen extends Screen {
 		}
 	}
 
-	private void fill(GuiGraphicsExtractor graphics, int row, int rows, int colour) {
-		Window window = minecraft.getWindow();
-		float sx = window.getWidth() / Textdraws.GRID_WIDTH;
-		float sy = window.getHeight() / Textdraws.GRID_HEIGHT;
-		float top = menu.y() + row * PITCH;
-		Quads.fill(graphics, menu.x() * sx, top * sy, right() * sx, (top + rows * PITCH) * sy, colour);
+	/** Places of the 640x448 screen in units of the interface. */
+	private int across(float x) {
+		return Math.round(x * width / Textdraws.GRID_WIDTH);
+	}
+
+	/** Upper edge of a row, those of the title and the headers included. */
+	private int down(int row) {
+		return Math.round((menu.y() + row * PITCH) * height / Textdraws.GRID_HEIGHT);
 	}
 
 	private void text(GuiGraphicsExtractor graphics, String text, float left, int row, int colour) {
-		float x = (left + PADDING) * width / Textdraws.GRID_WIDTH;
-		float y = (menu.y() + (row + 0.5f) * PITCH) * height / Textdraws.GRID_HEIGHT - font.lineHeight / 2f;
-		graphics.text(font, text, Math.round(x), Math.round(y), colour);
+		graphics.text(font, text, across(left + PADDING), (down(row) + down(row + 1) - font.lineHeight) / 2 + 1, colour, colour != Look.TITLE);
 	}
 
 	@Override

@@ -6,7 +6,10 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix4f;
@@ -23,14 +26,13 @@ public final class NameTags {
 	private static final int SIGHT_FRAMES = 10;
 	private static final double CLEAR = 0.97;
 	private static final int BAR = 30;
-	private static final int BAR_HEIGHT = 4;
-	private static final int LINE = 5;
+	private static final int LINE = 6;
+	/** The bars of Minecraft bosses, cut to the width of a name. */
+	private static final int BOSS_WIDTH = 182;
+	private static final int BOSS_HEIGHT = 5;
 	private static final float FULL = 100;
-	private static final int HEALTH = 0xFFB92228;
-	private static final int NO_HEALTH = 0xFF4B0B14;
-	private static final int ARMOUR = 0xFFC8C8C8;
-	private static final int NO_ARMOUR = 0xFF282828;
-	private static final int BLACK = 0xFF000000;
+	private static final String HEALTH = "boss_bar/red_";
+	private static final String ARMOUR = "boss_bar/white_";
 
 	private record Sight(boolean clear, int frame) {
 	}
@@ -103,22 +105,26 @@ public final class NameTags {
 		Font font = Minecraft.getInstance().font;
 		person.nameTop = y - font.lineHeight;
 		String name = person.name + " (" + person.id + ")";
-		graphics.text(font, name, x - font.width(name) / 2, y - font.lineHeight, BLACK | person.colour);
+		Look.tag(graphics, font, Component.literal(name).withColor(person.colour & 0xFFFFFF), x, y - font.lineHeight);
 		if (person.armour > 0) {
-			bar(graphics, x, y + 1, person.armour, ARMOUR, NO_ARMOUR);
+			bar(graphics, x, y + 1, person.armour, ARMOUR);
 			y += LINE;
 		}
-		bar(graphics, x, y + 1, person.health, HEALTH, NO_HEALTH);
+		bar(graphics, x, y + 1, person.health, HEALTH);
 		if (person.body.away()) {
-			graphics.text(font, "⌛", x - BAR / 2 - font.width("⌛") - 2, y - 2, -1);
+			graphics.text(font, "⌛", x - BAR / 2 - font.width("⌛") - 2, y, -1);
 		}
 	}
 
-	private static void bar(GuiGraphicsExtractor graphics, int x, int y, float value, int full, int empty) {
-		int left = x - BAR / 2;
-		graphics.fill(left - 1, y - 1, left + BAR + 1, y + BAR_HEIGHT, BLACK);
-		graphics.fill(left, y, left + BAR, y + BAR_HEIGHT - 1, empty);
-		graphics.fill(left, y, left + Math.round(BAR * Math.clamp(value / FULL, 0, 1)), y + BAR_HEIGHT - 1, full);
+	private static void bar(GuiGraphicsExtractor graphics, int x, int y, float value, String kind) {
+		part(graphics, x - BAR / 2, y, BAR, kind + "background");
+		part(graphics, x - BAR / 2, y, Math.round(BAR * Math.clamp(value / FULL, 0, 1)), kind + "progress");
+	}
+
+	private static void part(GuiGraphicsExtractor graphics, int x, int y, int width, String sprite) {
+		if (width > 0) {
+			graphics.blitSprite(GuiPipeline.TEXTURED, Identifier.withDefaultNamespace(sprite), BOSS_WIDTH, BOSS_HEIGHT, 0, 0, x, y, width, BOSS_HEIGHT);
+		}
 	}
 
 	void clear() {

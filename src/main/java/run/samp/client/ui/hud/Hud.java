@@ -7,24 +7,27 @@ import java.util.List;
 import java.util.Map;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.phys.Vec3;
 
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.Samp;
-import run.samp.client.ui.textdraw.Lettering;
-import run.samp.client.ui.textdraw.Patch;
+import run.samp.client.ui.Look;
+import run.samp.client.ui.edit.WorldScreen;
 import run.samp.client.ui.textdraw.Picture;
 import run.samp.client.ui.textdraw.Quads;
+import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.client.world.Costume;
 import run.samp.client.world.People;
 import run.samp.client.world.Physics;
+import run.samp.client.world.Skins;
 import run.samp.client.world.Traffic;
 import run.samp.client.world.combat.Combat;
 import run.samp.client.world.combat.Guns;
@@ -33,15 +36,13 @@ import run.samp.gta.model.Sprites;
 import run.samp.gta.model.Texture;
 import run.samp.net.raknet.Bits;
 
-/** Indicators of the original game: radar, health, armour, money, clock, wanted stars, deaths and texts in the world. */
+/** Indicators of the original game in the look of Minecraft: radar, slots, money, clock, wanted stars, deaths and texts in the world. */
 public final class Hud implements AutoCloseable {
-	/** What the session knows about its own player. */
-	public record Status(float health, float armour, int money, int hour, int minute, Combat combat) {
+	/** What the session knows about its own player; breath goes from 0 to 1. */
+	public record Status(float health, float armour, float breath, int money, int hour, int minute, Combat combat) {
 	}
 
 	private static final float GRID = 448;
-	private static final int PLAIN = 1;
-	private static final int PRICEDOWN = 3;
 	private static final int DEATHS = 5;
 	private static final int STARS = 6;
 	private static final int NOBODY = 0xFFFF;
@@ -49,16 +50,40 @@ public final class Hud implements AutoCloseable {
 	private static final float RIDE_RANGE = 230;
 	private static final int RADAR = 92;
 	private static final int MARGIN = 14;
-	/** The ring of the radar goes a little over the edge of the map. */
-	private static final float DISC = 1.06f;
+	/** Paper around the radar in units of the interface. */
+	private static final int PAPER = 4;
+	/** Height of the letters of the money on the original screen. */
+	private static final float LETTERS = 18;
+	/** Rows of the money and of the stars. */
+	private static final int LINE = 11;
+	private static final float DEATHS_TOP = 114;
+	private static final int MONEY = 0xFF55FF55;
+	private static final int DEBT = 0xFFFF5555;
+	private static final int OPAQUE = 0xFF000000;
+	private static final int GAP = 2;
+	private static final float DEATH_BACK = 0.35f;
+	private static final int CROSSHAIR = 15;
+	private static final Identifier SIGHT = Identifier.withDefaultNamespace("hud/crosshair");
+	private static final String[] STAR = {
+			"    #    ",
+			"   #+#   ",
+			"####+####",
+			"#+++++oo#",
+			" #+++oo# ",
+			"  #+oo#  ",
+			" #+ooo## ",
+			" #o###o# ",
+			" ##   ## "};
 
-	private record Death(@Nullable String killer, int killerColour, String victim, int victimColour) {
+	/** Skins are numbers for {@link Skins#portrait}. */
+	private record Death(@Nullable String killer, int killerColour, int killerSkin, String victim, int victimColour, int victimSkin, int weapon) {
 	}
 
 	private final Minecraft client = Minecraft.getInstance();
 	private final People people;
 	private final Traffic traffic;
-	private final Lettering letters;
+	private final Skins skins;
+	private final Hotbar hotbar;
 	private final Radar radar;
 	private final WorldTexts texts;
 	private final GtaMap map;
@@ -72,13 +97,14 @@ public final class Hud implements AutoCloseable {
 	private float @Nullable [] checkpoint;
 	private float @Nullable [] race;
 
-	public Hud(GtaMap map, Sprites sprites, Lettering letters, People people, Traffic traffic, Physics physics) {
+	public Hud(GtaMap map, Sprites sprites, Textdraws textdraws, People people, Traffic traffic, Physics physics, Skins skins) {
 		this.people = people;
 		this.traffic = traffic;
-		this.letters = letters;
+		this.skins = skins;
 		this.map = map;
 		this.sprites = sprites;
 		radar = new Radar(map, sprites);
+		hotbar = new Hotbar(textdraws, this::icon);
 		texts = new WorldTexts(people, traffic, physics);
 	}
 
@@ -89,7 +115,7 @@ public final class Hud implements AutoCloseable {
 			case 30 -> clock = in.u8() != 0;
 			case 60 -> in.u32(); // The internal clock of the game engine; the original shows it nowhere.
 			case 55 -> {
-				Death death = death(in.u16(), in.u16());
+				Death death = death(in.u16(), in.u16(), in.u8());
 				if (death != null) {
 					deaths.add(death);
 					if (deaths.size() > DEATHS) {
@@ -113,10 +139,11 @@ public final class Hud implements AutoCloseable {
 		return true;
 	}
 
-	private @Nullable Death death(int killer, int victim) {
+	private @Nullable Death death(int killer, int victim, int weapon) {
 		People.Person by = killer == NOBODY ? null : people.player(killer);
 		People.Person dead = people.player(victim);
-		return dead == null ? null : new Death(by == null ? null : by.name, by == null ? 0 : by.colour, dead.name, dead.colour);
+		return dead == null ? null : new Death(by == null ? null : by.name, by == null ? 0 : by.colour, by == null ? -1 : people.face(by),
+				dead.name, dead.colour, people.face(dead), weapon);
 	}
 
 	/** Cylinders to show in the world: x, y, z and radius in game axes. */
@@ -174,7 +201,12 @@ public final class Hud implements AutoCloseable {
 
 	/** Height in interface units that the chat has to leave free at the bottom. */
 	public static int radarSpace(Minecraft client) {
-		return Math.round((RADAR + MARGIN) * client.getWindow().getHeight() / GRID / client.getWindow().getGuiScale()) - 30;
+		return Math.round((RADAR + MARGIN) * client.getWindow().getHeight() / GRID / client.getWindow().getGuiScale()) - 30 + 2 * LINE * scale(client);
+	}
+
+	/** How many times the letters of Minecraft are enlarged to be as high as those of the game. */
+	private static int scale(Minecraft client) {
+		return Math.max(1, Math.round(LETTERS * client.getWindow().getHeight() / GRID / client.getWindow().getGuiScale() / client.font.lineHeight));
 	}
 
 	public void draw(GuiGraphicsExtractor graphics, Status status) {
@@ -187,63 +219,115 @@ public final class Hud implements AutoCloseable {
 		float unit = client.getWindow().getHeight() / GRID;
 		float gui = client.getWindow().getGuiScale();
 		if (!(client.gui.screen() instanceof ChatScreen) && !Samp.session().tuning().busy()) {
-			float half = RADAR * unit / 2;
-			float cx = MARGIN * unit + half;
-			float cy = (GRID - MARGIN) * unit - half;
+			// Whole units of the interface, so that the squares of the paper stay even.
+			int side = 2 * Math.round(RADAR * unit / gui / 2);
+			int left = Math.round(MARGIN * unit / gui);
+			int top = Math.round((GRID - MARGIN) * unit / gui) - side;
+			Look.paper(graphics, left - PAPER, top - PAPER, side + 2 * PAPER, side + 2 * PAPER, 1);
+			float half = side * gui / 2;
 			float range = traffic.ridden() == null ? WALK_RANGE : RIDE_RANGE;
-			Radar.View view = new Radar.View(cx, cy, half, half, (float) player.getX(), (float) -player.getZ(), half / range,
-					Math.toRadians(180 - player.getYRot()), true);
+			Radar.View view = new Radar.View(left * gui + half, top * gui + half, half, half, (float) player.getX(), (float) -player.getZ(),
+					half / range, Math.toRadians(180 - player.getYRot()), true);
 			radar.ground(graphics, view);
-			mirrored(graphics, picture("hud", "radardisc"), cx, cy, half * DISC);
 			radar.marks(graphics, view, half / 9, unit, player, dots(player));
 		}
-		// The places and sizes of the original on its grid of 640 by 448, counted from the right edge.
-		float right = width - 32 * unit;
-		weapon(graphics, status.combat, width - 143 * unit, 20 * unit, unit);
+		if (!(client.gui.screen() instanceof WorldScreen)) {
+			// The buttons of the editor lie in the same place.
+			hotbar.draw(graphics, status);
+		}
 		if (status.combat.aiming() && !status.combat.scoped() && !client.options.getCameraType().isFirstPerson()) {
-			mirrored(graphics, picture("hud", "sitem16"), width * Combat.SIGHT_X, GRID * unit * Combat.SIGHT_Y, 14 * unit);
+			graphics.pose().pushMatrix();
+			graphics.pose().translate(graphics.guiWidth() * Combat.SIGHT_X - CROSSHAIR / 2f, graphics.guiHeight() * Combat.SIGHT_Y - CROSSHAIR / 2f);
+			graphics.blitSprite(GuiPipeline.CROSSHAIR, SIGHT, 0, 0, CROSSHAIR, CROSSHAIR);
+			graphics.pose().popMatrix();
 		}
+		// The places of the original on its grid of 640 by 448, counted from the right edge: servers leave them free.
+		int right = Math.round((width - 32 * unit) / gui);
+		int scale = scale(client);
 		if (clock) {
-			write(graphics, String.format("%02d:%02d", status.hour, status.minute), right, 22 * unit, 0.95f * unit, 0xFFE1E1E1);
+			write(graphics, String.format("%02d:%02d", status.hour, status.minute), right, 22 * unit / gui, scale, -1);
 		}
-		if (status.armour > 0) {
-			bar(graphics, right, 48 * unit, unit, status.armour / 100, 0xFFE1E1E1, 0xFF6A6A6A);
-		}
-		bar(graphics, right, 77 * unit, unit, status.health / 100, 0xFFB4191D, 0xFF5A0C0E);
-		write(graphics, (status.money < 0 ? "-$" : "$") + String.format("%08d", Math.abs((long) status.money)), right, 89 * unit, 0.95f * unit,
-				status.money < 0 ? 0xFFB4191D : 0xFF36682C);
-		float y = 114 * unit;
+		// The money and the stars stand over the radar, between it and the chat.
+		int left = Math.round(MARGIN * unit / gui) - PAPER;
+		int over = Math.round((GRID - MARGIN - RADAR) * unit / gui) - PAPER - LINE * scale;
+		String money = (status.money < 0 ? "-$" : "$") + String.format("%08d", Math.abs((long) status.money));
+		write(graphics, money, left + client.font.width(money) * scale, over, scale, status.money < 0 ? DEBT : MONEY);
 		if (wanted > 0) {
-			// The letter sheets have a star in some versions of the game and a bracket in others, so it is drawn.
 			for (int i = 0; i < STARS; i++) {
-				float x = right - (i * 18 + 8) * unit;
-				star(graphics, x, y + 8 * unit, 9.5f * unit, i < wanted ? 0xFF000000 : 0x50000000);
-				if (i < wanted) {
-					star(graphics, x, y + 8 * unit, 7.5f * unit, 0xFFBD9A27);
-				}
+				star(graphics, left + i * (STAR.length + 1) * scale, over - LINE * scale, scale, i < wanted);
 			}
-			y += 22 * unit;
 		}
-		drawDeaths(graphics, Math.round(right / gui), Math.round((y + 10 * unit) / gui));
+		drawDeaths(graphics, right, Math.round(DEATHS_TOP * unit / gui));
 		Traffic.Vehicle ridden = traffic.ridden();
 		if (ridden != null) {
-			write(graphics, ridden.speed() + " km/h", right, (GRID - 40) * unit, 0.8f * unit, 0xFFE1E1E1);
+			write(graphics, ridden.speed() + " km/h", right, (GRID - 40) * unit / gui, scale, -1);
 		}
 	}
 
-	private void drawDeaths(GuiGraphicsExtractor graphics, int right, int y) {
-		Font font = client.font;
-		for (Death death : deaths) {
-			int x = right - font.width(death.victim);
-			graphics.text(font, death.victim, x, y, 0xFF000000 | death.victimColour);
-			String sign = death.killer == null ? "☠ " : " ☠ ";
-			x -= font.width(sign);
-			graphics.text(font, sign, x, y, -1);
-			if (death.killer != null) {
-				graphics.text(font, death.killer, x - font.width(death.killer), y, 0xFF000000 | death.killerColour);
+	/** A star of squares; one that is not earned is a shadow. */
+	private static void star(GuiGraphicsExtractor graphics, int left, int top, int scale, boolean lit) {
+		for (int row = 0; row < STAR.length; row++) {
+			for (int column = 0; column < STAR.length; column++) {
+				char kind = STAR[row].charAt(column);
+				if (kind != ' ') {
+					int x = left + column * scale;
+					int y = top + row * scale;
+					graphics.fill(x, y, x + scale, y + scale, !lit ? 0x60000000 : kind == '#' ? 0xFF3F2A00 : kind == '+' ? 0xFFFFF27A : 0xFFFFC21A);
+				}
 			}
-			y += 10;
 		}
+	}
+
+	/** Right-aligned text in whole multiples of the letters of Minecraft. */
+	private void write(GuiGraphicsExtractor graphics, String text, int right, float y, int scale, int argb) {
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(right, Math.round(y));
+		graphics.pose().scale(scale);
+		graphics.text(client.font, text, -client.font.width(text), 0, argb);
+		graphics.pose().popMatrix();
+	}
+
+	/** Kills, the newest below: the faces and names of both, and between them the weapon in a slot. */
+	private void drawDeaths(GuiGraphicsExtractor graphics, int right, int y) {
+		for (Death death : deaths) {
+			int left = right - Look.FACE - nameWidth(death.victim) - Look.SLOT - (death.killer == null ? 0 : nameWidth(death.killer) + Look.FACE);
+			graphics.fill(left - 2, y + 3, right + 2, y + Look.SLOT - 3, client.options.getBackgroundColor(DEATH_BACK));
+			int x = left;
+			if (death.killer != null) {
+				Look.face(graphics, skins.portrait(death.killerSkin), x, y + 5);
+				x += Look.FACE;
+				graphics.text(client.font, death.killer, x + GAP, y + 5, OPAQUE | death.killerColour);
+				x += nameWidth(death.killer);
+			}
+			Look.slot(graphics, x, y);
+			Picture icon = icon(death.weapon);
+			if (icon == null) {
+				graphics.centeredText(client.font, "☠", x + Look.SLOT / 2, y + 5, -1);
+			} else {
+				Hotbar.icon(graphics, icon, x + 1, y + 1, -1);
+			}
+			x += Look.SLOT;
+			Look.face(graphics, skins.portrait(death.victimSkin), x + GAP, y + 5);
+			graphics.text(client.font, death.victim, x + Look.FACE + 2 * GAP, y + 5, OPAQUE | death.victimColour);
+			y += Look.SLOT + 1;
+		}
+	}
+
+	private int nameWidth(String name) {
+		return client.font.width(name) + 2 * GAP;
+	}
+
+	/** Icon of a weapon as an item of Minecraft; null for a reason of death that is no weapon. */
+	private @Nullable Picture icon(int weapon) {
+		GtaMap.Model model = map.models.get(Costume.model(weapon));
+		String txd = weapon == Guns.FISTS ? "hud" : model == null ? null : model.txd();
+		String name = weapon == Guns.FISTS ? "fist" : model == null ? null : model.name() + "icon";
+		String key = "item " + txd + "/" + name;
+		if (txd != null && !pictures.containsKey(key)) {
+			Texture texture = sprites.find(txd, name);
+			pictures.put(key, texture == null ? null : Picture.sharp(key, new Picture.Source(texture).item()));
+		}
+		return pictures.get(key);
 	}
 
 	private @Nullable Picture picture(String txd, String name) {
@@ -251,28 +335,6 @@ public final class Hud implements AutoCloseable {
 			Texture texture = sprites.find(txd, name);
 			return texture == null ? null : new Picture(key, new Picture.Source(texture));
 		});
-	}
-
-	/** The icon of the weapon left of the bars, with the clip and the rest of the ammunition below. */
-	private void weapon(GuiGraphicsExtractor graphics, Combat combat, float left, float y, float unit) {
-		int weapon = combat.arsenal.weapon();
-		GtaMap.Model model = map.models.get(Costume.model(weapon));
-		Picture icon = model == null ? picture("hud", "fist") : picture(model.txd(), model.name() + "icon");
-		float wide = 47 * unit;
-		float high = 58 * unit;
-		if (icon != null) {
-			Quads quads = new Quads(icon);
-			quads.add(left, y, left + wide, y + high, 0, 0, 1, 1, -1);
-			quads.draw(graphics);
-		}
-		if (Guns.counted(weapon)) {
-			int clip = combat.arsenal.clip();
-			int rest = combat.arsenal.total();
-			String text = combat.arsenal.clips() ? rest - clip + "-" + clip : String.valueOf(rest);
-			float cell = 0.285f * unit;
-			float rise = 0.6f * unit;
-			write(graphics, text, PLAIN, left + (wide + width(text, PLAIN, cell, rise)) / 2, y + 43 * unit, cell, rise, 0xFFAFC7E1);
-		}
 	}
 
 	/** A quarter of a picture drawn four times around the point. */
@@ -295,56 +357,6 @@ public final class Hud implements AutoCloseable {
 		mirrored(graphics, picture("sniper", "snipercrosshair"), width / 2, half, half);
 		Quads.fill(graphics, 0, 0, width / 2 - half, height, 0xFF000000);
 		Quads.fill(graphics, width / 2 + half, 0, width, height, 0xFF000000);
-	}
-
-	private static void star(GuiGraphicsExtractor graphics, float x, float y, float radius, int argb) {
-		for (int i = 0; i < 5; i++) {
-			float[] corners = new float[16];
-			corners[0] = x;
-			corners[1] = y;
-			for (int k = 0; k < 3; k++) {
-				double turn = Math.PI * (2 * i + k - 1) / 5 - Math.PI / 2;
-				float reach = k == 1 ? radius : radius * 0.45f;
-				corners[k * 4 + 4] = x + (float) Math.cos(turn) * reach;
-				corners[k * 4 + 5] = y + (float) Math.sin(turn) * reach;
-			}
-			Patch.draw(graphics, corners, null, argb, null);
-		}
-	}
-
-	private static void bar(GuiGraphicsExtractor graphics, float right, float y, float unit, float part, int full, int empty) {
-		float left = right - 62 * unit;
-		float bottom = y + 9 * unit;
-		Quads.fill(graphics, left - unit, y - unit, right + unit, bottom + unit, 0xFF000000);
-		Quads.fill(graphics, left, y, right, bottom, empty);
-		Quads.fill(graphics, left, y, left + (right - left) * Math.clamp(part, 0, 1), bottom, full);
-	}
-
-	/** Right-aligned text in the font of the money counter. */
-	private void write(GuiGraphicsExtractor graphics, String text, float right, float y, float scale, int argb) {
-		write(graphics, text, PRICEDOWN, right, y, scale * 0.55f, scale, argb);
-	}
-
-	/** Returns the width of the text. */
-	private float width(String text, int style, float cell, float rise) {
-		return letters.layout(List.of(List.of(new Lettering.Run(text, Lettering.BASE))), style, cell, rise, true, 0, Float.MAX_VALUE).lines()
-				.getFirst().width;
-	}
-
-	/** Right-aligned text with a dark edge; cell and rise are the sizes of a letter. */
-	private void write(GuiGraphicsExtractor graphics, String text, int style, float right, float y, float cell, float rise, int argb) {
-		Lettering.Layout layout = letters.layout(List.of(List.of(new Lettering.Run(text, Lettering.BASE))), style, cell, rise, true, 0,
-				Float.MAX_VALUE);
-		Lettering.Line line = layout.lines().getFirst();
-		float x = right - line.width;
-		Quads quads = Lettering.batch(layout);
-		for (int dx = -1; dx <= 1; dx++) {
-			for (int dy = -1; dy <= 1; dy++) {
-				Lettering.paint(quads, layout, line, x + dx * rise, y + dy * rise, 0xFF000000, true);
-			}
-		}
-		Lettering.paint(quads, layout, line, x, y, argb, true);
-		quads.draw(graphics);
 	}
 
 	/** Forgets what belongs to the current game mode. */

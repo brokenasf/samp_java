@@ -7,24 +7,25 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.ui.Look;
 import run.samp.client.ui.Words;
-import run.samp.client.ui.textdraw.Quads;
 import run.samp.gta.map.Transform;
 
 /** Three axes with handles over the edited object, and the buttons of the editor. */
 final class EditScreen extends WorldScreen {
 	private static final int[] COLOURS = {0xFF9999CC, 0xFFCC9999, 0xFF99CC99};
 	private static final String[] LETTERS = {"X", "Y", "Z"};
-	private static final int BACK = 0xCC222222;
-	private static final int HOVERED = 0xFFAAAAAA;
-	private static final int HELD = 0xFF774444;
+	private static final Identifier BACK = Identifier.withDefaultNamespace("widget/button");
+	private static final Identifier HOVERED = Identifier.withDefaultNamespace("widget/button_highlighted");
+	private static final Identifier HELD = Identifier.withDefaultNamespace("widget/button_disabled");
 	/** Length of an axis for every metre to the camera. */
 	private static final float LENGTH = 0.125f;
 	/** Half of a handle in units of the interface. */
-	private static final float HANDLE = 7;
+	private static final int HANDLE = 7;
 	private static final int BUTTON = 64;
 	private static final int GAP = 4;
 
@@ -83,12 +84,12 @@ final class EditScreen extends WorldScreen {
 				line(graphics, axes[axis][0], axes[axis][1], COLOURS[axis]);
 			}
 		}
-		float half = HANDLE * gui();
 		for (int axis = 0; axis < 3; axis++) {
 			if (axes[axis] != null) {
-				float[] at = axes[axis][0];
-				Quads.fill(graphics, at[0] - half, at[1] - half, at[0] + half, at[1] + half, axis == held ? HELD : held < 0 && axis == hovered ? HOVERED : BACK);
-				graphics.centeredText(font, LETTERS[axis], Math.round(at[0] / gui()), Math.round(at[1] / gui()) - 4, COLOURS[axis]);
+				int x = Math.round(axes[axis][0][0] / gui());
+				int y = Math.round(axes[axis][0][1] / gui());
+				Look.sprite(graphics, axis == held ? HELD : held < 0 && axis == hovered ? HOVERED : BACK, x - HANDLE, y - HANDLE, 2 * HANDLE, 2 * HANDLE);
+				graphics.centeredText(font, LETTERS[axis], x, y - 4, COLOURS[axis]);
 			}
 		}
 	}

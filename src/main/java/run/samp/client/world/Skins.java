@@ -14,6 +14,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
 import net.minecraft.client.renderer.texture.TextureResources;
+import net.minecraft.client.resources.DefaultPlayerSkin;
 import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.Util;
@@ -64,6 +65,12 @@ public final class Skins implements AutoCloseable {
 			paint(id, slot);
 		}
 		return slot == null ? null : slot.skin;
+	}
+
+	/** The skin for a portrait: that of Minecraft while there is no better one, and for a negative number. */
+	public PlayerSkin portrait(int id) {
+		PlayerSkin skin = id < 0 ? null : get(id);
+		return skin == null ? DefaultPlayerSkin.getDefaultSkin() : skin;
 	}
 
 	/** The figure for a picture; null when the skin has none. Waits for the files, so not for the render thread. */

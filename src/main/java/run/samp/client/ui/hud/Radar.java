@@ -20,7 +20,7 @@ import run.samp.gta.model.Sprites;
 import run.samp.gta.model.Texture;
 import run.samp.net.raknet.Bits;
 
-/** The map of the game around the player, turned so that the view points up, with zones and icons of the server. */
+/** The map of the game around the player on the paper of a Minecraft map, turned so that the view points up, with zones and icons of the server. */
 final class Radar implements AutoCloseable {
 	private static final int TILES = 12;
 	private static final float TILE = 500;
@@ -36,7 +36,8 @@ final class Radar implements AutoCloseable {
 	private static final float ABOVE = 2;
 	private static final float BELOW = 4;
 	private static final long FLASH = 500;
-	private static final int CIRCLE = 48;
+	/** Squares across a piece of the map 500 metres wide. */
+	private static final int COARSE = 64;
 	private static final float SEA_EDGE = 20_000;
 	/** Icon numbers of the original game; the first and the coloured one have no picture. */
 	private static final String[] ICONS = {"", "", "centre", "", "north", "airyard", "ammugun", "barbers", "bigsmoke", "boatyard", "burgershot",
@@ -130,16 +131,21 @@ final class Radar implements AutoCloseable {
 
 	private @Nullable Picture picture(String txd, String name) {
 		return pictures.computeIfAbsent(txd + "/" + name, key -> {
-			Texture texture = txd.equals("hud") ? sprites.find(txd, name) : map.texture(txd, name);
-			return texture == null ? null : new Picture(key, new Picture.Source(texture));
+			boolean icon = txd.equals("hud");
+			Texture texture = icon ? sprites.find(txd, name) : map.texture(txd, name);
+			if (texture == null) {
+				return null;
+			}
+			Picture.Source source = new Picture.Source(texture);
+			return Picture.sharp(key, icon ? source : source.coarse(COARSE));
 		});
 	}
 
 	/**
 	 * What part of the map is shown and where: the middle and half of the sizes in window pixels, the shown point in game axes, pixels per
-	 * metre and the turn of the picture. A round view is cut to a circle and keeps far marks on its edge.
+	 * metre and the turn of the picture. The small view is the radar, which turns and shows the north.
 	 */
-	record View(float cx, float cy, float halfWidth, float halfHeight, float east, float north, float scale, double angle, boolean round) {
+	record View(float cx, float cy, float halfWidth, float halfHeight, float east, float north, float scale, double angle, boolean small) {
 		/** Offset of a place from the middle in pixels. */
 		float[] offset(float x, float y) {
 			double sin = Math.sin(angle);
@@ -152,7 +158,7 @@ final class Radar implements AutoCloseable {
 		/** Place in the window, or null outside; far marks may stay on the edge. */
 		float @Nullable [] place(float x, float y, boolean keep) {
 			float[] at = offset(x, y);
-			double far = round ? Math.hypot(at[0], at[1]) / halfWidth : Math.max(Math.abs(at[0]) / halfWidth, Math.abs(at[1]) / halfHeight);
+			double far = Math.max(Math.abs(at[0]) / halfWidth, Math.abs(at[1]) / halfHeight);
 			if (far > 1) {
 				if (!keep) {
 					return null;
@@ -166,17 +172,9 @@ final class Radar implements AutoCloseable {
 
 	/** Corners of the outline of a view around its middle, clockwise. */
 	private static float[][] outline(View view) {
-		if (!view.round) {
-			float w = view.halfWidth;
-			float h = view.halfHeight;
-			return new float[][] {{-w, -h}, {w, -h}, {w, h}, {-w, h}};
-		}
-		float[][] corners = new float[CIRCLE][];
-		for (int i = 0; i < CIRCLE; i++) {
-			double turn = 2 * Math.PI * i / CIRCLE;
-			corners[i] = new float[] {(float) Math.cos(turn) * view.halfWidth, (float) Math.sin(turn) * view.halfWidth};
-		}
-		return corners;
+		float w = view.halfWidth;
+		float h = view.halfHeight;
+		return new float[][] {{-w, -h}, {w, -h}, {w, h}, {-w, h}};
 	}
 
 	/** A rectangle of the map, cut by the outline of the view; the picture covers all of it. */
@@ -253,7 +251,7 @@ final class Radar implements AutoCloseable {
 		}
 	}
 
-	/** What lies over the map and the ring around it; mark is half the size of an icon in pixels, unit a pixel of the original screen. */
+	/** What lies over the map; mark is half the size of an icon in pixels, unit a pixel of the original screen. */
 	void marks(GuiGraphicsExtractor graphics, View view, float mark, float unit, LocalPlayer player, List<Dot> dots) {
 		for (Dot other : dots) {
 			float[] at = view.place(other.x, other.y, true);
@@ -279,7 +277,7 @@ final class Radar implements AutoCloseable {
 			}
 		}
 		Picture letter = picture("hud", "radar_north");
-		if (letter != null && view.round) {
+		if (letter != null && view.small) {
 			float[] at = view.place(view.east, view.north + 1e6f, true);
 			sprite(graphics, letter, at[0], at[1], mark * 0.85f);
 		}

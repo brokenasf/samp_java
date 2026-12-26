@@ -59,6 +59,7 @@ public final class Overlay implements AutoCloseable {
 	private final Hud hud;
 	private final NameTags tags;
 	private final People people;
+	private final Skins skins;
 	private final Map<Integer, Menu> menus = new HashMap<>();
 	private final Editor editor;
 	private final SelectScreen select;
@@ -79,9 +80,10 @@ public final class Overlay implements AutoCloseable {
 		letters = new Lettering(sprites.sheets);
 		textdraws = new Textdraws(map, sprites, letters, skins);
 		texts = new GameTexts(letters);
-		hud = new Hud(map, sprites, letters, people, traffic, physics);
+		hud = new Hud(map, sprites, textdraws, people, traffic, physics, skins);
 		tags = new NameTags(people, physics);
 		this.people = people;
+		this.skins = skins;
 		editor = new Editor(session, session.objects(), people);
 		select = new SelectScreen(this);
 		classes = new ClassScreen(session, this);
@@ -262,7 +264,7 @@ public final class Overlay implements AutoCloseable {
 			client.gui.setScreen(wanted);
 		} else if (now == null) {
 			while (client.options.keyPlayerList.consumeClick()) {
-				client.gui.setScreen(new ScoreScreen(session, people, server));
+				client.gui.setScreen(new ScoreScreen(session, people, skins, server));
 			}
 		}
 	}

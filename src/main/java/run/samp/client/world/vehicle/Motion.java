@@ -8,6 +8,7 @@ import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.world.Physics;
+import run.samp.gta.vehicle.Chassis;
 import run.samp.gta.vehicle.Handling;
 import run.samp.gta.vehicle.Rails;
 import run.samp.gta.vehicle.VehicleModel;
@@ -31,6 +32,10 @@ public final class Motion {
 	private static final float SHORT = 0.03f;
 	private static final float LONG = 0.5f;
 	private static final float TUMBLE = 6;
+
+	/** Steps of the original in one tick: two and a half, counted as three shorter ones, as at sixty frames a second. */
+	private static final int STEPS = 3;
+	private static final double SPAN = TICK / Chassis.STEP / STEPS;
 
 	private static final float REVERSE = 10;
 	/** Acceleration that tyres with a traction of 1 can pass to the road. */
@@ -82,6 +87,9 @@ public final class Motion {
 	/** Heights of the road under the corners; null until the vehicle moves by itself. */
 	private float @Nullable [] ground;
 	private boolean grounded = true;
+	/** Null for what does not drive on wheels, and until it moves by itself. */
+	private @Nullable Chassis chassis;
+	private float tilt;
 	private float steer;
 	private float steerBefore;
 	private float rolled;
@@ -268,13 +276,20 @@ public final class Motion {
 		if (ground == null && type.kind == VehicleModel.Kind.TRAIN) {
 			locate();
 		}
+		boolean taken = ground == null;
 		corners();
+		if (taken) {
+			chassis = chassis == null ? type.chassis() : chassis;
+			if (chassis != null) {
+				chassis.start(across() / WIRE, along() / WIRE);
+			}
+		}
 		Impact impact = switch (type.kind) {
 			case BOAT -> sail(controls, engine);
 			case HELI -> hover(controls, engine);
 			case PLANE -> fly(controls, engine);
 			case TRAIN -> spot == null ? roll(controls, engine, burst) : railway(spot, controls, engine);
-			default -> roll(controls, engine, burst);
+			default -> chassis == null ? roll(controls, engine, burst) : drive(chassis, controls, engine, burst);
 		};
 		target.set(at);
 		targetTurn.set(turn);
@@ -289,14 +304,6 @@ public final class Motion {
 		int throttle = controls.throttle;
 		if (throttle != 0 && speed * throttle < -0.5f) {
 			return approach(speed, 0, Math.max(3, h.braking()) * TICK);
-		}
-		boolean road = type.kind == VehicleModel.Kind.CAR || type.kind.twoWheeled();
-		if (road && throttle != 0 && engine) {
-			boolean bike = type.kind.twoWheeled();
-			float ahead = speed * throttle;
-			float most = h.limit(bike, throttle < 0);
-			float pull = ahead < most ? Math.min(h.thrust(Math.max(0, ahead), bike, throttle < 0), Math.min(h.traction(), 0.85f) * HOLD) : 0;
-			return speed + throttle * Math.min((pull * top / h.topSpeed() - h.air(speed)) * TICK, Math.max(0, most - ahead));
 		}
 		if (throttle == 0 || !engine) {
 			return approach(speed, 0, (0.8f + speed * speed * 0.0012f) * TICK);
@@ -319,6 +326,38 @@ public final class Motion {
 		steer = approach(steer, wanted, lock * 5 * TICK);
 	}
 
+	/** Speed along the heading and to the right of it. */
+	private float along() {
+		return (float) (-Math.sin(heading) * velocity.x + Math.cos(heading) * velocity.y);
+	}
+
+	private float across() {
+		return (float) (Math.cos(heading) * velocity.x + Math.sin(heading) * velocity.y);
+	}
+
+	/** Wheels on the road by the rules of the original; in the air the vehicle flies on as it was. */
+	private @Nullable Impact drive(Chassis body, Controls controls, boolean engine, int burst) {
+		float next = heading;
+		if (grounded) {
+			body.push(across() / WIRE, along() / WIRE);
+			int under = type.ground(physics.surface(at.x, -at.y, at.z - type.ride));
+			for (int i = 0; i < STEPS; i++) {
+				body.step(SPAN, controls.throttle, controls.steering, controls.handbrake, engine, burst, under, -Math.sin(pitch), Math.sin(tilt));
+			}
+			next += (float) body.align();
+			float sin = (float) Math.sin(next);
+			float cos = (float) Math.cos(next);
+			float along = (float) body.velocity.y * WIRE;
+			float across = (float) body.velocity.x * WIRE;
+			velocity.x = -sin * along + cos * across;
+			velocity.y = cos * along + sin * across;
+			steer = (float) body.steer();
+			lean = (float) body.lean();
+		}
+		return sweep(next, true);
+	}
+
+	/** Something on wheels that only rolls: a trailer, or a vehicle without data. */
 	private @Nullable Impact roll(Controls controls, boolean engine, int burst) {
 		Handling h = type.handling;
 		float sin = (float) Math.sin(heading);
@@ -583,10 +622,13 @@ public final class Motion {
 		float slope = (float) Math.atan2(front / half, Math.max(0.5f, length));
 		float roll = n == 2 ? 0 : (float) Math.atan2(left / half, Math.max(0.5f, type.high[0] - type.low[0] - 2 * COLUMN));
 		pitch = slope;
+		tilt = roll;
 		float middle = sum / n - (float) Math.tan(slope) * (along(0) + along(n - 1)) / 2;
 		float height = middle + type.ride;
 		at.z = grounded && was ? at.z + (height - at.z) * 0.6f : height;
-		turn.slerp(new Quaternionf().rotateZ(heading).rotateX(slope).rotateY(roll + (n == 2 ? lean : 0)), 0.5f);
+		boolean sprung = chassis != null && grounded;
+		turn.slerp(new Quaternionf().rotateZ(heading).rotateX(slope + (sprung ? (float) chassis.pitch() : 0))
+				.rotateY(roll + (n == 2 ? lean : sprung ? (float) chassis.roll() : 0)), 0.5f);
 		Impact landing = null;
 		if (grounded) {
 			landing = velocity.z < -9 ? new Impact(-velocity.z, new Vector3f(0, 0, -1)) : null;

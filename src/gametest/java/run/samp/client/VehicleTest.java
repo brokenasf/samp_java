@@ -642,9 +642,9 @@ public final class VehicleTest implements FabricClientGameTest {
 
 	// ---------- speeds ----------
 
-	/** A moped is slow and an Infernus is not, and a bike is pushed back by the feet of its rider. */
+	/** Speeds that the code of gta_sa.exe gives on a flat road: ten seconds ahead, five back; see docs/vehicles.md. */
 	private void speeds() {
-		float[][] cases = {{462, 26, 31.2f, 2.6f}, {522, 40, 49.6f, 2.6f}, {411, 45, 61.8f, 20.1f}};
+		float[][] cases = {{462, 26.7f, 2.7f}, {522, 45.5f, 2.7f}, {411, 56.6f, 15.7f}, {431, 27.7f, 10.1f}};
 		for (float[] one : cases) {
 			take(78, (int) one[0], 1560, -2494, RUNWAY + 0.7f, 270);
 			context.getInput().holdKeyFor(options -> options.keyUp, 200);
@@ -657,7 +657,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			server.push(165, new Bits().u16(78));
 			context.waitTicks(5);
 			Samp.LOG.info("model {} goes {} km/h after ten seconds, {} km/h back", (int) one[0], ahead * 3.6f, back * 3.6f);
-			check(ahead > one[1] && ahead < one[2] && back > one[3] * 0.8f && back < one[3], "speed of " + (int) one[0] + ": " + ahead + " " + back);
+			check(Math.abs(ahead / one[1] - 1) < 0.03 && Math.abs(back / one[2] - 1) < 0.05, "speed of " + (int) one[0] + ": " + ahead + " " + back);
 		}
 	}
 

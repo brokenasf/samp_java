@@ -25,12 +25,18 @@ public final class Garage {
 
 	private final Map<Integer, Type> types = new HashMap<>();
 	private final Map<String, Handling> handlings = new HashMap<>();
+	private final Map<String, Handling.Bike> bikes = new HashMap<>();
 	private final Map<String, List<int[]>> colours = new HashMap<>();
 	private final Map<String, String> links = new HashMap<>();
 	private final int[] palette;
+	/** Friction group of every surface: its place in the list below. */
+	private final int[] ground;
+	private static final List<String> GROUPS = List.of("rubber", "hard", "road", "loose", "sand", "wet");
 
 	public Garage(Path root) throws IOException {
 		palette = palette();
+		ground = GtaMap.lines(root.resolve("data/surfinfo.dat")).stream()
+				.mapToInt(line -> Math.max(0, GROUPS.indexOf(line.split("\\s+")[1]))).toArray();
 		String section = "";
 		for (String line : GtaMap.lines(root.resolve("data/carcols.dat"))) {
 			String[] f = line.split("[\\s,.]+");
@@ -52,6 +58,8 @@ public final class Garage {
 			String[] f = line.split("\\s+");
 			if (f.length == 36 && Character.isLetterOrDigit(line.charAt(0))) {
 				handlings.put(f[0], Handling.parse(f));
+			} else if (f[0].equals("!")) {
+				bikes.put(f[1], Handling.Bike.parse(f));
 			}
 		}
 		for (String line : GtaMap.lines(root.resolve("data/carmods.dat"))) {
@@ -97,6 +105,15 @@ public final class Garage {
 
 	Handling handling(Type type) {
 		return handlings.getOrDefault(type.handling, Handling.DEFAULT);
+	}
+
+	Handling.Bike bike(Type type) {
+		return bikes.get(type.handling);
+	}
+
+	/** Friction group of a surface of the collision. */
+	int ground(int surface) {
+		return surface >= 0 && surface < ground.length ? ground[surface] : Chassis.ROAD;
 	}
 
 	public int colour(int index) {

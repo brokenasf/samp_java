@@ -244,6 +244,11 @@ public final class Physics {
 		return floor(x, z, from, from - 1000);
 	}
 
+	/** Surface of the floor near the height, by its line in data/surfinfo.dat; -1 when there is none. */
+	public int surface(double x, double z, double height) {
+		return Double.isNaN(floor(x, z, height + 0.5, height - 1)) ? -1 : struck;
+	}
+
 	private double hit(double x, double z, double high, double low, boolean highest) {
 		double best = Double.NaN;
 		for (int i = 0; i < count; i++) {

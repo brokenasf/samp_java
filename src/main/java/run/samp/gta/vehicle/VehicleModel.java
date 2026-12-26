@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.jspecify.annotations.Nullable;
+
 import run.samp.gta.io.Rw;
 import run.samp.gta.map.Collision;
 import run.samp.gta.map.GtaMap;
@@ -126,6 +128,36 @@ public final class VehicleModel {
 		ride = bottom < 0 ? -bottom : Math.max(0.3f, -low[2]);
 		wheelbase = front - rear > 0.5f ? front - rear : Math.max(1, (high[1] - low[1]) * 0.6f);
 		axles = front >= rear ? (front + rear) / 2 : 0;
+	}
+
+	/** The body on its springs for driving on wheels; null for what has none. */
+	public @Nullable Chassis chassis() {
+		boolean bike = kind.twoWheeled();
+		if (kind != Kind.CAR && !bike || handling.wheels() == null || bike && garage.bike(garage.type(model.id())) == null) {
+			return null;
+		}
+		float[][] wheels = new float[bike ? 2 : 4][];
+		for (Piece piece : pieces) {
+			if (piece.role == Role.WHEEL) {
+				float[] frame = bike ? piece.frame : piece.pivot;
+				// Tyres are counted from the rear right one to the front left one, and a six-wheeler stands on the outer ones.
+				int at = bike ? 1 - piece.index : new int[] {3, 2, 1, 0}[piece.index];
+				if (wheels[at] == null || !bike && at % 2 == 1 && frame[10] < wheels[at][1]) {
+					wheels[at] = new float[] {frame[9], frame[10], frame[11]};
+				}
+			}
+		}
+		for (float[] wheel : wheels) {
+			if (wheel == null) {
+				return null;
+			}
+		}
+		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel);
+	}
+
+	/** Friction group of a surface of the collision, for {@link Chassis#step}. */
+	public int ground(int surface) {
+		return garage.ground(surface);
 	}
 
 	private static Collision collision(List<Rw.Section> parts) {

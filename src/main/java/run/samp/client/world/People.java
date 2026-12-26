@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.Consumer;
 
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 
@@ -19,8 +20,10 @@ import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.client.ui.Text;
+import run.samp.client.world.people.Canopy;
 import run.samp.client.world.people.Footsteps;
 import run.samp.client.world.people.Gaze;
+import run.samp.client.world.people.Parachute;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.anim.Walks;
 import run.samp.gta.map.GtaMap;
@@ -80,8 +83,10 @@ public final class People {
 
 		public final Acting acting;
 		public final Costume costume;
+		public final Canopy canopy;
 
-		private Person(int id, String name, Acting acting, Costume costume) {
+		private Person(int id, String name, Acting acting, Costume costume, Canopy canopy) {
+			this.canopy = canopy;
 			this.id = id;
 			this.name = name;
 			this.acting = acting;
@@ -102,6 +107,7 @@ public final class People {
 			body = null;
 			acting.stop();
 			costume.clear();
+			canopy.clear();
 			stuff = 0;
 			armour = 0;
 			keys = 0;
@@ -136,6 +142,9 @@ public final class People {
 	/** The player of this client, whose body belongs to Minecraft. */
 	public Person own;
 	public final Footsteps footsteps;
+	/** Hears where another player has opened a parachute. */
+	public Consumer<Vec3> opened = place -> {
+	};
 	/** The game mode shows players on the radar. */
 	public boolean markers = true;
 
@@ -165,7 +174,7 @@ public final class People {
 	}
 
 	private Person person(int id, String name) {
-		Person person = new Person(id, name, new Acting(animations), new Costume(map));
+		Person person = new Person(id, name, new Acting(animations), new Costume(map), new Canopy(map));
 		if (id >= 0 && id < COLOURS.length) {
 			person.colour(COLOURS[id]);
 		}
@@ -422,6 +431,10 @@ public final class People {
 					person.body.foot(foot);
 					person.acting.follow(foot.animation(), foot.action() == DUCK ? 0 : foot.action());
 					person.costume.arm(foot.weapon());
+					person.acting.tilt = Parachute.tilt(foot.rotation());
+					if (person.canopy.follow(foot.animation(), animations.name(foot.animation() & 0xFFFF), foot.weapon() & 63)) {
+						opened.accept(person.body.position());
+					}
 					person.keys = foot.keys();
 					person.stuff(foot.action());
 				}
@@ -467,6 +480,7 @@ public final class People {
 			Traffic.Vehicle vehicle = person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
 			if (vehicle != null && person.body != null) {
 				person.acting.stop();
+				person.canopy.clear();
 				person.body.ride(traffic, vehicle, person.seat);
 			}
 		}
@@ -548,8 +562,10 @@ public final class People {
 		for (Person person : players.values()) {
 			if (person.body != null) {
 				person.costume.collect(visible, person.body, partial, true);
+				person.canopy.collect(visible, person.body.isDeadOrDying() ? null : transform(person.id, partial), person.acting.tilt);
 			}
 		}
+		own.canopy.collect(visible, transform(own.id, partial), own.acting.tilt);
 		if (ownVisible) {
 			own.costume.collect(visible, Minecraft.getInstance().player, partial, ownHead);
 		}
@@ -572,5 +588,6 @@ public final class People {
 		actors.clear();
 		own.acting.stop();
 		own.costume.clear();
+		own.canopy.clear();
 	}
 }

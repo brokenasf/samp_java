@@ -70,6 +70,8 @@ import run.samp.client.world.tuning.Sprays;
 import run.samp.client.world.tuning.Tuning;
 import run.samp.client.world.people.Gaze;
 import run.samp.client.world.people.OwnPlayer;
+import run.samp.client.world.people.Parachute;
+import run.samp.client.world.people.Vending;
 import run.samp.client.world.people.Thrown;
 import run.samp.client.world.people.Pain;
 import run.samp.gta.anim.Animations;
@@ -136,6 +138,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Traffic traffic;
 	private final Boarding boarding;
 	private final Thrown thrown;
+	private final Parachute parachute;
+	private final Vending vending;
 	private final Props props;
 	private final Combat combat;
 	private final Sounds sounds;
@@ -216,6 +220,9 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			people = new People(map, animations, new Walks(map.root, animations), traffic, objects, physics, nick);
 			combat = new Combat(map, animations, physics, objects, people, traffic, props, this);
 			body = new OwnPlayer(people, traffic, objects, physics);
+			parachute = new Parachute(people, physics, traffic, combat, sounds::play);
+			people.opened = place -> sounds.near(1039, place);
+			vending = new Vending(map, new Meal());
 			gaze = new Gaze(people, traffic, objects, physics);
 			tuning = new Tuning(map, traffic, new Shopping());
 			sprays = new Sprays(map, traffic, new Shopping());
@@ -490,6 +497,16 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return combat;
 	}
 
+	/** Test hook. */
+	public Parachute parachute() {
+		return parachute;
+	}
+
+	/** Test hook. */
+	public Vending vending() {
+		return vending;
+	}
+
 	/** Highest floor below a point given in Minecraft axes. */
 	public double floor(double x, double z, double from) {
 		return physics.floor(x, z, from);
@@ -524,6 +541,12 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		LocalPlayer player = client.player;
 		if (thrown.active()) {
 			return thrown.way(player);
+		}
+		if (parachute.flying()) {
+			return parachute.way(player, body, controllable);
+		}
+		if (vending.busy()) {
+			return physics.move(player.position(), player.getBbHeight(), vending.way(player), true);
 		}
 		if (boarding.rolling()) {
 			return boarding.roll(player, physics);
@@ -583,7 +606,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	}
 
 	private boolean frozen() {
-		return stage != Stage.PLAYING || spectating || !controllable || traffic.ridden() != null || boarding.held() || thrown.active();
+		return stage != Stage.PLAYING || spectating || !controllable || traffic.ridden() != null || boarding.held() || thrown.active()
+				|| parachute.flying() || vending.busy();
 	}
 
 	/** The original ends clips, falls and the way to a vehicle by placing the ped where it stands: CPed::Teleport. */
@@ -603,6 +627,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		boarding.cancel();
 		thrown.cancel(people.own.acting);
+		parachute.cancel();
+		vending.cancel();
 		body.placed(feet);
 		anchor = feet;
 		LocalPlayer player = client.player;
@@ -627,9 +653,15 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			combat.holster();
 		}
 		boolean alive = stage == Stage.PLAYING && !spectating;
-		combat.control(player, alive && controllable && !boarding.held() && !thrown.active(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
+		combat.control(player, alive && controllable && !boarding.held() && !thrown.active() && !parachute.flying() && !vending.busy(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
 		while (client.options.keySwapOffhand.consumeClick()) {
-			if (!body.cancel()) {
+			if (parachute.flying()) {
+				parachute.cut(player, body);
+			} else if (alive && vending.waits()) {
+				if (controllable) {
+					vending.press(player, body, people.own.acting);
+				}
+			} else if (!body.cancel()) {
 				board(player, false);
 			}
 		}
@@ -715,7 +747,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	/** Gets into the nearest vehicle or out of the current one. */
 	private void board(LocalPlayer player, boolean passenger) {
-		if (stage != Stage.PLAYING || spectating || !controllable || thrown.active()) {
+		if (stage != Stage.PLAYING || spectating || !controllable || thrown.active() || parachute.flying() || vending.busy()) {
 			return;
 		}
 		if (boarding.walking()) {
@@ -729,6 +761,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		Traffic.Vehicle own = traffic.ridden();
 		if (own != null) {
 			boarding.leave();
+			parachute.leave();
 			traffic.open(own, traffic.seat());
 			link.rpc(154, new Bits().u16(own.id));
 			return;
@@ -787,6 +820,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		people.fasten();
 		hurt(body.after(player, !frozen()));
 		hurt(thrown.tick(player, people.own.acting));
+		parachute.ride();
+		hurt(parachute.tick(player, body, !frozen()));
+		if (parachute.crushed() && stage == Stage.PLAYING) {
+			health = 0;
+			die(FALL, NOBODY);
+		}
+		vending.tick(player, people.own.acting, !frozen() && !body.flies(), area);
 		if (stage == Stage.PLAYING && !spectating && area == 0
 				&& (traffic.ridden() == null ? body.confine(player) : traffic.seat() == 0 && body.confine(traffic.ridden()))) {
 			overlay.message("Stay within the ~r~world boundries", 1000, 5);
@@ -1083,6 +1123,30 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 	}
 
+	/** What the machines with drinks do with the player. */
+	private final class Meal implements Vending.Host {
+		@Override
+		public int money() {
+			return money;
+		}
+
+		@Override
+		public void spend(int sum) {
+			money -= sum;
+		}
+
+		@Override
+		public void sound(int number) {
+			sounds.play(number);
+		}
+
+		/** SET_CHAR_HEALTH, 0x47E977, never leaves more than the most, even if there was more before. */
+		@Override
+		public void feed(int more, int most) {
+			health = Math.min((int) health + more, most);
+		}
+	}
+
 	private void gravity(float value) {
 		gravity = Math.clamp(value / GAME_GRAVITY * GRAVITY, -0.2, 0.4);
 	}
@@ -1171,6 +1235,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				watchedVehicle = -1;
 				if (on) {
 					traffic.leave();
+					parachute.cancel();
+					vending.cancel();
 				} else if (reselect) {
 					spawn = null;
 					select();
@@ -1197,6 +1263,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			}
 			case 70 -> {
 				thrown.cancel(people.own.acting);
+				parachute.cancel();
+				vending.cancel();
 				traffic.handle(id, in);
 				if (traffic.ridden() != null) {
 					course = traffic.ridden().yaw();
@@ -1340,6 +1408,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 		traffic.leave();
 		thrown.cancel(people.own.acting);
+		parachute.cancel();
+		vending.cancel();
 		link.rpc(53, new Bits().u8(reason).u16(killer));
 		body.sober();
 		controllable = true;
@@ -1376,6 +1446,8 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		body.clear();
 		gaze.want(false);
 		boarding.cancel();
+		parachute.cancel();
+		vending.cancel();
 		combat.clear();
 		sounds.clear();
 		engines.clear();

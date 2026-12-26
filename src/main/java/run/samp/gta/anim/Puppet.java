@@ -101,7 +101,16 @@ public final class Puppet {
 	public static void seat(float[] parts, Quaternionf tilt) {
 		int right = RIGHT_LEG * STRIDE;
 		int left = LEFT_LEG * STRIDE;
-		Vector3f hips = new Vector3f(parts[right + X] + parts[left + X], parts[right + Y] + parts[left + Y], parts[right + Z] + parts[left + Z]).mul(0.5f);
+		turn(parts, tilt, new Vector3f(parts[right + X] + parts[left + X], parts[right + Y] + parts[left + Y], parts[right + Z] + parts[left + Z]).mul(0.5f));
+	}
+
+	/** Turns the whole figure about its middle by a rotation in the axes of the ped. */
+	public static void lean(float[] parts, Quaternionf ped) {
+		turn(parts, new Quaternionf(-ped.x, -ped.z, -ped.y, ped.w), new Vector3f(0, HIPS, 0));
+	}
+
+	/** Turns the figure about a point, which comes to the place of the hips. */
+	private static void turn(float[] parts, Quaternionf tilt, Vector3f hips) {
 		for (int at = 0; at < parts.length; at += STRIDE) {
 			Vector3f pivot = tilt.transform(new Vector3f(parts[at + X], parts[at + Y], parts[at + Z]).sub(hips));
 			parts[at + X] = pivot.x;

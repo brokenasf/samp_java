@@ -604,6 +604,11 @@ public final class OwnPlayer {
 		}
 		double speed = drop;
 		drop = 0;
+		return harm(speed, flat);
+	}
+
+	/** Health lost to the ground at speeds down and along it, metres per fiftieth of a second. */
+	static float harm(double speed, double flat) {
 		if (speed <= HURTING) {
 			return 0;
 		}

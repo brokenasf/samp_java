@@ -82,6 +82,11 @@ public final class Animations {
 		return find(name[0], name[1]);
 	}
 
+	/** "library:name" of a clip by its number in movement packets, or null. */
+	public @Nullable String name(int index) {
+		return index < 1 || index > names.size() ? null : names.get(index - 1);
+	}
+
 	/** Number of a clip that the game itself has begun; the original looks for it by the name alone, 0x9CFD0. */
 	public int movement(String name) {
 		return first.getOrDefault(name.toLowerCase(Locale.ROOT), 0);

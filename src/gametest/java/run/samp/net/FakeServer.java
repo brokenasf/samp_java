@@ -348,13 +348,21 @@ public final class FakeServer implements AutoCloseable {
 
 	/** A movement packet of another player who stands and presses the given keys. */
 	public void foot(int player, float x, float y, float z, float angle, int pressed, int weapon) {
+		foot(player, x, y, z, angle, pressed, weapon, 0);
+	}
+
+	/** The same with the packed number of a clip. */
+	public void foot(int player, float x, float y, float z, float angle, int pressed, int weapon, int clip) {
 		pushed.add(() -> {
 			Bits out = new Bits().u8(207).u16(player).bit(false).bit(false).u16(pressed);
 			vector(out, x, y, z);
 			double half = Math.toRadians(angle) / 2;
 			float turn = (float) -Math.sin(half);
 			out.bit(Math.cos(half) < 0).bit(false).bit(false).bit(turn < 0).u16(0).u16(0).u16((int) (Math.abs(turn) * 65535));
-			out.u8(0xA7).u8(weapon).u8(0).f32(0).bit(false).bit(false);
+			out.u8(0xA7).u8(weapon).u8(0).f32(0).bit(false).bit(clip != 0);
+			if (clip != 0) {
+				out.u32(clip);
+			}
 			delivery.send(out, Datagram.UNRELIABLE_SEQUENCED, 1);
 		});
 	}

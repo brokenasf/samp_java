@@ -396,6 +396,12 @@ public final class Combat {
 		arsenal.arm(Guns.FISTS);
 	}
 
+	/** Somebody who gets out of an aircraft in the air has a parachute, which is in use at once. */
+	public void parachute() {
+		arsenal.give(Guns.PARACHUTE, 1);
+		kept = Guns.PARACHUTE;
+	}
+
 	/** Whether a weapon is in the hands of the own player. */
 	public boolean armed() {
 		return arsenal.weapon() != Guns.FISTS;
@@ -466,7 +472,7 @@ public final class Combat {
 		boolean wasReloading = arsenal.reloading();
 		arsenal.tick(now);
 		people.own.costume.arm(arsenal.weapon(), twin(arsenal.weapon(), self));
-		inHand.tick(people.own.costume.inHands(), arsenal.weapon());
+		inHand.tick(people.own.costume.inHands(), arsenal.weapon() == Guns.PARACHUTE ? Guns.FISTS : arsenal.weapon());
 		Stance stance = stance(people.own);
 		if (wasReloading && !arsenal.reloading()) {
 			stance.reload(0);

@@ -253,6 +253,8 @@
   "sampworld.graphics.tooltip": "Cubes: the world of San Andreas in small blocks. As in GTA: the original models, easier for a weak computer.",
   "sampworld.boards": "Sign boards",
   "sampworld.boards.tooltip": "A wooden board behind the texts of the server at houses and businesses. Long texts and those over players and vehicles have none.",
+  "sampworld.vending.drink": "Press %s to buy a drink: $1",
+  "sampworld.vending.snack": "Press %s to buy a snack: $1",
   "sampworld.notice.connecting": "Connecting",
   "sampworld.notice.connected": "Connected",
   "sampworld.notice.joining": "Joining the server...",

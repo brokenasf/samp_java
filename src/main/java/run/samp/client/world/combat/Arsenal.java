@@ -107,11 +107,28 @@ public final class Arsenal {
 	}
 
 	/** Takes a weapon into the hand; one the player does not have changes nothing. */
-	void arm(int weapon) {
+	public void arm(int weapon) {
 		for (int i = 0; i < SLOTS; i++) {
 			if (weapons[i] == weapon && (weapon != Guns.FISTS || i == 0)) {
 				slot = i;
 				return;
+			}
+		}
+	}
+
+	public boolean has(int weapon) {
+		return Arrays.stream(weapons).anyMatch(held -> held == weapon);
+	}
+
+	/** Takes one weapon away; from the hand it leaves the fists. */
+	public void remove(int weapon) {
+		for (int i = 0; i < SLOTS; i++) {
+			if (weapons[i] == weapon) {
+				weapons[i] = 0;
+				total[i] = 0;
+				clip[i] = 0;
+				ready[i] = 0;
+				slot = slot == i ? 0 : slot;
 			}
 		}
 	}

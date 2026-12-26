@@ -253,6 +253,8 @@
   "sampworld.graphics.tooltip": "Кубики: мир San Andreas из маленьких блоков. Как в GTA: обычные модели, легче для слабого компьютера.",
   "sampworld.boards": "Таблички у надписей",
   "sampworld.boards.tooltip": "Деревянная доска за надписями сервера у домов и бизнесов. Длинные надписи и надписи над игроками и машинами остаются без доски.",
+  "sampworld.vending.drink": "Нажмите %s, чтобы купить напиток: $1",
+  "sampworld.vending.snack": "Нажмите %s, чтобы купить закуску: $1",
   "sampworld.notice.connecting": "Подключение",
   "sampworld.notice.connected": "Подключено",
   "sampworld.notice.joining": "Вход на сервер...",

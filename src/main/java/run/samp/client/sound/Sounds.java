@@ -110,6 +110,11 @@ public final class Sounds {
 		play(number, new float[3]);
 	}
 
+	/** The same at a place. */
+	public void near(int number, Vec3 place) {
+		play(number, new float[] {(float) place.x, (float) -place.z, (float) place.y});
+	}
+
 	/** CAudio::Play: music below 1000, effects of the engine below 2000, then the samples of the missions. */
 	private void play(int number, float[] at) {
 		Vec3 place = at[0] == 0 && at[1] == 0 && at[2] == 0 ? null : new Vec3(at[0], at[2], -at[1]);

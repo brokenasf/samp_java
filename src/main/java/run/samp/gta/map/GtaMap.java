@@ -111,6 +111,7 @@ public final class GtaMap {
 	private final Garage garage;
 	/** Libraries of clips by the numbers of the models that move. */
 	private final Map<Integer, String> clips = new HashMap<>();
+	private final Map<Integer, Cloth> cloths = new ConcurrentHashMap<>();
 	private final Map<Integer, Optional<Machine>> machines = new ConcurrentHashMap<>();
 	private final Map<Integer, VehicleModel> vehicles = new ConcurrentHashMap<>();
 	private final Set<String> reported = ConcurrentHashMap.newKeySet();
@@ -343,6 +344,9 @@ public final class GtaMap {
 		if (Chip.is(model)) {
 			return Chip.mesh();
 		}
+		if (Cloth.is(model)) {
+			return cloth(models.get(model.id)).mesh(model);
+		}
 		if (model.cracks()) {
 			Mesh mesh = mesh(model.named(model.name.substring(0, model.name.length() - Model.CRACKS.length())));
 			if (mesh != null) {
@@ -371,6 +375,11 @@ public final class GtaMap {
 			report(model.name + ".dff: " + error);
 			return null;
 		}
+	}
+
+	/** The structure of a model that hangs on bones. Safe from any thread. */
+	public Cloth cloth(Model model) {
+		return cloths.computeIfAbsent(model.id, id -> Cloth.read(archive, model.name));
 	}
 
 	/** The model has a line of its own for a clip. */

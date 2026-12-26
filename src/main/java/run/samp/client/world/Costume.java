@@ -34,6 +34,7 @@ public final class Costume {
 	private static final int STUFF_SLOT = -3;
 	private static final int SPINE = 1;
 	private static final int JETPACK = 370;
+	private static final int PARACHUTE = 46;
 	private static final int SECOND_SLOT = -2;
 	private static final int RIGHT_HAND = 6;
 	private static final int LEFT_HAND = 5;
@@ -124,6 +125,12 @@ public final class Costume {
 		weapon = id;
 		twin = both;
 		GtaMap.Model model = map.models.get(model(id));
+		if (id == PARACHUTE && model != null) {
+			// CVisibilityPlugins, 0x732FD4: the only weapon that is worn on the back.
+			items.remove(SECOND_SLOT);
+			items.put(WEAPON_SLOT, new Item(new SampObject.Custom(model, DISTANCE), SPINE, new float[] {0.1f, -0.15f, 0}, new float[] {0, 90, 0}, new float[] {1, 1, 1}));
+			return;
+		}
 		hold(WEAPON_SLOT, model, RIGHT_HAND);
 		hold(SECOND_SLOT, both ? model : null, LEFT_HAND);
 	}

@@ -165,6 +165,8 @@ public final class Acting {
 	/** Clip number told by the packet for a movement that cannot be guessed. */
 	private int told;
 	private float travelled;
+	/** How the body leans in a fall or under a canopy, in the axes of the ped; null for an upright one. */
+	public @Nullable Quaternionf tilt;
 
 	Acting(Animations animations) {
 		this.animations = animations;
@@ -198,6 +200,16 @@ public final class Acting {
 			sent = animations.index(library, name) | (int) rate << 16 & 0xFF0000 | (act.loop ? LOOP : 0) | (x ? LOCK_X : 0) | (y ? LOCK_Y : 0)
 					| (hold ? FREEZE : 0) | (time > 0 ? 2 : time < 0 ? 1 : 0) << 28;
 		}
+	}
+
+	/** A clip that a script of the game plays; the others are told about it as about those of servers. */
+	public void task(String library, String name, float rate, boolean looped, boolean x, boolean y, boolean hold, int time) {
+		scripted = true;
+		start(library, name, rate, looped, x, y, hold, time);
+	}
+
+	private boolean falls() {
+		return act.clip != null && (act.clip.name.startsWith("fall_skydive") || act.clip.name.startsWith("para_"));
 	}
 
 	/** Plays a clip of the game once and holds its last frame until {@link #stop} or the next clip. */
@@ -469,6 +481,9 @@ public final class Acting {
 		}
 		float[] parts = new float[6 * Puppet.STRIDE];
 		Puppet.pose(animations.skeleton, pose, false, false, parts);
+		if (tilt != null && falls()) {
+			Puppet.lean(parts, tilt);
+		}
 		return new Frame(parts, weight, legs);
 	}
 }

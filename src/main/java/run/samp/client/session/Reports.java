@@ -8,6 +8,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Util;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Quaternionf;
+
 import run.samp.client.world.People;
 import run.samp.client.world.SampPlayer;
 import run.samp.client.world.Traffic;
@@ -118,7 +120,7 @@ final class Reports {
 		// and their hints name it.
 		boolean sprint = Keys.sprint() || own.acting.busy() && Keys.jump();
 		int keys = (sprint ? SPRINT : 0) | (Keys.jump() ? JUMP : 0)
-				| combat.keys() | (player.isShiftKeyDown() ? CROUCH : 0) | (Keys.walking() ? WALK : 0) | Keys.extra(false);
+				| combat.keys() | (own.acting.tilt != null && client.options.keyAttack.isDown() ? FIRE : 0) | (player.isShiftKeyDown() ? CROUCH : 0) | (Keys.walking() ? WALK : 0) | Keys.extra(false);
 		if (body.flies()) {
 			keys &= ~ENTER;
 		}
@@ -131,10 +133,13 @@ final class Reports {
 		}
 		pressed = buttons;
 		sent = now;
-		double half = Math.toRadians(180 - body.heading()) / 2;
+		Quaternionf turn = new Quaternionf().rotateZ((float) Math.toRadians(180 - body.heading()));
+		if (own.acting.tilt != null) {
+			turn.mul(own.acting.tilt);
+		}
 		Bits packet = Messages.foot(new Messages.Foot(leftRight(), upDown, keys,
 				new float[] {(float) player.getX(), (float) -player.getZ(), (float) (player.getY() + SampPlayer.CENTRE)},
-				new float[] {(float) Math.cos(half), 0, 0, (float) -Math.sin(half)}, life, shield, own.costume.weapon() | Keys.answer(),
+				new float[] {turn.w, -turn.x, -turn.y, -turn.z}, life, shield, own.costume.weapon() | Keys.answer(),
 				body.action(door), body.velocity(), body.surface(), body.offset(), own.acting.packed(own.costume.stance)));
 		foot = tell(packet, foot);
 	}

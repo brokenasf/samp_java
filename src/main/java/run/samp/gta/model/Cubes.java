@@ -16,8 +16,8 @@ public final class Cubes {
 	private static final int MOST_FACES = 260_000;
 	/** Surfaces steeper than this (cosine) turn into stairs, on which their own picture would lie askew. */
 	private static final float SLANTED = 0.95f;
-	/** Cables stay thin lines. */
-	private static final Pattern THIN = Pattern.compile("(?i).*(wire|cable).*");
+	/** Cables and the strings of the parachute stay thin lines. */
+	private static final Pattern THIN = Pattern.compile("(?i).*(wire|cable).*|strings");
 	private static final int BITS = 21;
 	private static final int HALF = 1 << BITS - 1;
 	private static final int MASK = (1 << BITS) - 1;

@@ -124,6 +124,10 @@ public final class Traffic {
 	private static final Map<Integer, Integer> TRAINS = Map.of(537, 569, 538, 570);
 	private static final int CARRIAGES = 3;
 
+	/** A blow for the ear: metres per second lost, the side it came from in the axes of the vehicle, and the vehicle that was hit. */
+	public record Blow(float speed, Vector3f side, @Nullable Vehicle other) {
+	}
+
 	public static final class Vehicle {
 		public final int id;
 		public final GtaMap.Model model;
@@ -166,6 +170,7 @@ public final class Traffic {
 		/** Buttons and weapon of a driver of another client. */
 		private int keys;
 		private int weapon;
+		private @Nullable Blow blow;
 
 		private Vehicle(GtaMap map, Physics physics, Rails rails, int id, GtaMap.Model model, float[] position, float angle, float health) {
 			this.id = id;
@@ -250,6 +255,13 @@ public final class Traffic {
 
 		public int weapon() {
 			return weapon;
+		}
+
+		/** What it has run into since the last question. */
+		public @Nullable Blow blow() {
+			Blow result = blow;
+			blow = null;
+			return result;
 		}
 
 		/** Distance from the middle at which a camera behind the vehicle sees all of it. */
@@ -1084,6 +1096,7 @@ public final class Traffic {
 					Vector3f common = new Vector3f(v.motion.velocity).mul(share);
 					if (other.motion.velocity.dot(common) < common.lengthSquared()) {
 						crash(v, new Impact(speed * (1 - share), new Vector3f(0, Math.signum(v.motion.forward()), 0)));
+						v.blow = new Blow(speed * (1 - share), new Vector3f(0, Math.signum(v.motion.forward()), 0), other);
 						other.motion.velocity.x = common.x;
 						other.motion.velocity.y = common.y;
 						v.motion.velocity.x = common.x;
@@ -1099,6 +1112,9 @@ public final class Traffic {
 	}
 
 	private void crash(Vehicle v, Impact impact) {
+		if (v.blow == null || v.blow.speed < impact.speed()) {
+			v.blow = new Blow(impact.speed(), impact.side(), null);
+		}
 		float force = impact.speed() - HARMLESS;
 		if (force <= 0) {
 			return;

@@ -189,6 +189,22 @@ public final class Chassis extends Body {
 		return top;
 	}
 
+	/** Highest speed backwards, below zero. */
+	public double bottom() {
+		return back;
+	}
+
+	/** Driven wheels: F, R or 4. */
+	public char drive() {
+		return h.drive();
+	}
+
+	/** What a tyre does: 0 rolls, 1 spins, 2 slides, 3 is locked; -1 without the ground. Front left, rear left, front right, rear right. */
+	public int slip(int wheel) {
+		boolean on = bike != null ? contact[wheel * 2] > 0 || contact[wheel * 2 + 1] > 0 : contact[wheel] > 0;
+		return on ? state[wheel] : -1;
+	}
+
 	/** Speed at which the first gear ends. */
 	public double shifts() {
 		return up[1];

@@ -44,6 +44,8 @@ public final class Physics {
 	private byte[] grounds = new byte[256];
 	private int count;
 	private int struck = -1;
+	/** The same of the last wall across a line. */
+	private int barrier;
 
 	public Physics(GtaMap map) {
 		this.map = map;
@@ -313,6 +315,11 @@ public final class Physics {
 		return free(from, to);
 	}
 
+	/** Surface of the first wall between two points, by its line in data/surfinfo.dat; -1 when there is none. */
+	public int wall(Vec3 from, Vec3 to) {
+		return sight(from, to) < 1 ? barrier : -1;
+	}
+
 	/** Metres along a look to one object, or the whole range when the look passes by. */
 	double distance(Placement placement, Vec3 eye, Vec3 look, double range) {
 		Vec3 to = eye.add(look.scale(range));
@@ -342,6 +349,7 @@ public final class Physics {
 			double t = f.dot(q) / det;
 			if (u >= 0 && v >= 0 && u + v <= 1 && t > 1e-4 && t < free) {
 				free = t;
+				barrier = grounds[i] & 255;
 			}
 		}
 		return free;

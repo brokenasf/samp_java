@@ -10,6 +10,7 @@ import java.util.Map;
 public record VehicleAudio(int kind, int pulling, int idling, boolean gearless, int horn, float hornSpeed, int doors, float volume) {
 	public static final int CAR = 0;
 	public static final int MOTORBIKE = 1;
+	public static final int BICYCLE = 2;
 
 	public static Map<Integer, VehicleAudio> read() throws IOException {
 		Map<Integer, VehicleAudio> result = new HashMap<>();

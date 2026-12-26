@@ -14,7 +14,6 @@ import run.samp.gta.vehicle.Chassis;
  * 0x500710, and the chain of bicycles 0x4FFDC0 of gta_sa.exe. Loudness is in decibels.
  */
 final class Craft extends Parts {
-	private static final int BICYCLE = 2;
 	private static final int BOAT = 3;
 	private static final int HELICOPTER = 4;
 	private static final int PLANE = 5;
@@ -35,11 +34,15 @@ final class Craft extends Parts {
 	/** Every carriage of a train sounds a little different, 0x8CBF54. */
 	private static final float[] CARRIAGES = {1.08f, 0.96f, 1.04f, 0.92f, 1};
 
+	/** Loudness of the brakes of a train by its speed, 0x8CC1E8. */
+	private static final float[] BRAKING = {0, 0, 0.001f, 0, 0.1f, 1, 1.0001f, 1};
+
 	/** From where the sound of an aircraft far away is heard, and where it is whole. */
 	private static final double RUMBLE = 48;
 	private static final double RUMBLES = 128;
 
 	private final VehicleAudio audio;
+	private final Twin brakes = new Twin(4);
 	/** Loudness and speed of the last tick, which change no faster than in the game; NaN before the first. */
 	private double loud = Double.NaN;
 	private double fast = Double.NaN;
@@ -55,12 +58,12 @@ final class Craft extends Parts {
 		fast = Double.NaN;
 	}
 
-	/** gas: 1, -1 or 0; box: speeds of a bicycle; ahead: 1 when the listener is right behind the vehicle, -1 in front of it. */
-	void tick(Traffic.Vehicle vehicle, int gas, @Nullable Chassis box, double ahead) {
+	/** gas: 1, -1 or 0; box: speeds of a bicycle; ahead: 1 when the listener is right behind the vehicle, -1 in front of it; own: this player drives. */
+	void tick(Traffic.Vehicle vehicle, int gas, @Nullable Chassis box, double ahead, boolean own) {
 		Motion motion = vehicle.motion();
 		int model = vehicle.model.id();
 		switch (audio.kind()) {
-			case BICYCLE -> bicycle(motion, gas, box);
+			case VehicleAudio.BICYCLE -> bicycle(motion, gas, box);
 			case BOAT -> boat(motion, gas);
 			case HELICOPTER -> helicopter(motion, gas, ahead);
 			case PLANE -> {
@@ -70,15 +73,14 @@ final class Craft extends Parts {
 					propeller(motion, gas, ahead);
 				}
 			}
-			case TRAIN -> train(motion, vehicle.id, model, gas);
+			case TRAIN -> {
+				train(motion, vehicle.id, model, gas);
+				squeal(motion, own ? gas : 0);
+			}
 			default -> {
 				// The toys and the trailers stay silent.
 			}
 		}
-	}
-
-	private static double decibels(double part) {
-		return part < 0.00001 ? -100 : 20 * Math.log10(part);
 	}
 
 	private static double towards(double before, double wanted, double step) {
@@ -158,6 +160,17 @@ final class Craft extends Parts {
 		if (model == JUMBO || model == ANDROMADA) {
 			play(3, COMMON, 14, LOUDNESS + (model == JUMBO ? -8 : -12), 1, 50);
 		}
+	}
+
+	/** The brakes of the train this player drives, 0x500AB0: two samples that take turns. */
+	private void squeal(Motion motion, int gas) {
+		double speed = motion.forward() / Motion.WIRE;
+		if (gas * speed >= 0) {
+			brakes.end(this);
+			return;
+		}
+		double part = Math.min(1, Math.abs(speed));
+		brakes.play(this, audio.pulling(), 0, LOUDNESS + 9 + decibels(Motor.curve(BRAKING, part)), 0.68 + 0.32 * part, 3.5f);
 	}
 
 	private void train(Motion motion, int id, int model, int gas) {

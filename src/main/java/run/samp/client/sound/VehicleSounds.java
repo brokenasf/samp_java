@@ -9,14 +9,20 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
+import run.samp.client.world.Physics;
 import run.samp.client.world.Traffic;
+import run.samp.client.world.vehicle.Motion;
+import run.samp.gta.audio.SurfaceAudio;
 import run.samp.gta.audio.VehicleAudio;
+import run.samp.gta.map.GtaMap;
 import run.samp.gta.vehicle.Chassis;
 import run.samp.gta.vehicle.VehicleModel;
 
@@ -36,15 +42,41 @@ public final class VehicleSounds {
 	private static final double FASTEST = 35;
 
 	private final Traffic traffic;
+	private final Physics physics;
+	private final SurfaceAudio surfaces;
+	private final Wind wind = new Wind();
+	private final Map<Traffic.Vehicle, Trace> traces = new HashMap<>();
 	private final Map<Integer, VehicleAudio> table;
 	/** Gearboxes by the model, for the speeds in them. */
 	private final Map<Integer, Chassis> boxes = new HashMap<>();
-	private record Heard(Parts engine, Signals signals, boolean around) {
+	/** tyres: null for what does not roll on a road. */
+	private record Heard(Parts engine, Signals signals, Knocks knocks, @Nullable Tyres tyres, boolean around) {
+		List<Parts> all() {
+			return tyres == null ? List.of(engine, signals, knocks) : List.of(engine, signals, knocks, tyres);
+		}
+
 		void end() {
-			engine.end();
-			signals.end();
+			all().forEach(Parts::end);
 		}
 	}
+
+	/** What a vehicle within hearing was like in the last tick: only a change makes a sound. */
+	private static final class Trace {
+		private int doors;
+		private int tyres;
+		private Traffic.@Nullable Vehicle trailer;
+		private final Vector3f velocity = new Vector3f();
+		/** Ticks since the velocity changed. */
+		private int even;
+		private final List<Consumer<Knocks>> news = new ArrayList<>();
+	}
+
+	/** A driver of another client who loses so much speed so fast, in metres and seconds, has run into something: no brake does that. */
+	private static final float CRASH = 5;
+	private static final float HARD = 60;
+	private static final float SKIPPED = 5;
+	/** How far from the middle of a side a wall is looked for. */
+	private static final float WALL = 1.5f;
 
 	private final Map<Traffic.Vehicle, Heard> heard = new HashMap<>();
 	private final Map<Traffic.Vehicle, Double> distances = new HashMap<>();
@@ -52,11 +84,14 @@ public final class VehicleSounds {
 	private Set<Traffic.Vehicle> known = new HashSet<>();
 	private Set<Traffic.Vehicle> running = new HashSet<>();
 
-	public VehicleSounds(Path root, Traffic traffic) throws IOException {
-		Samples.open(root);
+	public VehicleSounds(GtaMap map, Traffic traffic, Physics physics) throws IOException {
+		Samples.open(map.root);
 		this.traffic = traffic;
+		this.physics = physics;
+		surfaces = new SurfaceAudio(map.root, map.surfaces);
 		table = VehicleAudio.read();
 		Samples.get(Motor.START_BANK, Motor.START);
+		Knocks.ready();
 	}
 
 	public void tick() {
@@ -70,11 +105,17 @@ public final class VehicleSounds {
 			if (traffic.sounds(vehicle)) {
 				on.add(vehicle);
 			}
-			if (table.containsKey(vehicle.model.id()) && traffic.here(vehicle) && vehicle.centre(1).distanceTo(ear) < reach(vehicle)
-					&& (on.contains(vehicle) || vehicle.siren() || traffic.honks(vehicle))) {
+			if (!table.containsKey(vehicle.model.id()) || !traffic.here(vehicle) || vehicle.centre(1).distanceTo(ear) >= reach(vehicle)) {
+				traces.remove(vehicle);
+				continue;
+			}
+			boolean news = !watch(vehicle, on.contains(vehicle)).news.isEmpty();
+			if (news || on.contains(vehicle) || vehicle.siren() || traffic.honks(vehicle) || vehicle.motion().distance() > 0
+					|| heard.containsKey(vehicle) && heard.get(vehicle).knocks.rings()) {
 				near.add(vehicle);
 			}
 		}
+		traces.keySet().retainAll(all);
 		near.sort(Comparator.comparingDouble(vehicle -> vehicle == traffic.ridden() ? -1 : vehicle.centre(1).distanceToSqr(ear)));
 		Set<Traffic.Vehicle> chosen = new HashSet<>(near.subList(0, Math.min(VEHICLES, near.size())));
 		heard.entrySet().removeIf(entry -> {
@@ -87,19 +128,107 @@ public final class VehicleSounds {
 		distances.keySet().retainAll(chosen);
 		for (Traffic.Vehicle vehicle : chosen) {
 			VehicleAudio audio = table.get(vehicle.model.id());
-			Heard one = heard.computeIfAbsent(vehicle, key -> new Heard(engine(key, audio), new Signals(audio), around(client, key)));
+			Heard one = heard.computeIfAbsent(vehicle, key -> new Heard(engine(key, audio), new Signals(audio), new Knocks(audio, surfaces),
+					Tyres.rolls(key, audio) ? new Tyres(audio, physics, surfaces) : null, around(client, key)));
 			Parts.Place place = one.around ? new Parts.Place(ear, 0, 0, 1, true) : place(vehicle, ear, look);
-			one.engine.place(place);
-			one.signals.place(place);
+			one.all().forEach(parts -> parts.place(place));
 			if (on.contains(vehicle)) {
 				run(vehicle, one.engine, one.around ? 0 : ahead(vehicle, ear));
 			} else {
 				one.engine.end();
 			}
 			one.signals.tick(vehicle, traffic.honks(vehicle));
+			one.knocks.tick();
+			traces.get(vehicle).news.forEach(news -> news.accept(one.knocks));
+			if (one.tyres != null) {
+				one.tyres.tick(vehicle, gearbox(vehicle), driven(vehicle) ? vehicle.motion().chassis() : null, traffic.gas(vehicle), on.contains(vehicle));
+			}
 		}
+		traces.values().forEach(trace -> trace.news.clear());
+		wind.tick(traffic.ridden());
 		known = all;
 		running = on;
+	}
+
+	private boolean driven(Traffic.Vehicle vehicle) {
+		return vehicle == traffic.ridden() && traffic.seat() == 0;
+	}
+
+	/** Compares a vehicle with what it was in the last tick and notes what has to be heard of that. */
+	private Trace watch(Traffic.Vehicle vehicle, boolean on) {
+		Trace trace = traces.get(vehicle);
+		boolean fresh = trace == null;
+		if (fresh) {
+			trace = new Trace();
+			traces.put(vehicle, trace);
+		}
+		int doors = vehicle.shell().apart();
+		int tyres = vehicle.shell().tyres;
+		Traffic.Vehicle trailer = vehicle.trailer();
+		Traffic.Blow blow = vehicle.blow();
+		if (!fresh) {
+			for (int changed = doors ^ trace.doors; changed != 0; changed &= changed - 1) {
+				boolean opens = (doors & Integer.lowestOneBit(changed)) != 0;
+				trace.news.add(knocks -> knocks.door(opens));
+			}
+			if ((tyres & ~trace.tyres) != 0) {
+				trace.news.add(Knocks::burst);
+			}
+			Traffic.Vehicle hooked = trailer != null ? trailer : trace.trailer;
+			if (trailer != trace.trailer && hooked.type.kind == VehicleModel.Kind.TRAILER) {
+				trace.news.add(knocks -> knocks.hook(trailer != null));
+			}
+			if (blow != null) {
+				int other = met(vehicle, blow);
+				int own = blow.side().z < 0 ? Knocks.BELLY : Knocks.BODY;
+				trace.news.add(knocks -> knocks.strike(own, other, blow.speed() / Motion.WIRE, vehicle.motion().velocity.length() / Motion.WIRE));
+			} else if (on && !driven(vehicle)) {
+				stop(vehicle, trace);
+			}
+		}
+		trace.doors = doors;
+		trace.tyres = tyres;
+		trace.trailer = trailer;
+		Vector3f velocity = vehicle.motion().velocity;
+		trace.even = velocity.equals(trace.velocity) ? trace.even + 1 : 0;
+		trace.velocity.set(velocity);
+		return trace;
+	}
+
+	/** Nobody reports the collisions of others; a loss of speed that is too sudden for brakes tells of one. */
+	private static void stop(Traffic.Vehicle vehicle, Trace trace) {
+		Vector3f velocity = vehicle.motion().velocity;
+		float lost = velocity.distance(trace.velocity);
+		boolean slower = velocity.lengthSquared() < trace.velocity.lengthSquared();
+		// A driver whose packets stay out has the speed of zero, and the server may put a vehicle elsewhere.
+		boolean known = velocity.lengthSquared() > 0 && vehicle.motion().distance() < SKIPPED;
+		if (known && slower && lost > CRASH && lost > HARD * Motion.TICK * (trace.even + 1)) {
+			trace.news.add(knocks -> knocks.strike(Knocks.BODY, 0, lost / Motion.WIRE, velocity.length() / Motion.WIRE));
+		}
+	}
+
+	/** Surface of what the own vehicle has run into. */
+	private int met(Traffic.Vehicle vehicle, Traffic.Blow blow) {
+		if (blow.other() != null) {
+			return Knocks.BODY;
+		}
+		Motion motion = vehicle.motion();
+		Vector3f side = blow.side();
+		if (side.z < 0) {
+			return physics.surface(motion.at.x, -motion.at.y, motion.at.z - vehicle.type.ride);
+		}
+		float[] high = vehicle.type.high;
+		float reach = Math.abs(side.x) * high[0] + Math.abs(side.y) * high[1] + WALL;
+		float across = Math.abs(side.x) * high[1] + Math.abs(side.y) * high[0];
+		for (float share : new float[] {0, -0.9f, 0.9f}) {
+			float x = -side.y * across * share;
+			float y = side.x * across * share;
+			int wall = physics.wall(vehicle.point(new float[] {x, y, 0}), vehicle.point(new float[] {x + side.x * reach, y + side.y * reach, 0}));
+			if (wall >= 0) {
+				return wall;
+			}
+		}
+		return 0;
 	}
 
 	private Parts engine(Traffic.Vehicle vehicle, VehicleAudio audio) {
@@ -117,9 +246,9 @@ public final class VehicleSounds {
 	}
 
 	private void run(Traffic.Vehicle vehicle, Parts engine, double ahead) {
-		boolean driving = vehicle == traffic.ridden() && traffic.seat() == 0;
+		boolean driving = driven(vehicle);
 		if (engine instanceof Craft craft) {
-			craft.tick(vehicle, traffic.gas(vehicle), gearbox(vehicle), ahead);
+			craft.tick(vehicle, traffic.gas(vehicle), gearbox(vehicle), ahead, driving);
 		} else if (engine instanceof Motor motor) {
 			if (known.contains(vehicle) && !running.contains(vehicle)) {
 				motor.starter();
@@ -168,7 +297,7 @@ public final class VehicleSounds {
 		return gearbox(vehicle);
 	}
 
-	private Chassis gearbox(Traffic.Vehicle vehicle) {
+	private @Nullable Chassis gearbox(Traffic.Vehicle vehicle) {
 		return boxes.computeIfAbsent(vehicle.model.id(), id -> vehicle.type.chassis());
 	}
 
@@ -177,17 +306,23 @@ public final class VehicleSounds {
 		Map<String, Float> result = new HashMap<>();
 		heard.forEach((vehicle, one) -> {
 			if (vehicle.id == id) {
-				result.putAll(one.engine.heard());
-				result.putAll(one.signals.heard());
+				one.all().forEach(parts -> result.putAll(parts.heard()));
 			}
 		});
 		return result;
+	}
+
+	/** Test hook. */
+	float wind() {
+		return wind.loudness();
 	}
 
 	/** Everything goes silent when the server is left. */
 	public void clear() {
 		heard.values().forEach(Heard::end);
 		heard.clear();
+		traces.clear();
+		wind.end();
 		distances.clear();
 		known = new HashSet<>();
 		running = new HashSet<>();

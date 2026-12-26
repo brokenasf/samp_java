@@ -152,6 +152,19 @@ public final class Shell {
 		opened = on ? opened | 1 << door : opened & ~(1 << door);
 	}
 
+	/** Doors this model has that are not shut now, by bits; one with a broken lock counts as shut when it hangs. */
+	public int apart() {
+		int result = 0;
+		for (Moving part : moving) {
+			if (part.piece.role() == Role.DOOR) {
+				int i = part.piece.index();
+				boolean ajar = i < 4 && (doors >>> i * 8 & 1) != 0;
+				result |= (opened >> i & 1) != 0 || openFor[i] > 0 || swing[i] > (ajar ? 0.36f : 0) ? 1 << i : 0;
+			}
+		}
+		return result;
+	}
+
 	public void window(int door, boolean down) {
 		windows = down ? windows | 1 << door : windows & ~(1 << door);
 	}

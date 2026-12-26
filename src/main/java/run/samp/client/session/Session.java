@@ -196,7 +196,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			sprites = new Sprites(map);
 			Animations animations = new Animations(map.root);
 			sounds = new Sounds(map.root, line -> show(Component.literal(line)));
-			engines = new VehicleSounds(map.root, traffic);
+			engines = new VehicleSounds(map, traffic, physics);
 			people = new People(map, animations, new Walks(map.root, animations), traffic, objects, physics, nick);
 			combat = new Combat(map, animations, physics, objects, people, traffic, this);
 			body = new OwnPlayer(people, traffic, objects, physics);

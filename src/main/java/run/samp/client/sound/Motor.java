@@ -81,10 +81,6 @@ final class Motor extends Parts {
 		play(part, part <= IDLE ? audio.idling() : audio.pulling(), SAMPLES[part], decibels + audio.volume() + LOUDNESS, speed, REACH);
 	}
 
-	private static double decibels(double part) {
-		return part < 0.00001 ? -100 : 20 * Math.log10(part);
-	}
-
 	static double curve(float[] points, double x) {
 		for (int i = 2; i < points.length; i += 2) {
 			if (x <= points[i]) {

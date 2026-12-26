@@ -1,8 +1,11 @@
 package run.samp.client.sound;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import net.minecraft.world.phys.Vec3;
 
@@ -20,11 +23,57 @@ class Parts {
 		}
 	}
 
+	/** A sound that is heard once to its end. */
+	private record Shot(Voice voice, double decibels, float speed, float reach) {
+	}
+
+	private static final int SHOTS = 6;
+
 	private final Map<Integer, Voice> voices = new HashMap<>();
+	private final List<Shot> shots = new ArrayList<>();
 	private Place place;
 
 	void place(Place next) {
 		place = next;
+		shots.removeIf(shot -> !shot.voice.playing());
+		shots.forEach(this::follow);
+	}
+
+	private void follow(Shot shot) {
+		shot.voice.set(place.at, (float) shot.decibels + place.far(shot.reach), shot.speed * place.doppler);
+	}
+
+	/** Plays a sample to its end beside everything else; the oldest one makes room when there are too many. */
+	void once(int bank, int index, double decibels, double speed, float reach) {
+		SoundBanks.Sample sample = Samples.get(bank, index);
+		if (sample == null || decibels + place.far(reach) - sample.headroom() < Voice.SILENT) {
+			return;
+		}
+		if (shots.size() == SHOTS) {
+			shots.removeFirst().voice.end();
+		}
+		Shot shot = new Shot(new Voice(bank, index, sample, place.around), decibels, (float) speed, reach);
+		shots.add(shot);
+		follow(shot);
+		shot.voice.start();
+	}
+
+	/** Whether a sound of {@link #once} still goes on. */
+	boolean rings() {
+		return shots.stream().anyMatch(shot -> shot.voice.playing());
+	}
+
+	/** The same as play, but what cannot be heard anyway takes no voice. */
+	void hum(int part, int bank, int index, double decibels, double speed, float reach) {
+		if (decibels + place.far(reach) < Voice.SILENT) {
+			end(part);
+		} else {
+			play(part, bank, index, decibels, speed, reach);
+		}
+	}
+
+	static double decibels(double part) {
+		return part < 0.00001 ? -100 : 20 * Math.log10(part);
 	}
 
 	/** Metres to the listener. */
@@ -70,12 +119,15 @@ class Parts {
 	void end() {
 		voices.values().forEach(Voice::end);
 		voices.clear();
+		shots.forEach(shot -> shot.voice.end());
+		shots.clear();
 	}
 
 	/** Test hook: what sounds now, as bank/sample with its speed. */
 	Map<String, Float> heard() {
 		Map<String, Float> result = new TreeMap<>();
-		voices.values().stream().filter(Voice::playing).forEach(voice -> result.put(voice.bank + "/" + voice.index, voice.getPitch()));
+		Stream.concat(voices.values().stream(), shots.stream().map(Shot::voice)).filter(Voice::playing)
+				.forEach(voice -> result.put(voice.bank + "/" + voice.index, voice.getPitch()));
 		return result;
 	}
 }

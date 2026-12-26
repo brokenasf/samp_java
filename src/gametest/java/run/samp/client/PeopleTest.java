@@ -72,6 +72,8 @@ public final class PeopleTest implements FabricClientGameTest {
 
 	// ---------- clips of different bodies ----------
 
+	private static final String HINT = "~r~~k~~PED_SPRINT~ ~w~to stop the animation";
+
 	private static Bits clip(int id, String library, String name) {
 		return new Bits().u16(id).string8(library).string8(name).f32(4.1f).bit(true).bit(false).bit(false).bit(false).u32(0);
 	}
@@ -111,6 +113,19 @@ public final class PeopleTest implements FabricClientGameTest {
 		shot("people-own-clip", 15);
 		check(context.computeOnClient(client -> packed(Samp.session().people().own)) == wanted[0], "the own player ignores a clip");
 		check(context.computeOnClient(client -> Samp.session().people().player(3).acting.quiet()), "the clip of the own player went to another");
+		// Servers wait for the key of the sprint to end a clip, and tell so with a textdraw.
+		server.push(134, new Bits().u16(7).u8(20).f32(0.3f).f32(1.2f).u32(-1).f32(1280).f32(1280).u32(0).u8(0).u8(1).u32(0xFF000000).u8(2).u8(0)
+				.f32(610).f32(400).u16(0).f32(0).f32(0).f32(0).f32(1).u16(-1).u16(-1).u16(HINT.length()).raw(HINT.getBytes(Bits.TEXT)));
+		for (int key : new int[] {InputConstants.KEY_LSHIFT, InputConstants.KEY_SPACE}) {
+			check((server.keys & 8) == 0, "the sprint is held");
+			context.getInput().holdKey(key);
+			context.waitTicks(5);
+			check((server.keys & 8) != 0, "the server does not hear key " + key + " during a clip");
+			context.getInput().releaseKey(key);
+			context.waitTicks(5);
+		}
+		shot("people-hint", 5);
+		server.push(135, new Bits().u16(7));
 		server.push(87, new Bits().u16(own));
 		// The next owner of a number and the next body of a player begin clean.
 		foot(2, 0, 2, 2496, -1684, STREET, 180, 24, 0, 0, 0, 0, 0);

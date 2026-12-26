@@ -113,7 +113,10 @@ final class Reports {
 			return;
 		}
 		sent = now;
-		int keys = (player.isSprinting() ? SPRINT : 0) | (client.options.keyJump.isDown() ? JUMP : 0)
+		// The keys count also while a clip holds the player: servers end their animations by them. The original sprints with the space bar,
+		// and their hints name it.
+		boolean sprint = client.options.keySprint.isDown() || own.acting.busy() && client.options.keyJump.isDown();
+		int keys = (sprint ? SPRINT : 0) | (client.options.keyJump.isDown() ? JUMP : 0)
 				| combat.keys() | (player.isShiftKeyDown() ? CROUCH : 0) | (Keys.walking() ? WALK : 0) | Keys.extra(false);
 		double half = Math.toRadians(180 - player.getYRot()) / 2;
 		Bits packet = Messages.foot(new Messages.Foot(leftRight(), axis(client.options.keyDown, client.options.keyUp) * STICK, keys,

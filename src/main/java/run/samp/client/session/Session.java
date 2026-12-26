@@ -45,6 +45,7 @@ import run.samp.client.ui.Words;
 import run.samp.client.ui.hud.Hud;
 import run.samp.client.ui.edit.Editor;
 import run.samp.client.ui.hud.MapScreen;
+import run.samp.client.ui.textdraw.Textdraws;
 import run.samp.client.world.Ambience;
 import run.samp.client.world.Cover;
 import run.samp.client.world.Doors;
@@ -1110,7 +1111,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			}
 			case 93 -> {
 				int colour = Text.rgb(in.u32());
-				show(Text.parse(in.string32(), colour));
+				show(Text.parse(Textdraws.named(in.string32()), colour));
 			}
 			case 101 -> {
 				People.Person person = people.player(in.u16());

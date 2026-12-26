@@ -11,6 +11,8 @@ import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import com.mojang.blaze3d.platform.Window;
 
@@ -41,6 +43,7 @@ public final class Textdraws implements AutoCloseable {
 	/** Padding of a text box in window pixels. */
 	private static final float PADDING = 4;
 	private static final int LONGEST_TOKEN = 24;
+	private static final Pattern KEY_CODE = Pattern.compile("~k~~([^~]+)~");
 	private static final int[] AROUND = {-1, 0, 1, 0, 0, -1, 0, 1, -1, -1, 1, -1, -1, 1, 1, 1};
 	private static final Pattern SPRITE_NAME = Pattern.compile("([^:\\\\/]+):([^:\\\\/]+)");
 
@@ -381,6 +384,11 @@ public final class Textdraws implements AutoCloseable {
 			case "l" -> 0;
 			default -> -1;
 		};
+	}
+
+	/** A chat line with the names of the keys in place of their codes, as ChatPrepareMessage does it. */
+	public static String named(String text) {
+		return text.length() < 400 ? KEY_CODE.matcher(text).replaceAll(code -> Matcher.quoteReplacement(control(code.group(1)))) : text;
 	}
 
 	/** Name of the key bound to an action of the game. */

@@ -19,7 +19,10 @@ import run.samp.net.raknet.Link;
 
 /** What the client tells the server about its own player every tick. */
 final class Reports {
-	private static final int IDLE_TICKS = 10;
+	/** CLocalPlayer::HasDataChanged: what does not change is told again after this time without any packet, in milliseconds. */
+	private static final int REPEAT = 500;
+	private static final int ENTER = 16;
+	private static final int AIM = 128;
 	private static final int REPORT_TICKS = 20;
 	private static final long TICK = 50;
 	private static final int SPRINT = 8;
@@ -35,10 +38,15 @@ final class Reports {
 
 	private final Minecraft client = Minecraft.getInstance();
 	private final Link link;
-	private int idle;
 	private int reportIn;
 	private int aimIn;
-	private byte[] last = {};
+	private byte[] foot = {};
+	private byte[] seat = {};
+	private byte[] aim = {};
+	/** The moment of the last packet of any of these kinds. */
+	private long told;
+	/** Sticks and keys of the last packet on foot. */
+	private long pressed;
 	/** Milliseconds between the movement packets, set by the server. */
 	private int footRate = 30;
 	private int carRate = 30;
@@ -62,12 +70,13 @@ final class Reports {
 	}
 
 	/** Walking, or sitting in a vehicle. */
-	void playing(LocalPlayer player, Traffic traffic, People.Person own, OwnPlayer body, Combat combat, float health, float armour, int money) {
+	void playing(LocalPlayer player, Traffic traffic, People.Person own, OwnPlayer body, Combat combat, float health, float armour, int money,
+			int door, boolean led) {
 		if (--reportIn <= 0) {
 			reportIn = REPORT_TICKS;
 			link.report(new Bits().u8(205).u32(money).u32(body.drunk()));
 		}
-		move(player, traffic, own, body, combat, health, armour);
+		move(player, traffic, own, body, combat, health, armour, door, led);
 		// The original sends the aim right after the movement.
 		boolean fights = (combat.keys() & FIGHT_KEYS) != 0 && traffic.ridden() == null || combat.leaning();
 		if (--aimIn <= 0 || fights && aimIn > FIGHT_TICKS) {
@@ -86,7 +95,8 @@ final class Reports {
 		return Math.clamp((int) value, 0, 255);
 	}
 
-	private void move(LocalPlayer player, Traffic traffic, People.Person own, OwnPlayer body, Combat combat, float health, float armour) {
+	private void move(LocalPlayer player, Traffic traffic, People.Person own, OwnPlayer body, Combat combat, float health, float armour,
+			int door, boolean led) {
 		int life = whole(health);
 		int shield = whole(armour);
 		// The original leaves out the packets that would come faster than the server wants.
@@ -100,56 +110,71 @@ final class Reports {
 					| (client.options.keyJump.isDown() ? HANDBRAKE : 0) | (Keys.horn() ? CROUCH : 0) | Keys.extra(true) | combat.keys();
 			int upDown = axis(client.options.keyDown, client.options.keyUp) * STICK;
 			Bits packet = traffic.seat() == 0 ? traffic.driverSync(leftRight(), 0, keys, life, shield, own.costume.weapon() | Keys.answer())
-					: traffic.passengerSync(player.position(), life, shield, own.costume.weapon() | Keys.answer(), leftRight(), upDown, keys);
-			byte[] bytes = packet.bytes();
-			// The original is silent as long as nothing changes.
-			if (!Arrays.equals(bytes, last)) {
-				last = bytes;
-				link.sync(packet);
-			}
+					: traffic.passengerSync(player.position(), life, shield, own.costume.weapon() | Keys.answer(), leftRight(), upDown, keys, body.cuffed());
+			seat = tell(packet, seat);
 			return;
 		}
-		if (now - sent + TICK / 2 < footRate) {
-			return;
-		}
-		sent = now;
 		// The keys count also while a clip holds the player: servers end their animations by them. The original sprints with the space bar,
 		// and their hints name it.
-		boolean sprint = client.options.keySprint.isDown() || own.acting.busy() && client.options.keyJump.isDown();
-		int keys = (sprint ? SPRINT : 0) | (client.options.keyJump.isDown() ? JUMP : 0)
+		boolean sprint = Keys.sprint() || own.acting.busy() && Keys.jump();
+		int keys = (sprint ? SPRINT : 0) | (Keys.jump() ? JUMP : 0)
 				| combat.keys() | (player.isShiftKeyDown() ? CROUCH : 0) | (Keys.walking() ? WALK : 0) | Keys.extra(false);
-		double half = Math.toRadians(180 - player.getYRot()) / 2;
-		Bits packet = Messages.foot(new Messages.Foot(leftRight(), axis(client.options.keyDown, client.options.keyUp) * STICK, keys,
-				new float[] {(float) player.getX(), (float) -player.getZ(), (float) (player.getY() + SampPlayer.CENTRE)},
-				new float[] {(float) Math.cos(half), 0, 0, (float) -Math.sin(half)}, life, shield, own.costume.weapon() | Keys.answer(),
-				body.action(player.isShiftKeyDown()), body.velocity(), body.surface(), body.offset(), own.acting.packed()));
-		byte[] bytes = packet.bytes();
-		if (Arrays.equals(bytes, last) && ++idle < IDLE_TICKS) {
+		if (body.flies()) {
+			keys &= ~ENTER;
+		}
+		// On the way to a door the mod itself holds the key.
+		int upDown = led ? 0 : axis(client.options.keyDown, client.options.keyUp) * STICK;
+		// A change of the keys does not wait.
+		long buttons = keys | (leftRight() & 0xFFFFL) << 16 | (upDown & 0xFFFFL) << 32;
+		if (buttons == pressed && now - sent + TICK / 2 < footRate) {
 			return;
 		}
-		idle = 0;
-		last = bytes;
+		pressed = buttons;
+		sent = now;
+		double half = Math.toRadians(180 - body.heading()) / 2;
+		Bits packet = Messages.foot(new Messages.Foot(leftRight(), upDown, keys,
+				new float[] {(float) player.getX(), (float) -player.getZ(), (float) (player.getY() + SampPlayer.CENTRE)},
+				new float[] {(float) Math.cos(half), 0, 0, (float) -Math.sin(half)}, life, shield, own.costume.weapon() | Keys.answer(),
+				body.action(door), body.velocity(), body.surface(), body.offset(), own.acting.packed(own.costume.stance)));
+		foot = tell(packet, foot);
+	}
+
+	/** Sends what differs from the last packet of the kind, and the same after a silence; returns the last packet. */
+	private byte[] tell(Bits packet, byte[] last) {
+		byte[] bytes = packet.bytes();
+		long now = Util.getMillis();
+		if (now - told <= REPEAT && Arrays.equals(bytes, last)) {
+			return last;
+		}
+		told = now;
 		link.sync(packet);
+		return bytes;
 	}
 
 	/** The real camera: its mode, direction and place, the pitch of the weapon, the zoom and the state of the weapon. */
 	private void aim(Combat combat) {
 		Combat.Look look = combat.look();
 		Vec3 front = Vec3.directionFromRotation(look.pitch(), look.yaw());
-		link.sync(new Bits().u8(203).u8(combat.cameraMode()).f32((float) front.x).f32((float) -front.z).f32((float) front.y)
+		aim = tell(new Bits().u8(203).u8(combat.cameraMode()).f32((float) front.x).f32((float) -front.z).f32((float) front.y)
 				.f32((float) look.eye().x).f32((float) -look.eye().z).f32((float) look.eye().y).f32(combat.aimHeight()).u8(combat.zoomAndWeapon())
-				.u8((client.getWindow().getWidth() * 255 / Math.max(1, client.getWindow().getHeight())) & 255));
+				.u8((client.getWindow().getWidth() * 255 / Math.max(1, client.getWindow().getHeight())) & 255), aim);
 	}
 
 	/** The original client reports the place of the camera, by which servers stream the world. */
-	void spectating(LocalPlayer player) {
-		if (++idle < 2) {
+	void spectating(LocalPlayer player, Combat combat) {
+		long now = Util.getMillis();
+		if (now - sent + TICK / 2 < footRate) {
 			return;
 		}
-		idle = 0;
+		sent = now;
 		int keys = (client.options.keySprint.isDown() ? SPRINT : 0) | (client.options.keyJump.isDown() ? JUMP : 0)
-				| (client.options.keyAttack.isDown() ? FIRE : 0) | (client.options.keyShift.isDown() ? CROUCH : 0);
+				| (client.options.keyAttack.isDown() ? FIRE : 0) | (client.options.keyShift.isDown() ? CROUCH : 0)
+				| (client.options.keyUse.isDown() ? AIM : 0) | (Keys.walking() ? WALK : 0) | Keys.extra(false);
 		link.sync(new Bits().u8(212).u16(leftRight()).u16(axis(client.options.keyDown, client.options.keyUp) * STICK).u16(keys)
 				.f32((float) player.getX()).f32((float) -player.getZ()).f32((float) player.getY()));
+		if (--aimIn <= 0) {
+			aimIn = FIGHT_TICKS;
+			aim(combat);
+		}
 	}
 }

@@ -5,6 +5,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
+import net.minecraft.client.gui.screens.Screen;
+
+import run.samp.client.ui.ScoreScreen;
 
 /**
  * Controls while playing on a server: Shift sprints, Alt walks, C or Ctrl crouches; in a vehicle H is the horn, Ctrl and Alt are the
@@ -23,7 +26,25 @@ final class Keys {
 	private static final int ANALOG_LEFT = 0x2000;
 	private static final int ANALOG_RIGHT = 0x4000;
 
+	/** The two buttons as they are pressed, before a raised weapon takes them away from the movement. */
+	private static boolean sprint;
+	private static boolean jump;
+
 	private Keys() {
+	}
+
+	/** Notes what the packets tell about the buttons. */
+	static void note(Options options) {
+		sprint = options.keySprint.isDown();
+		jump = options.keyJump.isDown();
+	}
+
+	static boolean sprint() {
+		return sprint;
+	}
+
+	static boolean jump() {
+		return jump;
 	}
 
 	/** The slow step instead of the run. */
@@ -66,7 +87,13 @@ final class Keys {
 				? keys | (down(InputConstants.KEY_LCONTROL) ? ACTION : 0) | (down(InputConstants.KEY_LALT) ? FIRE : 0)
 						| (down(InputConstants.KEY_Q) ? LOOK_LEFT : 0) | (down(InputConstants.KEY_E) ? LOOK_RIGHT : 0)
 						| (gear() ? SUBMISSION : 0)
-				: keys | (options.keyPickItem.isDown() ? SUBMISSION : 0);
+				: keys | (options.keyPickItem.isDown() ? SUBMISSION : 0) | (list() ? ACTION : 0);
+	}
+
+	/** Tab is the action button on foot; it opens the list of players at the same time. */
+	private static boolean list() {
+		Screen screen = Minecraft.getInstance().gui.screen();
+		return (screen == null || screen instanceof ScoreScreen) && InputConstants.isKeyDown(InputConstants.KEY_TAB);
 	}
 
 	/** Y, N and H travel in the upper bits of the byte with the weapon, one at a time; see CPed::GetAim. */

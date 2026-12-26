@@ -32,6 +32,7 @@ public final class Guns {
 	/** The best skill, which every player of SA-MP starts with. */
 	public static final int MASTER = 999;
 
+	private static final int ONE_ARM = 0x2;
 	private static final int MOVE_AIM = 0x10;
 	private static final int MOVE_FIRE = 0x20;
 	private static final int TWIN = 0x800;
@@ -65,6 +66,11 @@ public final class Guns {
 
 		boolean firesWalking() {
 			return (flags & MOVE_FIRE) != 0;
+		}
+
+		/** Aimed with the arm alone, while the body walks as always. */
+		boolean oneArm() {
+			return (flags & ONE_ARM) != 0;
 		}
 
 		/** How far along the barrel the left hand holds it, in metres; zero for one-handed weapons. */

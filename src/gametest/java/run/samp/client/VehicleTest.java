@@ -248,7 +248,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		context.getInput().pressKey(options -> options.keySwapOffhand);
 		context.waitTicks(12);
 		check(!context.computeOnClient(client -> Samp.session().riding()), "the car has to stop first");
-		check(context.computeOnClient(client -> Samp.session().people().own.acting.performing()), "no clip of the jump");
+		check(context.computeOnClient(client -> !Samp.session().people().own.acting.quiet()), "no clip of the jump");
 		context.takeScreenshot("jump-out");
 		double x = context.computeOnClient(client -> client.player.getX());
 		float speed = context.computeOnClient(client -> (float) Samp.session().traffic().vehicle(23).speed());

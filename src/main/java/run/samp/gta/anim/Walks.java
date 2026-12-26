@@ -5,8 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** How the skins of the game walk: data/peds.ide names a group for each, data/animgrp.dat the clips of the groups. */
 public final class Walks {
@@ -16,12 +18,14 @@ public final class Walks {
 
 	/** Column of peds.ide with the group. */
 	private static final int GROUP = 5;
+	private static final int KIND = 3;
 
 	/** The group of CJ is not in the file but in the game itself, 0x8AA5A8. */
 	public final Style player;
 	private final Style man;
 	private final Map<String, Style> groups = new HashMap<>();
 	private final Map<Integer, String> skins = new HashMap<>();
+	private final Set<Integer> women = new HashSet<>();
 
 	public Walks(Path root, Animations animations) throws IOException {
 		player = style(animations, "walk_player", "run_player", "sprint_civi", "idle_stance");
@@ -48,6 +52,9 @@ public final class Walks {
 			String[] f = line.split("\\s*,\\s*");
 			if (f.length > GROUP && f[0].matches("\\d+")) {
 				skins.put(Integer.parseInt(f[0]), f[GROUP]);
+				if (f[KIND].equals("civfemale") || f[KIND].equals("prostitute")) {
+					women.add(Integer.parseInt(f[0]));
+				}
 			}
 		}
 	}
@@ -64,6 +71,11 @@ public final class Walks {
 			speeds[i] = clip == null ? 0 : clip.speed();
 		}
 		return new Style(clips, speeds);
+	}
+
+	/** Women drink and dance in their own way. */
+	public boolean woman(int skin) {
+		return women.contains(skin);
 	}
 
 	/** Skins that SA-MP adds have no line in the file and walk like men. */

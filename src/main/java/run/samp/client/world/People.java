@@ -158,6 +158,10 @@ public final class People {
 		return cjWalk ? walks.player : walks.of(person.skin);
 	}
 
+	public boolean woman(Person person) {
+		return walks.woman(person.skin);
+	}
+
 	private Person person(int id, String name) {
 		Person person = new Person(id, name, new Acting(animations), new Costume(map));
 		if (id >= 0 && id < COLOURS.length) {
@@ -316,18 +320,6 @@ public final class People {
 				Person actor = actors.get(in.u16());
 				if (actor != null && in.real() <= 0) {
 					actor.body.die();
-				}
-			}
-			case 86 -> {
-				Person person = player(in.u16());
-				if (person != null) {
-					person.acting.command(in);
-				}
-			}
-			case 87 -> {
-				Person person = player(in.u16());
-				if (person != null) {
-					person.acting.stop();
 				}
 			}
 			case 173 -> {

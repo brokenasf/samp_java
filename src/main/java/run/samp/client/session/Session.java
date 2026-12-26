@@ -559,6 +559,16 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		return stage != Stage.PLAYING || spectating || !controllable || traffic.ridden() != null || boarding.held() || thrown.active();
 	}
 
+	/** The original ends clips, falls and the way to a vehicle by placing the ped where it stands: CPed::Teleport. */
+	private void halt() {
+		if (traffic.ridden() != null) {
+			return;
+		}
+		boarding.cancel();
+		thrown.cancel(people.own.acting);
+		body.flush();
+	}
+
 	private void teleport(Vec3 feet) {
 		if (boarding.climbing()) {
 			// A server that moves the player at once would leave them in the clip of the car door.
@@ -584,6 +594,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			return;
 		}
 		Keys.apply(client);
+		body.restrain(client.options);
+		Keys.note(client.options);
+		if (body.hands()) {
+			combat.holster();
+		}
 		boolean alive = stage == Stage.PLAYING && !spectating;
 		combat.control(player, alive && controllable && !boarding.held() && !thrown.active(), alive, Keys.extra(traffic.ridden() != null), Keys.horn());
 		while (client.options.keySwapOffhand.consumeClick()) {
@@ -651,7 +666,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			player.setSprinting(false);
 		}
 		people.ride();
-		body.before(player, !frozen(), Keys.walking());
+		body.before(player, !frozen(), Keys.walking(), boarding.held() || thrown.active());
 		combat.slow(player);
 	}
 
@@ -772,13 +787,13 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		engines.tick();
 		overlay.tick();
 		if (spectating && stage != Stage.JOINING) {
-			reports.spectating(player);
+			reports.spectating(player, combat);
 		} else if (stage == Stage.PLAYING) {
 			Bits target = gaze.tick(player.getEyePosition(), player.getLookAngle());
 			if (target != null) {
 				link.rpc(168, target);
 			}
-			reports.playing(player, traffic, people.own, body, combat, health, armour, money);
+			reports.playing(player, traffic, people.own, body, combat, health, armour, money, boarding.action(), boarding.walking());
 			if (traffic.ridden() == null) {
 				pickups.touch(player.position(), index -> link.rpc(131, new Bits().u32(index)));
 			}
@@ -1187,14 +1202,38 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 				}
 				traffic.leave();
 				teleport(SampPlayer.feet(position));
+				body.flush();
 				placed = true;
 			}
 			case 19 -> face(player, in.real());
+			case 86 -> {
+				People.Person person = people.player(in.u16());
+				if (person == people.own && !boarding.leaving() && traffic.ridden() == null) {
+					boarding.cancel();
+					body.replaced();
+				}
+				if (person != null) {
+					person.acting.command(in);
+				}
+			}
+			case 87 -> {
+				People.Person person = people.player(in.u16());
+				if (person == people.own) {
+					halt();
+				} else if (person != null) {
+					person.acting.stop();
+				}
+			}
 			case 90 -> {
 				float[] v = in.vector();
 				body.push(player, new Vec3(v[0], v[2], -v[1]).scale(SampPlayer.WIRE_SPEED));
 			}
-			case 15 -> controllable = in.u8() != 0;
+			case 15 -> {
+				controllable = in.u8() != 0;
+				if (controllable) {
+					halt();
+				}
+			}
 			case 14 -> {
 				health = in.f32();
 				if (health <= 0 && stage == Stage.PLAYING) {
@@ -1253,10 +1292,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		}
 	}
 
-	private static void face(LocalPlayer player, float angle) {
+	private void face(LocalPlayer player, float angle) {
 		player.setYRot(SampPlayer.yaw(angle));
 		player.setYHeadRot(player.getYRot());
 		player.setYBodyRot(player.getYRot());
+		body.turned(player.getYRot());
 	}
 
 	/** Opens the class selection. */

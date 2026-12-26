@@ -68,6 +68,15 @@ final class Boarding {
 		return stage == Stage.LIFTING || stage == Stage.OPENING || stage == Stage.SITTING_DOWN || stage == Stage.CLIMBING_OUT || stage == Stage.ROLLING;
 	}
 
+	/** Special action of the way in, 3, and of the way out, 4; 0 without one. CPed::GetVehicleTransitionTaskState and HasLeaveCarTask. */
+	int action() {
+		return switch (stage) {
+			case WALKING, LIFTING, OPENING, SITTING_DOWN -> 3;
+			case CLIMBING_OUT, ROLLING -> 4;
+			default -> 0;
+		};
+	}
+
 	/** pull: somebody sits there and is dragged out. */
 	void enter(Traffic.Vehicle target, int place, boolean pull) {
 		taken = pull;
@@ -86,6 +95,9 @@ final class Boarding {
 	}
 
 	void cancel() {
+		if (walking()) {
+			Minecraft.getInstance().options.keyUp.setDown(false);
+		}
 		stage = Stage.NONE;
 		vehicle = null;
 	}

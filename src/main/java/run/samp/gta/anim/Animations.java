@@ -38,6 +38,8 @@ public final class Animations {
 	private final Map<String, Map<String, Animation>> libraries = new HashMap<>();
 	/** "library:name" in the order of the protocol, which counts from one. */
 	private final List<String> names;
+	/** Numbers by the name alone: the first library that has it. */
+	private final Map<String, Integer> first = new HashMap<>();
 
 	public Animations(Path root) throws IOException {
 		for (String name : new String[] {"anim/anim.img", "SAMP/SAMP.img", "models/gta3.img"}) {
@@ -48,6 +50,9 @@ public final class Animations {
 		find(BASE, "idle_stance").sample(0, false, idle);
 		try (InputStream in = Animations.class.getResourceAsStream("/samp/animations.txt")) {
 			names = new String(in.readAllBytes(), StandardCharsets.US_ASCII).toLowerCase(Locale.ROOT).lines().toList();
+		}
+		for (int i = 0; i < names.size(); i++) {
+			first.putIfAbsent(names.get(i).split(":")[1], i + 1);
 		}
 	}
 
@@ -77,10 +82,9 @@ public final class Animations {
 		return find(name[0], name[1]);
 	}
 
-	/** Number of a clip that {@link #find} has returned, or 0. */
-	public int index(Animation clip) {
-		return libraries.entrySet().stream().filter(library -> library.getValue().containsValue(clip)).findFirst()
-				.map(library -> index(library.getKey(), clip.name)).orElse(0);
+	/** Number of a clip that the game itself has begun; the original looks for it by the name alone, 0x9CFD0. */
+	public int movement(String name) {
+		return first.getOrDefault(name.toLowerCase(Locale.ROOT), 0);
 	}
 
 	/** Number of the clip in movement packets, or 0. */

@@ -9,6 +9,7 @@ import net.minecraft.util.Util;
 import org.joml.Quaternionf;
 import org.jspecify.annotations.Nullable;
 
+import run.samp.client.world.combat.Stance;
 import run.samp.client.world.people.Gait;
 import run.samp.gta.anim.Animation;
 import run.samp.gta.anim.Animations;
@@ -45,6 +46,8 @@ public final class Acting {
 	private static final int FREEZE = 1 << 27;
 	/** Somebody drinks from the machine and then swallows. */
 	private static final int VENDING = 0x1804067C;
+	/** The original does not play this library. */
+	private static final String REFUSED = "sex";
 	private static final int JETPACK = 2;
 	private static final int DANCE = 5;
 	private static final int LAST_DANCE = 8;
@@ -55,6 +58,8 @@ public final class Acting {
 	private static final int URINATE = 68;
 	private static final String[][] DANCES = {{"wop", "dance_loop"}, {"gfunk", "dance_loop"}, {"runningman", "dance_loop"},
 			{"strip", "str_loop_b"}};
+	private static final String[] STRIP = {"strip_a", "strip_b", "strip_c", "strip_d", "strip_e", "strip_f", "strip_g", "str_a2b", "str_b2a", "str_b2c",
+			"str_c1", "str_c2", "str_c2b", "str_a2b", "str_b2c", "str_c2"};
 	/** Movements that the packets do not tell from ordinary steps, by the beginnings of the clip names. */
 	private static final String[] TOLD = {"car_", "climb_", "bike", "wf_", "bmx_", "mtb_", "choppa_", "quad_", "truck_", "van_", "bus_",
 			"coach_", "dozer_", "kart_", "bf_", "vortex_", "tank_", "plane_", "ev_", "crouch_roll", "getup", "kd_", "ko_", "jump_", "fall_"};
@@ -149,10 +154,10 @@ public final class Acting {
 	private final Track act = new Track();
 	private final Animation.Pose pose = new Animation.Pose();
 	private boolean scripted;
-	/** The clip of {@link #perform} is a fall, not a way into a vehicle. */
-	private boolean tumbling;
 	private int packed;
 	private int sent;
+	/** The movement whose clip the original would have begun last: walking begins the clip of the run too, and a run after a sprint begins none. */
+	private Gait begun = Gait.STAND;
 	private int action;
 	private Gait gait = Gait.STAND;
 	/** Clips of the steps, which differ between the skins. */
@@ -170,7 +175,7 @@ public final class Acting {
 	}
 
 	/** Body of the "apply animation" messages after the id of the player. */
-	void command(Bits in) {
+	public void command(Bits in) {
 		String library = in.string8();
 		String name = in.string8();
 		float rate = in.real();
@@ -179,6 +184,9 @@ public final class Acting {
 		boolean y = in.bit();
 		boolean hold = in.bit();
 		int time = in.u32();
+		if (library.equalsIgnoreCase(REFUSED)) {
+			return;
+		}
 		scripted = true;
 		start(library, name, rate, looped, x, y, hold, time);
 	}
@@ -194,16 +202,9 @@ public final class Acting {
 
 	/** Plays a clip of the game once and holds its last frame until {@link #stop} or the next clip. */
 	public void perform(Animation clip) {
-		tumbling = false;
 		scripted = true;
 		act.play(clip, STEP_RATE, false, true, true, true, 0);
-		sent = animations.index(clip) | STEP_RATE << 16 | MOVING;
-	}
-
-	/** The same for somebody who has lost the ground under the feet: no special action goes with it. */
-	public void tumble(Animation clip) {
-		perform(clip);
-		tumbling = true;
+		sent = movement(clip.name, STEP_RATE);
 	}
 
 	/** The clips of the game. */
@@ -235,11 +236,6 @@ public final class Acting {
 		Puppet.pose(animations.skeleton, sitting, false, false, parts);
 		Puppet.seat(parts, tilt);
 		return new Frame(parts, 1, true);
-	}
-
-	/** A clip of {@link #perform} goes on. */
-	public boolean performing() {
-		return act.running() && sent < 0 && !tumbling;
 	}
 
 	/** The value of a movement packet; only a change starts or stops something. */
@@ -309,8 +305,14 @@ public final class Acting {
 		}
 		action = next;
 		switch (next) {
-			case HANDS_UP -> act.play(animations.find("ped", "handsup"), 4, false, false, false, true, 0);
-			case PHONE -> act.play(animations.find("ped", "phone_talk"), 4, true, false, false, false, 0);
+			case HANDS_UP -> {
+				act.play(animations.find("ped", "handsup"), 4, false, false, false, true, 0);
+				sent = movement("handsup", 4);
+			}
+			case PHONE -> {
+				act.play(animations.find("ped", "phone_talk"), 4, true, false, false, false, 0);
+				sent = movement("phone_talk", 4);
+			}
 			case CUFFED -> act.play(animations.cuffed, 8, true, false, false, true, 0);
 			case CARRY -> act.play(animations.carrying, 8, true, false, false, true, 0);
 			case URINATE -> start("paulnmac", "piss_loop", 4, true, false, false, false, -1);
@@ -319,11 +321,22 @@ public final class Acting {
 		}
 	}
 
-	/** The dance of the own player; the others see it as an ordinary clip. */
-	public void dance(int style) {
+	/** The special action that is shown. */
+	public int action() {
+		return action;
+	}
+
+	/** The dance of the own player; the others see it as an ordinary clip. again: the server has not just begun it. */
+	public void dance(int style, boolean again) {
 		action = style;
 		String[] name = DANCES[Math.clamp(style - DANCE, 0, DANCES.length - 1)];
-		start(name[0], name[1], 16, true, false, false, false, -1);
+		start(name[0], name[1], again ? 4 : 16, true, false, false, false, again ? 0 : -1);
+	}
+
+	/** One figure of the dance, 0 to 15, as the keys of movement choose it: CPed::ProcessDancing. */
+	public void figure(int style, int move, boolean woman) {
+		String library = DANCES[Math.clamp(style - DANCE, 0, DANCES.length - 1)][0];
+		start(library, style == LAST_DANCE ? STRIP[move] : (woman ? "dance_g" : "dance_b") + (move + 1), 4, false, false, false, false, 0);
 	}
 
 	/** Raises the bottle or the cigarette that is in the hand. */
@@ -350,11 +363,19 @@ public final class Acting {
 		packed = 0;
 		sent = 0;
 		action = 0;
+		gait = Gait.STAND;
+		begun = gait;
 	}
 
 	/** How the body moves at this tick. */
 	public void move(Gait next) {
 		Animation clip = told != 0 ? animations.find(told) : animations.find(next.library, clip(next));
+		if (next != gait) {
+			begun = next != Gait.WALK && next != Gait.RUN ? next : begun == Gait.SPRINT && gait.vanilla() ? Gait.SPRINT : Gait.RUN;
+			if (sent < 0 && act.clip != null && !act.clip.legs()) {
+				sent = 0; // The clip of the step is the later one now, while the hand keeps the phone.
+			}
+		}
 		gait = next;
 		act.expire();
 		if (clip == null) {
@@ -398,9 +419,20 @@ public final class Acting {
 		return new float[] {at.x, at.y};
 	}
 
-	/** What the own player reports in movement packets: the clip of a server, or the one of the movement with the highest bit. */
+	/** What the own player reports in movement packets: the clip of a server, or the last one of the game with the highest bit. */
 	public int packed() {
-		return act.running() && sent != 0 ? sent : animations.index(gait.library, clip(gait)) | STEP_RATE << 16 | MOVING;
+		return act.running() && sent != 0 ? sent : movement(clip(begun), begun.rate);
+	}
+
+	/** The same for somebody who holds a weapon; a clip of the whole body is above that of the hands. */
+	public int packed(@Nullable Stance stance) {
+		String clip = stance == null || busy() || act.running() && sent > 0 ? null : stance.leading();
+		return clip == null ? packed() : movement(clip, STEP_RATE);
+	}
+
+	/** CPed::PackQueuedAnimation. */
+	private int movement(String clip, int rate) {
+		return animations.movement(clip) | rate << 16 | MOVING;
 	}
 
 	private String clip(Gait gait) {

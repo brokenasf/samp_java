@@ -103,7 +103,7 @@ public final class Footsteps {
 	}
 
 	private static boolean flies(Gait gait) {
-		return gait == Gait.LAUNCH || gait == Gait.GLIDE || gait == Gait.FALL;
+		return gait == Gait.LAUNCH || gait == Gait.GLIDE || gait == Gait.DROP || gait == Gait.FALL;
 	}
 
 	private void step(AbstractClientPlayer body) {

@@ -1,10 +1,14 @@
 package run.samp.client.world.people;
 
+import java.util.HashSet;
+import java.util.Set;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.phys.Vec3;
@@ -66,8 +70,7 @@ public final class OwnPlayer {
 	private static final int HOP = 6;
 	private static final float LIMIT = 20_000;
 	private static final int JETPACK = 2;
-	/** On the way into a vehicle. */
-	private static final int BOARDING = 3;
+	private static final int DUCK = 1;
 	private static final int DANCE = 5;
 	private static final int LAST_DANCE = 8;
 	private static final int HANDS_UP = 10;
@@ -80,6 +83,10 @@ public final class OwnPlayer {
 	private static final int CUFFED = 24;
 	private static final int CARRY = 25;
 	private static final int URINATE = 68;
+	private static final int[] ABOVE = {JETPACK, DANCE, DANCE + 1, DANCE + 2, LAST_DANCE, HANDS_UP, PHONE, URINATE};
+	/** Ticks for which the original goes on telling about a surface that the feet have left. */
+	private static final int REMEMBERED = 40;
+	private static final float NECK = 70;
 	private static final int SIP = 1250;
 	private static final int DEAD_DRUNK = 50_000;
 	/** The view starts to sway above this level. */
@@ -98,18 +105,28 @@ public final class OwnPlayer {
 	private float[] bounds = {LIMIT, -LIMIT, LIMIT, -LIMIT};
 	private int drunk;
 	private float breath = 1;
-	private int special;
+	/** Special actions that go on; several can at once, and the packets name the first of them. */
+	private final Set<Integer> states = new HashSet<>();
+	private boolean ducked;
+	/** The last figure of the dance. */
+	private int figure = -1;
+	/** Where the body is turned, as the camera of Minecraft counts it; a body that cannot walk does not turn with the view. */
+	private float heading;
 	private Vec3 last = Vec3.ZERO;
 	private Vec3 velocity = Vec3.ZERO;
 	/** Speed along the ground at the moment of the jump; nothing changes it in the air. */
 	private Vec3 flight = Vec3.ZERO;
 	private boolean jumpHeld;
-	private boolean drinkHeld;
 	/** Largest speed downwards since the last contact with the ground. */
 	private double drop;
 	private int surface;
 	private float[] offset = new float[3];
 	private Placement carrier;
+	/** The last surface and its number for the packets, the place of the body on it and the tick of the last contact. */
+	private Placement known;
+	private int reported;
+	private float[] place = new float[3];
+	private int contact;
 	private int hop;
 	/** Way of the surface in this tick. */
 	private Vec3 carried = Vec3.ZERO;
@@ -139,52 +156,135 @@ public final class OwnPlayer {
 		return people.own.acting;
 	}
 
+	/** CLocalPlayer::SetSpecialAction. */
 	private void special(int action) {
 		boolean riding = traffic.ridden() != null;
 		switch (action) {
-			case 0 -> act(0);
-			case JETPACK, HANDS_UP, CUFFED, CARRY -> act(action);
-			case DANCE, DANCE + 1, DANCE + 2, LAST_DANCE -> {
-				special = action;
-				acting().dance(action);
-			}
-			case STOP_PHONE -> {
-				if (special == PHONE) {
-					act(0);
+			case 0 -> {
+				// The original leaves raised hands alone here; they go down with the body that is placed anew.
+				boolean placed = dance() != 0 || held() != 0 || states.contains(URINATE);
+				states.removeIf(state -> state != HANDS_UP);
+				if (placed) {
+					flush();
+				} else if (!states.contains(HANDS_UP)) {
+					acting().special(0);
 				}
 			}
-			case PHONE, BEER, CIGARETTE, WINE, SODA, URINATE -> {
+			case JETPACK -> {
+				if (!flies()) {
+					flush();
+					begin(JETPACK);
+				}
+			}
+			case DANCE, DANCE + 1, DANCE + 2, LAST_DANCE -> {
+				states.removeIf(state -> state >= DANCE && state <= LAST_DANCE);
+				states.add(action);
+				figure = -1;
+				acting().dance(action, false);
+			}
+			case HANDS_UP -> {
 				if (!riding) {
-					act(action);
+					states.remove(JETPACK);
+					begin(HANDS_UP);
+				}
+			}
+			case CUFFED, CARRY -> begin(action);
+			case STOP_PHONE -> {
+				if (states.remove(PHONE) && acting().action() == PHONE) {
+					acting().special(0);
+				}
+			}
+			case BEER, CIGARETTE, WINE, SODA -> {
+				if (!riding) {
+					states.remove(held());
+					begin(action);
+				}
+			}
+			case PHONE, URINATE -> {
+				if (!riding) {
+					begin(action);
 				}
 			}
 			default -> {
 			}
 		}
+		dress();
 	}
 
-	private void act(int action) {
-		special = action;
-		acting().special(action);
-		people.own.stuff(action);
+	private void begin(int state) {
+		if (states.add(state) && action(0) == state) {
+			acting().special(state);
+		}
 	}
 
-	private boolean holding() {
-		return special >= BEER && special <= SODA;
+	private void dress() {
+		people.own.stuff(flies() ? JETPACK : held());
+	}
+
+	/** Beer, wine, soda or a cigarette, 0 without them. */
+	private int held() {
+		return states.stream().filter(state -> state >= BEER && state <= SODA).findFirst().orElse(0);
+	}
+
+	private int dance() {
+		return states.stream().filter(state -> state >= DANCE && state <= LAST_DANCE).findFirst().orElse(0);
+	}
+
+	public boolean flies() {
+		return states.contains(JETPACK);
+	}
+
+	public boolean cuffed() {
+		return states.contains(CUFFED);
+	}
+
+	/** Nothing else fits into the hands. */
+	public boolean hands() {
+		return cuffed() || states.contains(CARRY) || held() != 0;
+	}
+
+	/** Cuffed people do not sprint, and those who carry something do not jump or crouch either: CPed::m_blockPedInput. */
+	public void restrain(Options options) {
+		boolean carries = states.contains(CARRY);
+		if (carries || cuffed()) {
+			options.keySprint.setDown(false);
+		}
+		if (carries) {
+			options.keyJump.setDown(false);
+			options.keyShift.setDown(false);
+		}
+	}
+
+	/** CPed::Teleport, 0x5E4110, ends everything that the body does; what the client only remembers stays. */
+	public void flush() {
+		acting().stop();
+		replaced();
+	}
+
+	/** A clip of the server takes the place of what the whole body did. */
+	public void replaced() {
+		states.remove(HANDS_UP);
+		states.remove(JETPACK);
+		dress();
 	}
 
 	/** The key of the vehicle doors ends dances, bottles and the like; true when there was something to end. */
 	public boolean cancel() {
-		boolean ends = special >= DANCE && special <= HANDS_UP || holding() || special == URINATE;
+		boolean ends = states.removeIf(state -> state >= DANCE && state <= HANDS_UP || state >= BEER && state <= SODA || state == URINATE);
 		if (ends) {
-			act(0);
+			flush();
 		}
 		return ends;
 	}
 
-	/** Special action for movement packets. */
-	public int action(boolean crouched) {
-		return special != 0 ? special : acting().performing() ? BOARDING : crouched ? 1 : 0;
+	/** Special action for movement packets, in the order of CLocalPlayer::GetSpecialAction; door: 3 on the way in, 4 on the way out. */
+	public int action(int door) {
+		for (int state : ABOVE) {
+			if (states.contains(state)) {
+				return state;
+			}
+		}
+		return ducked ? DUCK : door != 0 ? door : held() != 0 ? held() : cuffed() ? CUFFED : states.contains(CARRY) ? CARRY : 0;
 	}
 
 	/** Death ends the effect of the drinks. */
@@ -204,11 +304,20 @@ public final class OwnPlayer {
 
 	/** Vehicle, or object plus 2000, that carries the player; 0 without one. */
 	public int surface() {
-		return surface;
+		return reported;
 	}
 
 	public float[] offset() {
-		return surface == 0 ? new float[3] : offset;
+		return reported == 0 ? new float[3] : place;
+	}
+
+	public float heading() {
+		return heading;
+	}
+
+	/** The server has turned the body. */
+	public void turned(float yaw) {
+		heading = yaw;
 	}
 
 	/** The body stands somewhere else now. */
@@ -218,6 +327,7 @@ public final class OwnPlayer {
 		velocity = Vec3.ZERO;
 		flight = Vec3.ZERO;
 		surface = 0;
+		reported = 0;
 		carrier = null;
 		steps = new Steps();
 	}
@@ -232,7 +342,8 @@ public final class OwnPlayer {
 
 	/** A new life. */
 	public void spawned() {
-		act(0);
+		states.clear();
+		flush();
 		drunk = 0;
 		breath = 1;
 	}
@@ -269,8 +380,11 @@ public final class OwnPlayer {
 		return people.style(people.own);
 	}
 
-	/** Prepares the speeds of this tick; free: the player walks and nothing holds them. */
-	public void before(LocalPlayer player, boolean free, boolean slow) {
+	/** Prepares the speeds of this tick; free: the player walks and nothing holds them; led: a clip has turned the body itself. */
+	public void before(LocalPlayer player, boolean free, boolean slow, boolean led) {
+		if (led) {
+			heading = player.yBodyRot;
+		}
 		boolean crouched = player.isShiftKeyDown();
 		// Minecraft sprints until the player stops, the original as long as the key is held.
 		if (slow || !client.options.keySprint.isDown()) {
@@ -287,6 +401,9 @@ public final class OwnPlayer {
 		player.getAbilities().setWalkingSpeed((float) (speed / ATTRIBUTE));
 		set(player, Attributes.AIR_DRAG_MODIFIER, 0);
 		set(player, Attributes.JUMP_STRENGTH, 0);
+		if (traffic.ridden() == null && !led) {
+			perform();
+		}
 		if (!free) {
 			return;
 		}
@@ -298,7 +415,7 @@ public final class OwnPlayer {
 		Vec3 motion = player.getDeltaMovement();
 		if (acting().busy()) {
 			player.setDeltaMovement(0, motion.y, 0);
-		} else if (special == JETPACK) {
+		} else if (flies()) {
 			double lift = jump ? HOVER_LIFT : crouched ? -HOVER_LIFT : 0;
 			Vec3 next = velocity.lerp(wish.scale(HOVER / TICKS).add(0, lift, 0), AIR_GRIP);
 			steer(player, wish, next.x, next.y, next.z);
@@ -341,14 +458,40 @@ public final class OwnPlayer {
 
 	/** The attack key raises what is in the hand. */
 	private void sip() {
-		boolean pressed = client.options.keyAttack.isDown();
-		if (pressed && !drinkHeld && holding() && acting().quiet()) {
-			acting().sip(special == CIGARETTE, false);
-			if (special == BEER || special == WINE) {
+		int drink = held();
+		if (client.options.keyAttack.isDown() && drink != 0 && acting().quiet()) {
+			acting().sip(drink == CIGARETTE, people.woman(people.own));
+			if (drink == BEER || drink == WINE) {
 				drunk = Math.min(DEAD_DRUNK, drunk + SIP);
 			}
 		}
-		drinkHeld = pressed;
+	}
+
+	/** Keeps up what goes on by itself: the dance with its figures, CPed::ProcessDancing, and the pose of the arms. */
+	private void perform() {
+		int dance = dance();
+		if (dance == 0) {
+			int pose = action(0);
+			if ((pose == CUFFED || pose == CARRY) && acting().quiet()) {
+				acting().special(pose);
+			}
+			return;
+		}
+		if (acting().quiet()) {
+			acting().dance(dance, true);
+		}
+		Options keys = client.options;
+		int along = (keys.keyDown.isDown() ? 1 : 0) - (keys.keyUp.isDown() ? 1 : 0);
+		int across = (keys.keyRight.isDown() ? 1 : 0) - (keys.keyLeft.isDown() ? 1 : 0);
+		if (along == 0 && across == 0) {
+			return;
+		}
+		int move = along > 0 ? across < 0 ? 4 : across > 0 ? 5 : 0 : along < 0 ? across < 0 ? 6 : across > 0 ? 7 : 1 : across < 0 ? 2 : 3;
+		move += keys.keySprint.isDown() ? 8 : 0;
+		if (move != figure) {
+			figure = move;
+			acting().figure(dance, move, people.woman(people.own));
+		}
 	}
 
 	private void sway(LocalPlayer player) {
@@ -380,7 +523,7 @@ public final class OwnPlayer {
 		Vec3 wanted = movement;
 		if (acting().busy()) {
 			float[] travel = acting().travel();
-			double yaw = Math.toRadians(player.getYRot());
+			double yaw = Math.toRadians(heading);
 			wanted = new Vec3(-Math.sin(yaw) * travel[1] - Math.cos(yaw) * travel[0], movement.y, Math.cos(yaw) * travel[1] - Math.sin(yaw) * travel[0]);
 		}
 		return physics.move(player.position(), player.getBbHeight(), wanted, player.onGround());
@@ -400,9 +543,18 @@ public final class OwnPlayer {
 		velocity = way.add(carried);
 		drop = teleported ? 0 : drop;
 		carried = Vec3.ZERO;
+		if (!free || acting().busy()) {
+			hold(player);
+		} else {
+			heading = player.getYRot();
+		}
+		if (reported != 0 && age - contact > REMEMBERED) {
+			reported = 0;
+		}
 		if (!free) {
 			drop = 0;
-			acting().move(steps.next(0, 0, true, false, false, Double.NaN));
+			ducked = traffic.ridden() == null && acting().quiet() && player.isCrouching() && player.onGround();
+			acting().move(steps.next(0, 0, true, ducked, false, Double.NaN));
 			people.footsteps.tick(player, null, trace);
 			return 0;
 		}
@@ -418,16 +570,31 @@ public final class OwnPlayer {
 		stand(now, grounded);
 		boolean still = acting().busy();
 		steps.pace(style().speeds());
-		Gait gait = special == JETPACK ? Gait.HOVER
+		Gait gait = flies() ? Gait.HOVER
 				: steps.next(still ? 0 : way.horizontalDistance() * TICKS, way.y * TICKS, grounded, player.isShiftKeyDown(), player.isSprinting(), depth);
+		// Backwards is another clip of the crouched walk.
+		gait = gait == Gait.SNEAK && client.options.keyDown.isDown() ? Gait.RETREAT : gait;
+		ducked = !still && gait.crouched();
 		acting().move(gait);
 		people.footsteps.tick(player, still ? null : gait, trace);
 		return fall(grounded, depth, way.horizontalDistance() / SampPlayer.WIRE_SPEED, way.y / SampPlayer.WIRE_SPEED);
 	}
 
+	/** The body stays turned as it is while the view goes round; on a seat the vehicle turns it. */
+	private void hold(LocalPlayer player) {
+		if (traffic.ridden() != null) {
+			states.removeIf(state -> state != PHONE && state != CUFFED && state != CARRY);
+			dress();
+			heading = player.getYRot();
+			return;
+		}
+		player.setYBodyRot(heading);
+		player.yHeadRot = heading + Math.clamp(Mth.wrapDegrees(player.getYRot() - heading), -NECK, NECK);
+	}
+
 	/** The rule of the original for a ped that hits the ground; speeds are in metres per fiftieth of a second. */
 	private float fall(boolean grounded, double depth, double flat, double climb) {
-		if (special == JETPACK || depth > WET || surface != 0) {
+		if (flies() || depth > WET || surface != 0) {
 			drop = 0;
 			return 0;
 		}
@@ -447,20 +614,38 @@ public final class OwnPlayer {
 	/** Finds the moving thing under the feet and the place on it. */
 	private void stand(Vec3 feet, boolean grounded) {
 		if (!grounded && ++hop < HOP) {
+			locate(feet);
 			return;
 		}
 		hop = grounded ? 0 : hop;
 		carrier = grounded ? physics.carrier(feet) : null;
 		surface = carrier == null ? 0 : number(carrier);
 		if (surface != 0) {
-			Transform t = carrier.transform;
-			float dx = (float) feet.x - t.x;
-			float dy = (float) -feet.z - t.y;
-			float dz = (float) (feet.y + SampPlayer.CENTRE) - t.z;
-			for (int axis = 0; axis < 3; axis++) {
-				offset[axis] = t.m[axis * 3] * dx + t.m[axis * 3 + 1] * dy + t.m[axis * 3 + 2] * dz;
-			}
+			offset = on(carrier, feet);
+			known = carrier;
+			reported = surface;
+			contact = age;
 		}
+		locate(feet);
+	}
+
+	/** Where the body is on the surface that the packets name. */
+	private void locate(Vec3 feet) {
+		if (reported != 0) {
+			place = on(known, feet);
+		}
+	}
+
+	private static float[] on(Placement surface, Vec3 feet) {
+		Transform t = surface.transform;
+		float dx = (float) feet.x - t.x;
+		float dy = (float) -feet.z - t.y;
+		float dz = (float) (feet.y + SampPlayer.CENTRE) - t.z;
+		float[] point = new float[3];
+		for (int axis = 0; axis < 3; axis++) {
+			point[axis] = t.m[axis * 3] * dx + t.m[axis * 3 + 1] * dy + t.m[axis * 3 + 2] * dz;
+		}
+		return point;
 	}
 
 	/** Only driven vehicles, trains and moving objects carry. */

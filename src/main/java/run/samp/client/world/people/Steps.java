@@ -78,7 +78,8 @@ public final class Steps {
 		} else if (hold > 0) {
 			hold--;
 		} else if (loose >= LOOSE_TICKS) {
-			gait = climb < FALLING ? Gait.FALL : gait == Gait.FALL ? Gait.FALL : Gait.GLIDE;
+			gait = climb < FALLING ? Gait.FALL : gait == Gait.FALL ? Gait.FALL
+					: gait == Gait.LAUNCH || gait == Gait.GLIDE ? Gait.GLIDE : Gait.DROP;
 		}
 	}
 }

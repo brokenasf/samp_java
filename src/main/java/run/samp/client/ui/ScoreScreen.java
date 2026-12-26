@@ -17,7 +17,7 @@ import run.samp.client.world.Skins;
 import run.samp.net.raknet.Bits;
 
 /** Players of the server with numbers, scores and pings; a double click tells the server about one of them. */
-final class ScoreScreen extends Screen {
+public final class ScoreScreen extends Screen {
 	private static final int REQUEST = 155;
 	private static final int CLICK = 23;
 	private static final long RENEW = 3000;

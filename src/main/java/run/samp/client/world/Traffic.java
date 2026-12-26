@@ -138,6 +138,7 @@ public final class Traffic {
 	private static final int HANDBRAKE = 128;
 	private static final int STICK = 128;
 	private static final int LEANING = 64;
+	private static final int CUFFED = 128;
 	private static final int TOWTRUCK = 525;
 	private static final List<Integer> TRACTORS = List.of(403, 514, 515, 583, 531, 552);
 	/** Locomotives and the carriages that come with them. */
@@ -1506,8 +1507,8 @@ public final class Traffic {
 				.u16(v.trailer == null || kind == Kind.TRAIN ? 0 : v.trailer.id).u32(extra);
 	}
 
-	public Bits passengerSync(Vec3 feet, int health, int armour, int weapon, int leftRight, int upDown, int keys) {
-		return new Bits().u8(211).u16(ridden.id).u8(seat | (leaning ? LEANING : 0)).u8(weapon).u8(health).u8(armour).u16(leftRight).u16(upDown).u16(keys)
+	public Bits passengerSync(Vec3 feet, int health, int armour, int weapon, int leftRight, int upDown, int keys, boolean cuffed) {
+		return new Bits().u8(211).u16(ridden.id).u8(seat | (leaning ? LEANING : 0) | (cuffed ? CUFFED : 0)).u8(weapon).u8(health).u8(armour).u16(leftRight).u16(upDown).u16(keys)
 				.f32((float) feet.x).f32((float) -feet.z).f32((float) (feet.y + SampPlayer.CENTRE));
 	}
 

@@ -372,6 +372,11 @@ public final class Combat {
 		return scoped() ? zoom : 1;
 	}
 
+	/** The hands are needed for something else. */
+	public void holster() {
+		arsenal.arm(Guns.FISTS);
+	}
+
 	/** Whether a weapon is in the hands of the own player. */
 	public boolean armed() {
 		return arsenal.weapon() != Guns.FISTS;

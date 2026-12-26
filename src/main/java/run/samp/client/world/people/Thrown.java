@@ -66,7 +66,7 @@ public final class Thrown {
 		Animation fall = acting.animations().find("ped", name);
 		up = acting.animations().find("ped", name.equals("ko_skid_back") ? "getup_front" : "getup");
 		left = Math.max(1, Math.round(fall.duration * 20));
-		acting.tumble(fall);
+		acting.perform(fall);
 		player.setPos(player.position().add(0, LIFT, 0));
 		player.setOnGround(false);
 	}
@@ -95,7 +95,7 @@ public final class Thrown {
 		} else if (left <= 0 && landed && !rising && speed.horizontalDistance() < RESTS && up != null) {
 			rising = true;
 			left = Math.max(1, Math.round(up.duration * 20));
-			acting.tumble(up);
+			acting.perform(up);
 		} else if (left <= 0 && rising) {
 			end(acting);
 		}

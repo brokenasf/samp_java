@@ -154,6 +154,24 @@ public final class Stance {
 		onceTime = once == null ? 0 : Math.min(limit, once.duration * 1000);
 	}
 
+	/**
+	 * The clip that the game has begun last for the hands, null when it is one of the steps. Two-handed weapons begin the stance of the legs
+	 * after the clip of the weapon: CTaskSimpleUseGun, 0x62A55B and 0x61E3F0.
+	 */
+	public @Nullable String leading() {
+		if (once != null && now() - onceAt < onceTime) {
+			return once.name;
+		}
+		String[] clips = gun == null || !Guns.aimed(gun.id()) ? null : GROUPS.get(gun.group());
+		if (clips == null || !aiming && reload == 0) {
+			return null;
+		}
+		if (crouching || !aiming) {
+			return clips[(crouching ? 2 : 1) + (reload != 0 ? 2 : 0)];
+		}
+		return gun.oneArm() ? moving ? null : clips[1] : moving ? "gunmove_bwd" : "gun_stand";
+	}
+
 	/** The pose at this moment for the given pitch of the look in degrees, or null when the hands are free. */
 	public Acting.@Nullable Frame frame(float pitch) {
 		long now = now();

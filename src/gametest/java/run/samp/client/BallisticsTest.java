@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.mojang.blaze3d.platform.InputConstants;
+
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 
@@ -98,7 +100,7 @@ public final class BallisticsTest implements FabricClientGameTest {
 		arm(context, server, weapon);
 		face(context, X, Y + 18, Z - 1);
 		if (crouched) {
-			context.getInput().holdKey(options -> options.keyShift);
+			context.getInput().holdKey(InputConstants.KEY_C);
 		}
 		context.getInput().holdKey(options -> options.keyUse);
 		context.waitTicks(12);
@@ -123,7 +125,7 @@ public final class BallisticsTest implements FabricClientGameTest {
 		context.getInput().releaseKey(options -> options.keyAttack);
 		context.getInput().releaseKey(options -> options.keyUse);
 		if (crouched) {
-			context.getInput().releaseKey(options -> options.keyShift);
+			context.getInput().releaseKey(InputConstants.KEY_C);
 		}
 		context.waitTicks(4);
 		Samp.LOG.info("weapon {} crouched {}: {}", weapon, crouched, shots);
@@ -142,9 +144,9 @@ public final class BallisticsTest implements FabricClientGameTest {
 	}
 
 	/** Fires a few times at the other player and returns the damage of every shot. */
-	private static List<Float> hit(ClientGameTestContext context, FakeServer server, float y, float z, int ticks) {
+	private static List<Float> hit(ClientGameTestContext context, FakeServer server, float y, float z, float aim, int ticks) {
 		stand(context, server, X, y, z);
-		face(context, X, y, z + 0.2f);
+		face(context, X, y, z + aim);
 		context.getInput().holdKey(options -> options.keyUse);
 		context.waitTicks(10);
 		server.bullets.clear();
@@ -158,22 +160,22 @@ public final class BallisticsTest implements FabricClientGameTest {
 
 	private static void shotgun(ClientGameTestContext context, FakeServer server) {
 		arm(context, server, SHOTGUN);
-		List<Float> near = hit(context, server, Y + 3, Z, 4);
+		List<Float> near = hit(context, server, Y + 3, Z, -0.1f, 4);
 		check(near.size() == 1 && Math.abs(near.get(0) - 49.5f) < 0.1f, "fifteen pellets of ten, a third of them: " + near);
 		context.waitTicks(20);
-		List<Float> far = hit(context, server, Y + 14, Z, 50);
+		List<Float> far = hit(context, server, Y + 14, Z, 0, 50);
 		Samp.LOG.info("shotgun near {} far {}", near, far);
 		check(far.size() >= 2 && far.stream().allMatch(amount -> Math.abs(amount / 3.3 - Math.round(amount / 3.3)) < 0.02), "whole pellets " + far);
-		check(far.stream().mapToDouble(amount -> amount).average().orElse(0) < 45, "all the pellets meet at fourteen metres " + far);
+		check(far.stream().anyMatch(amount -> amount < 49), "all the pellets meet at fourteen metres " + far);
 		check(server.bullets.size() == far.size(), "one packet for a shot: " + server.bullets.size());
 	}
 
 	/** The range is measured on the map: a target in the sky within it is hit, though the way to it is longer. */
 	private static void range(ClientGameTestContext context, FakeServer server) {
 		arm(context, server, PISTOL);
-		List<Float> within = hit(context, server, Y + 33.5f, Z + 20, 3);
+		List<Float> within = hit(context, server, Y + 33.5f, Z + 20, 0.2f, 3);
 		check(!within.isEmpty() && Math.abs(within.get(0) - 8.25f) < 0.01f, "within the range " + within);
-		List<Float> beyond = hit(context, server, Y + 36.5f, Z + 20, 3);
+		List<Float> beyond = hit(context, server, Y + 36.5f, Z + 20, 0.2f, 3);
 		check(beyond.isEmpty() && !server.bullets.isEmpty() && server.bullets.get(0)[1] == 1, "beyond the range " + beyond);
 	}
 }

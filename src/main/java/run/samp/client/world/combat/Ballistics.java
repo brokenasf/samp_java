@@ -203,12 +203,14 @@ final class Ballistics {
 		Vec3 front = way.normalize();
 		Vec3 right = front.cross(new Vec3(0, 1, 0)).normalize();
 		Vec3 up = right.cross(front);
+		// The aim has met a body that was wider by the spread: the pellets start as far inside it, 0x73CB16.
+		Vec3 inside = hit.point.add(front.scale(wide));
 		ThreadLocalRandom random = ThreadLocalRandom.current();
 		boolean[] met = new boolean[count];
 		for (int i = 0; i < count; i++) {
 			double angle = random.nextDouble() * 2 * Math.PI;
 			double far = i == 0 ? 0 : wide * (0.2 + 0.8 * random.nextDouble());
-			Vec3 middle = hit.point.add(right.scale(Math.cos(angle) * far)).add(up.scale(Math.sin(angle) * far));
+			Vec3 middle = inside.add(right.scale(Math.cos(angle) * far)).add(up.scale(Math.sin(angle) * far));
 			Vec3 half = front.scale(i == 0 ? wide : 2 * wide);
 			met[i] = hit.kind != Kind.VEHICLE ? body(hit.person == null ? Minecraft.getInstance().player : hit.person.body, middle.subtract(half), middle.add(half), 0) != null
 					: solid(traffic.vehicle(hit.id).type.collision, hit.place, middle.subtract(half), middle.add(half)) < 1;

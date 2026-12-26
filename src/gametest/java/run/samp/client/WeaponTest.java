@@ -150,7 +150,6 @@ public final class WeaponTest implements FabricClientGameTest {
 		context.waitTicks(10);
 		server.bullets.clear();
 		server.damage.clear();
-		server.aims.clear();
 		context.getInput().holdKeyFor(options -> options.keyAttack, 20);
 		context.takeScreenshot("weapon-first-person");
 		context.waitTicks(4);

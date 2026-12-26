@@ -31,8 +31,7 @@ final class Motor extends Parts {
 	/** A new gear is heard so many seconds before the end of the sample. */
 	private static final float SHIFT = 0.12f;
 	private static final int GEARS = 5;
-	/** Event 0x4D and 0x67 of audio/CONFIG/EventVol.dat. */
-	private static final float LOUDNESS = -3;
+	/** Event 0x67 of audio/CONFIG/EventVol.dat. */
 	private static final float REACH = 2;
 	private static final float START_LOUDNESS = -12;
 	static final int START_BANK = 138;
@@ -78,7 +77,7 @@ final class Motor extends Parts {
 	}
 
 	private void play(int part, double decibels, double speed) {
-		play(part, part <= IDLE ? audio.idling() : audio.pulling(), SAMPLES[part], decibels + audio.volume() + LOUDNESS, speed, REACH);
+		play(part, part <= IDLE ? audio.idling() : audio.pulling(), SAMPLES[part], decibels + audio.volume() + Tyres.loudness(audio.kind()), speed, REACH);
 	}
 
 	static double curve(float[] points, double x) {

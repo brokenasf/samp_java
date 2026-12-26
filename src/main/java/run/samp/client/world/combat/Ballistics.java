@@ -1,5 +1,11 @@
 package run.samp.client.world.combat;
 
+import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
+
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.phys.Vec3;
 
@@ -32,6 +38,15 @@ final class Ballistics {
 	private static final double REACH = 1.4;
 	private static final double CROUCH = 0.2;
 	private static final double DRIFT = 0.3;
+	/** The head of somebody in a vehicle is a ball of this size. */
+	private static final double HEAD = 0.2;
+	private static final int HEAD_PART = 9;
+	/** Pellets go beside each other through a circle that is a little wider than the aim, 0x73C710. */
+	private static final double PELLETS_WIDE = 1.3;
+	/** Column of data/surfinfo.dat: bullets go through. */
+	private static final int SHOOT_THROUGH = 8;
+	private static final double SKIN = 0.02;
+	private static final int LAYERS = 8;
 	/** The world is searched piece by piece, so that a near wall ends a long shot at once. */
 	private static final double PIECE = 24;
 
@@ -40,8 +55,16 @@ final class Ballistics {
 	private final Objects objects;
 	private final People people;
 	private final Traffic traffic;
+	/** Surfaces that do not stop a bullet: fences of wire, cloth. */
+	private final Set<String> thin = new HashSet<>();
 
-	Ballistics(GtaMap map, Physics physics, Objects objects, People people, Traffic traffic) {
+	Ballistics(GtaMap map, Physics physics, Objects objects, People people, Traffic traffic) throws IOException {
+		for (String line : Guns.lines(map.root.resolve("data/surfinfo.dat"))) {
+			String[] f = line.split("\\s+");
+			if (f.length > SHOOT_THROUGH && f[SHOOT_THROUGH].equals("1")) {
+				thin.add(f[0]);
+			}
+		}
 		this.map = map;
 		this.physics = physics;
 		this.objects = objects;
@@ -69,6 +92,28 @@ final class Ballistics {
 		return 1;
 	}
 
+	private boolean thin(int surface) {
+		return surface >= 0 && surface < map.surfaces.size() && thin.contains(map.surfaces.get(surface));
+	}
+
+	/** The same for a bullet, which goes through wire fences. */
+	private double stop(Vec3 from, Vec3 to) {
+		double skin = SKIN / from.distanceTo(to);
+		double done = 0;
+		for (int i = 0; i < LAYERS && done < 1; i++) {
+			double free = wall(from.lerp(to, done), to);
+			if (free >= 1) {
+				return 1;
+			}
+			done += (1 - done) * free;
+			if (!thin(physics.wall(from.lerp(to, done - skin), from.lerp(to, done + skin)))) {
+				return done;
+			}
+			done += skin;
+		}
+		return Math.min(1, done);
+	}
+
 	/**
 	 * The first thing on the way, or null.
 	 *
@@ -76,14 +121,14 @@ final class Ballistics {
 	 * @param spread metres by which bodies grow with every metre of distance, for shotguns
 	 */
 	@Nullable Hit cast(Vec3 from, Vec3 to, People.Person shooter, Traffic.@Nullable Vehicle around, float spread) {
-		double nearest = wall(from, to);
+		double nearest = stop(from, to);
 		Hit best = nearest < 1 ? new Hit(Kind.WORLD, Arsenal.NOBODY, from.lerp(to, nearest), 0, null, null) : null;
 		// Physics knows server objects as a part of the world; here the same wall gets its number.
 		for (var entry : objects.all().entrySet()) {
 			GtaMap.Placement placement = entry.getValue().placement;
 			Collision collision = entry.getValue().broken ? null : map.collision(placement.model);
 			double t = collision == null || !near(placement.transform, collision.radius, from, to) ? 1
-					: solid(collision.triangles, placement.transform, from, to);
+					: solid(collision, placement.transform, from, to);
 			if (t < 1 && t <= nearest + 1e-4) {
 				nearest = Math.min(t, nearest);
 				best = new Hit(Kind.OBJECT, entry.getKey(), from.lerp(to, t), 0, null, placement.transform);
@@ -94,7 +139,7 @@ final class Ballistics {
 		for (Traffic.Vehicle vehicle : traffic.all()) {
 			Collision collision = vehicle.type.collision;
 			if (vehicle != around && collision != null && near(vehicle.placement.transform, collision.radius, from, to)) {
-				double t = solid(collision.triangles, vehicle.placement.transform, from, to);
+				double t = solid(collision, vehicle.placement.transform, from, to);
 				if (t < 1 && t <= nearest + drift) {
 					nearest = Math.min(t, nearest);
 					best = new Hit(Kind.VEHICLE, vehicle.id, from.lerp(to, t), 0, null, vehicle.placement.transform);
@@ -104,7 +149,7 @@ final class Ballistics {
 		for (Kind kind : new Kind[] {Kind.PLAYER, Kind.ACTOR}) {
 			for (var entry : (kind == Kind.PLAYER ? people.byId() : people.actorsById()).entrySet()) {
 				People.Person person = entry.getValue();
-				if (person == shooter || person.body == null || person.body.isDeadOrDying()) {
+				if (person == shooter || person.body == null || person.body.isDeadOrDying() || covered(person)) {
 					continue;
 				}
 				double[] t = body(person.body, from, to, spread);
@@ -115,6 +160,60 @@ final class Ballistics {
 			}
 		}
 		return best;
+	}
+
+	/** A vehicle that is not a bike hides those in it: only the shot into the vehicle finds them. */
+	private boolean covered(People.Person person) {
+		Traffic.Vehicle vehicle = person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
+		return vehicle != null && !vehicle.type.kind.twoWheeled();
+	}
+
+	/** Whoever the bullet that has met a vehicle hits inside it, 0x73F480: only heads count. */
+	@Nullable Hit occupant(Traffic.Vehicle vehicle, Vec3 from, Vec3 to, People.Person shooter) {
+		for (var entry : people.byId().entrySet()) {
+			People.Person person = entry.getValue();
+			if (person != shooter && person.vehicle == vehicle.id && person.body != null && !person.body.isDeadOrDying()) {
+				Vec3 point = head(person.body, from, to);
+				if (point != null) {
+					return new Hit(Kind.PLAYER, entry.getKey(), point, HEAD_PART, person, null);
+				}
+			}
+		}
+		return null;
+	}
+
+	/** Where a line comes nearest to the head of somebody in a vehicle, or null when it passes by. */
+	static @Nullable Vec3 head(AbstractClientPlayer body, Vec3 from, Vec3 to) {
+		Vec3 middle = body.position().add(0, BODY[0][2] * body.getScale(), 0);
+		Vec3 way = to.subtract(from);
+		double along = Math.clamp(middle.subtract(from).dot(way) / way.lengthSqr(), 0.0, 1.0);
+		Vec3 point = from.add(way.scale(along));
+		return point.distanceTo(middle) < HEAD ? point : null;
+	}
+
+	/**
+	 * Which pellets of a shotgun meet the body or the vehicle that the middle of the shot has met. They go beside each other, not apart:
+	 * the first one straight, the others around it.
+	 *
+	 * @param from the hand with the weapon
+	 */
+	boolean[] pellets(int count, float spread, Vec3 from, Hit hit) {
+		Vec3 way = hit.point.subtract(from);
+		double wide = way.length() * spread * PELLETS_WIDE;
+		Vec3 front = way.normalize();
+		Vec3 right = front.cross(new Vec3(0, 1, 0)).normalize();
+		Vec3 up = right.cross(front);
+		ThreadLocalRandom random = ThreadLocalRandom.current();
+		boolean[] met = new boolean[count];
+		for (int i = 0; i < count; i++) {
+			double angle = random.nextDouble() * 2 * Math.PI;
+			double far = i == 0 ? 0 : wide * (0.2 + 0.8 * random.nextDouble());
+			Vec3 middle = hit.point.add(right.scale(Math.cos(angle) * far)).add(up.scale(Math.sin(angle) * far));
+			Vec3 half = front.scale(i == 0 ? wide : 2 * wide);
+			met[i] = hit.kind != Kind.VEHICLE ? body(hit.person == null ? Minecraft.getInstance().player : hit.person.body, middle.subtract(half), middle.add(half), 0) != null
+					: solid(traffic.vehicle(hit.id).type.collision, hit.place, middle.subtract(half), middle.add(half)) < 1;
+		}
+		return met;
 	}
 
 	private static boolean near(Transform place, double radius, Vec3 from, Vec3 to) {
@@ -191,7 +290,8 @@ final class Ballistics {
 	}
 
 	/** Part of the way to the nearest triangle of a placed model; 1 when there is none. */
-	private static double solid(float[] v, Transform place, Vec3 from, Vec3 to) {
+	private double solid(Collision collision, Transform place, Vec3 from, Vec3 to) {
+		float[] v = collision.triangles;
 		float[] a = offset(place, game(from), true);
 		float[] b = offset(place, game(to), true);
 		double dx = b[0] - a[0];
@@ -224,7 +324,7 @@ final class Ballistics {
 			double qz = sx * ey - sy * ex;
 			double w = (dx * qx + dy * qy + dz * qz) / det;
 			double t = (fx * qx + fy * qy + fz * qz) / det;
-			if (w >= 0 && u + w <= 1 && t > 1e-4 && t < best) {
+			if (w >= 0 && u + w <= 1 && t > 1e-4 && t < best && !thin(collision.surfaces[i / 9] & 255)) {
 				best = t;
 			}
 		}

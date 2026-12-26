@@ -343,7 +343,8 @@ public final class WeaponTest implements FabricClientGameTest {
 		give(context, server, 36, 1);
 		face(context, server, 2489, -1684, 15);
 		context.getInput().holdKey(options -> options.keyUse);
-		context.waitTicks(6);
+		// The launcher needs a second and a half to take the car into its sight.
+		context.waitTicks(40);
 		context.getInput().holdKeyFor(options -> options.keyAttack, 2);
 		context.waitTicks(25);
 		context.getInput().releaseKey(options -> options.keyUse);

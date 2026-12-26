@@ -43,6 +43,7 @@ import run.samp.client.world.people.Pain;
 import run.samp.gta.anim.Animations;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
+import run.samp.gta.vehicle.VehicleModel;
 import run.samp.net.raknet.Bits;
 
 /** Weapons on foot: aiming, shots and blows of the own player and of the others, and what they do. */
@@ -75,6 +76,7 @@ public final class Combat {
 	private static final int BULLET = 206;
 	private static final int UNKNOWN = 255;
 	private static final int TORSO = 3;
+	private static final int HEAD = 9;
 	private static final int KEY_FIRE = 4;
 	private static final int KEY_AIM = 128;
 	/** The second fire button of a vehicle and the two that look aside. */
@@ -84,21 +86,25 @@ public final class Combat {
 	private static final int FALL = 54;
 	/** Milliseconds between the shots of a driver. */
 	private static final int SIDE_PERIOD = 70;
-	private static final double SIDE_SPREAD = 0.05;
+	/** Bullets of a driver end in a box of this half size, 0x73F2FF. */
+	private static final double SIDE_SPREAD = 1.28;
+	/** A driver shoots at whoever is this near to the line; every metre of distance counts as a part of a metre, 0x73D720. */
+	private static final double SIDE_AIM = 2.5;
+	private static final double SIDE_FAR = 0.15;
 	/** Players take a third of the damage in weapon.dat. */
 	private static final float SCALE = 0.33f;
 	private static final int NO_TEAM = 255;
 	private static final int DEFAULT_STYLE = 4;
-	/** Accuracy of a pedestrian out of a hundred. */
-	private static final float STEADINESS = 60;
 	private static final double RECOIL = 0.04;
 	private static final double CALM = 0.96;
 	private static final double SWAY = 0.75;
 	private static final double SWAY_RANGE = 15;
 	private static final double AIM_REACH = 3;
-	private static final double SCOPE_REACH = 300;
+	/** The bullet of a sniper rifle in one frame at thirty a second: 0x73AAC0 and the hook of SA-MP at 0x73AC4B. */
+	private static final double SCOPE_REACH = 667;
+	/** Vehicles that are no bikes and those inside are hit from farther, 0x73B380. */
+	private static final double VEHICLE_REACH = 3;
 	private static final float PELLETS = 0.05f;
-	private static final double PELLETS_WIDE = 1.3;
 	private static final double OFFSET_LIMIT = 300;
 	private static final double BLOW_REACH = 1.6;
 	private static final double BLOW_CONE = 0.5;
@@ -123,11 +129,16 @@ public final class Combat {
 	private static final float NEAR = 0.6f;
 	/** The hands lag behind a turn of the view by this part of it. */
 	private static final float LAG = 0.1f;
-	/** The throwing clip lasts this long, and nothing else can be thrown meanwhile. */
+	/** Milliseconds between two pushes of the detonator or two rockets. */
 	private static final int THROW_TIME = 1000;
-	/** How far and how wide a homing rocket looks for a vehicle. */
-	private static final double HOMING_REACH = 150;
-	private static final double HOMING_CONE = 0.95;
+	/** A longer swing does not throw farther, 0x62B021. */
+	private static final double FULL_SWING = 533;
+	/** A homing rocket takes a target that has been in the sight for this long. */
+	private static final int LOCK_TIME = 1500;
+	/** How far beside the line of sight a target may be: distance over this. */
+	private static final double LOCK_CONE = 1.2;
+	private static final double LOCK_FAR = 0.1;
+	private static final double LOCK_KEPT = 0.25;
 	private static final float VEHICLE_BLAST = 1100;
 	private static final int CAR_BLAST = 4;
 	/** Barrels and the like, 0x5A13A8. */
@@ -169,6 +180,8 @@ public final class Combat {
 	private boolean trigger;
 	private boolean aiming;
 	private double recoil;
+	/** Of the weapon that was used last on foot; a passenger keeps it. */
+	private int steadiness = 100;
 	private long calmed;
 	private float zoom = 1;
 	/** The weapon of the last tick; a change breaks the shot. */
@@ -194,6 +207,12 @@ public final class Combat {
 		long hitAt;
 		long chainAt;
 		Guns.@Nullable Blow blow;
+		/** Start of a throw, or zero; the swing ends when the key is let go or with the throw. */
+		long windup;
+		long swing;
+		/** What the homing launcher has in its sight, and since when. */
+		Traffic.@Nullable Vehicle prey;
+		long preyAt;
 
 		int skill(int weapon) {
 			return skills.getOrDefault(Guns.skill(weapon), Guns.MASTER);
@@ -454,12 +473,13 @@ public final class Combat {
 		}
 		stance.update(guns.get(arsenal.weapon(), self.skill(arsenal.weapon())), aiming(), player.isCrouching(),
 				player.input.getMoveVector().lengthSquared() > 0.01f);
-		recoil *= Math.pow(CALM, (now - calmed) / 20.0);
+		recoil = aiming ? recoil * Math.pow(CALM, (now - calmed) / 20.0) : 0;
 		calmed = now;
 		if (idle) {
 			self.next = 0;
 			self.pending = false;
 			self.blow = null;
+			self.windup = 0;
 		} else if (driving) {
 			aside(ownId, people.own, self, traffic.ridden(), pressed | keys(), now);
 		} else {
@@ -512,7 +532,11 @@ public final class Combat {
 			self.next = 0;
 			self.chainAt = 0;
 			self.pending = false;
+			self.windup = 0;
+			recoil = 0;
 		}
+		Look sight = host.look();
+		seek(self, weapon == Guns.HEAT_ROCKET && aiming(), people.own, sight.eye, sight(sight), now);
 		if (Guns.jet(weapon)) {
 			if (!trigger || !arsenal.loaded()) {
 				self.next = 0;
@@ -526,7 +550,11 @@ public final class Combat {
 			jet(ownId, people.own, arsenal.gun(), muzzle(player, client.options.getCameraType().isFirstPerson()), way);
 			return;
 		}
-		if (Guns.thrown(weapon) || weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET || weapon == Guns.DETONATOR) {
+		if (Guns.thrown(weapon)) {
+			toss(ownId, people.own, self, weapon, trigger, now);
+			return;
+		}
+		if (weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET || weapon == Guns.DETONATOR) {
 			launch(player, weapon, now);
 			return;
 		}
@@ -546,13 +574,17 @@ public final class Combat {
 		while (now >= self.next) {
 			self.pending = false;
 			if (!arsenal.fire(now)) {
-				self.next = now;
-				return;
+				if (gun.reloads() || !arsenal.loaded()) {
+					self.next = now;
+					return;
+				}
+				self.next += cycle.period();
+				continue;
 			}
 			self.next += cycle.period();
 			self.chainAt = (long) self.next;
 			fire(player, gun, now);
-			if (arsenal.reloading() || !trigger) {
+			if (arsenal.reloading() && gun.reloads() || !trigger) {
 				self.next = now;
 			}
 			if (arsenal.reloading()) {
@@ -565,34 +597,83 @@ public final class Combat {
 		}
 	}
 
-	/** The vehicle that a homing rocket follows: the one closest to the line of the shot. */
-	private Traffic.@Nullable Vehicle prey(int weapon, Vec3 from, Vec3 way, Traffic.@Nullable Vehicle around) {
+	/** Keeps an eye on the vehicle that a homing rocket would follow: the one closest to the line of sight, 0x73F910 and 0x511EC8. */
+	private void seek(Fighter fighter, boolean aims, People.Person person, Vec3 from, Vec3 way, long now) {
 		Traffic.Vehicle best = null;
-		double closest = HOMING_CONE;
-		for (Traffic.Vehicle vehicle : weapon == Guns.HEAT_ROCKET ? traffic.all() : List.<Traffic.Vehicle>of()) {
+		double closest = Double.MAX_VALUE;
+		Traffic.Vehicle around = person == people.own ? traffic.ridden() : person.vehicle < 0 ? null : traffic.vehicle(person.vehicle);
+		for (Traffic.Vehicle vehicle : aims ? traffic.all() : List.<Traffic.Vehicle>of()) {
 			Vec3 rest = vehicle.centre(1).subtract(from);
-			double match = rest.normalize().dot(way);
-			if (vehicle != around && vehicle.health() > 0 && rest.length() < HOMING_REACH && match > closest) {
-				closest = match;
+			double far = rest.length();
+			double beside = rest.subtract(way.scale(Math.max(0, rest.dot(way)))).length();
+			double score = (LOCK_FAR * Math.sqrt(far) + beside / far) * (vehicle == fighter.prey ? LOCK_KEPT : 1);
+			if (vehicle != around && vehicle.health() > 0 && beside * LOCK_CONE < far && score < closest) {
+				closest = score;
 				best = vehicle;
 			}
 		}
-		return best;
+		if (best != null) {
+			Hit hit = ballistics.cast(from, best.centre(1), person, around, 0);
+			best = hit == null || hit.kind() == Kind.VEHICLE && hit.id() == best.id ? best : null;
+		}
+		if (best == null || best != fighter.prey) {
+			fighter.preyAt = now;
+		}
+		fighter.prey = best;
 	}
 
-	/** Grenades, bottles, charges and rockets. */
+	/**
+	 * Grenades, bottles and charges: first the swing, then the throw, which goes the farther the longer the key has been held.
+	 * Nothing is sent about throws, every client makes them up from the pressed key.
+	 */
+	private void toss(int id, People.Person person, Fighter fighter, int weapon, boolean held, long now) {
+		boolean own = person == people.own;
+		if (fighter.windup == 0) {
+			if (held && now >= fighter.chainAt && (!own || arsenal.loaded() && !arsenal.reloading())) {
+				fighter.windup = now;
+				fighter.swing = -1;
+				fighter.pending = false;
+				fighter.next = now + stance(person).toss("weapon_start_throw");
+			}
+			return;
+		}
+		if (fighter.swing < 0 && !held) {
+			fighter.swing = now - fighter.windup;
+		}
+		if (now < fighter.next) {
+			return;
+		}
+		if (!fighter.pending) {
+			boolean full = fighter.swing < 0 && weapon != Guns.SATCHEL;
+			Guns.Gun gun = guns.get(weapon, Guns.MASTER);
+			fighter.pending = true;
+			fighter.next += full ? gun.crouching().fire() : gun.standing().fire();
+			fighter.chainAt = now + stance(person).toss(full ? "weapon_throwu" : "weapon_throw");
+			return;
+		}
+		double force = Math.min(FULL_SWING, fighter.swing < 0 ? now - fighter.windup : fighter.swing) / FULL_SWING;
+		fighter.windup = 0;
+		fighter.pending = false;
+		if (!own || arsenal.fire(now)) {
+			AbstractClientPlayer body = own ? client.player : person.body;
+			projectiles.toss(weapon, id, person, own, muzzle(body, false), body.getYRot(), force);
+		}
+	}
+
+	private Traffic.@Nullable Vehicle locked(Fighter fighter, int weapon, long now) {
+		return weapon == Guns.HEAT_ROCKET && now - fighter.preyAt > LOCK_TIME ? fighter.prey : null;
+	}
+
+	/** Rockets and the detonator. */
 	private void launch(LocalPlayer player, int weapon, long now) {
 		if (self.pending && now >= self.next) {
 			self.pending = false;
 			if (arsenal.fire(now)) {
-				Look look = host.look();
-				Vec3 from = muzzle(player, false);
-				projectiles.launch(weapon, ownId, from, sight(look), prey(weapon, from, sight(look), traffic.ridden()));
+				projectiles.launch(weapon, ownId, people.own, true, muzzle(player, false), sight(host.look()), locked(self, weapon, now));
 			}
 			return;
 		}
-		boolean rocket = weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET;
-		if (!trigger || self.pending || now < self.chainAt || rocket && !aiming() || arsenal.reloading() || !arsenal.loaded()) {
+		if (!trigger || self.pending || now < self.chainAt || weapon != Guns.DETONATOR && !aiming() || arsenal.reloading() || !arsenal.loaded()) {
 			return;
 		}
 		self.chainAt = now + THROW_TIME;
@@ -602,9 +683,6 @@ public final class Combat {
 		}
 		self.pending = true;
 		self.next = now + arsenal.gun().standing().fire();
-		if (!rocket) {
-			stance(people.own).toss();
-		}
 	}
 
 	private void fire(LocalPlayer player, Guns.Gun gun, long now) {
@@ -626,39 +704,87 @@ public final class Combat {
 			from = muzzle;
 			to = from.add(Vec3.directionFromRotation(0, player.getYRot()).scale(gun.range()));
 		}
-		recoil += gun.damage() * RECOIL;
-		float spread = Guns.pellets(gun.id()) ? PELLETS / gun.accuracy() : 0;
-		Hit hit = ballistics.cast(from, to, people.own, traffic.ridden(), spread);
+		float spread = spread(gun);
+		Traffic.Vehicle around = traffic.ridden();
+		Hit hit = ballistics.cast(from, to, people.own, around, spread);
 		stance(people.own).shot();
 		effects.shot(gun.id(), muzzle, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), true);
 		if (compensation != 0 && (gun.id() != Guns.SNIPER || hit != null)) {
 			host.bullet(bullet(gun.id(), Ballistics.game(from), hit));
 		}
-		// The line is three times longer than the reach of the bullet.
-		if (hit == null || gun.id() != Guns.SNIPER && hit.point().distanceTo(muzzle) > gun.range()) {
+		// The line is three times longer than the reach of the bullet, which is measured on the map.
+		if (hit == null || gun.id() != Guns.SNIPER && flat(from, hit.point()) > gun.range() * reach(hit)) {
 			return;
 		}
-		if (hit.kind() == Kind.VEHICLE) {
-			traffic.hit(traffic.vehicle(hit.id()), hit.point(), gun.damage() * load(gun), false);
-		} else if (hit.person() == null) {
-			props.shot(from, hit.point(), load(gun));
-		}
-		if (hit.person() == null) {
-			return;
-		}
-		int pellets = Guns.pellets(gun.id()) ? pellets(gun, muzzle, hit.point(), hit.person().body) : 1;
-		if (pellets > 0) {
-			harm(hit.kind(), hit.id(), hit.person(), gun.damage() * pellets, gun.id(), hit.part(), player.position());
+		boolean[] met = pierce(gun, player, muzzle, from, to, hit);
+		// A shot that has caught its target with the edge only goes on behind it once.
+		if (met != null && (!met[0] || count(met) * 2 < met.length)) {
+			hit = ballistics.cast(hit.point(), to, hit.person() == null ? people.own : hit.person(),
+					hit.kind() == Kind.VEHICLE ? traffic.vehicle(hit.id()) : around, spread);
+			if (hit != null) {
+				pierce(gun, player, muzzle, from, to, hit);
+			}
 		}
 	}
 
-	/** The bullet circles around the aim, the wider the longer the burst. */
+	/** What one line of a shot does to the thing it has met; the answer is which pellets have, or null for a single bullet. */
+	private boolean @Nullable [] pierce(Guns.Gun gun, LocalPlayer player, Vec3 muzzle, Vec3 from, Vec3 to, Hit hit) {
+		if (hit.kind() == Kind.VEHICLE) {
+			Hit inside = ballistics.occupant(traffic.vehicle(hit.id()), from, to, people.own);
+			hit = inside == null ? hit : inside;
+		}
+		boolean vehicle = hit.kind() == Kind.VEHICLE;
+		if (!vehicle && hit.person() == null) {
+			props.shot(from, hit.point(), load(gun));
+			return null;
+		}
+		boolean[] met = Guns.pellets(gun.id()) ? ballistics.pellets(load(gun), spread(gun), muzzle, hit) : null;
+		int hits = met == null ? 1 : count(met);
+		if (hits > 0 && vehicle) {
+			traffic.hit(traffic.vehicle(hit.id()), hit.point(), gun.damage() * hits, false);
+		} else if (hits > 0) {
+			harm(hit.kind(), hit.id(), hit.person(), gun.damage() * hits, gun.id(), hit.part(), player.position());
+		}
+		return met;
+	}
+
+	private static int count(boolean[] met) {
+		int count = 0;
+		for (boolean one : met) {
+			count += one ? 1 : 0;
+		}
+		return count;
+	}
+
+	/** Metres by which the shot of a shotgun grows with every metre; zero for the others. */
+	private static float spread(Guns.Gun gun) {
+		return Guns.pellets(gun.id()) ? PELLETS / gun.accuracy() : 0;
+	}
+
+	private static double flat(Vec3 from, Vec3 to) {
+		return to.subtract(from).horizontalDistance();
+	}
+
+	private double reach(Hit hit) {
+		int id = hit.kind() == Kind.VEHICLE ? hit.id() : hit.person() == null ? -1 : hit.person().vehicle;
+		return reach(id < 0 ? null : traffic.vehicle(id));
+	}
+
+	private static double reach(Traffic.@Nullable Vehicle vehicle) {
+		return vehicle == null || vehicle.type.kind == VehicleModel.Kind.BIKE ? 1 : VEHICLE_REACH;
+	}
+
+	/** The bullet circles around the aim, the wider the longer the burst, 0x740408. Every shot of a passenger is like the first one. */
 	private Vec3 sway(Vec3 way, LocalPlayer player, Guns.Gun gun, long now) {
-		if (Guns.pellets(gun.id())) {
+		if (!leaning) {
+			steadiness = gun.steadiness();
+		}
+		if (leaning || Guns.pellets(gun.id()) || steadiness == 100) {
 			return Vec3.ZERO;
 		}
-		double unsteady = (100 - STEADINESS) / gun.accuracy() * (player.isCrouching() ? 0.5 : 1);
+		double unsteady = (100 - steadiness) / gun.accuracy() * (player.isCrouching() ? 0.5 : 1);
 		double width = unsteady * Math.min(1, SWAY_RANGE / gun.range()) * recoil * SWAY;
+		recoil += gun.damage() * RECOIL;
 		Vec3 right = way.cross(new Vec3(0, 1, 0)).normalize();
 		double angle = now % 1000 / 1000.0 * 2 * Math.PI;
 		return right.scale(Math.sin(angle) * width).add(right.cross(way).scale(Math.cos(angle) * width));
@@ -692,27 +818,6 @@ public final class Combat {
 
 	private static int load(Guns.Gun gun) {
 		return !Guns.pellets(gun.id()) ? 1 : gun.id() == Guns.COMBAT_SHOTGUN ? 8 : 15;
-	}
-
-	/** How many pellets of a shotgun meet the body: one goes straight, the others spread around it. */
-	private static int pellets(Guns.Gun gun, Vec3 from, Vec3 point, AbstractClientPlayer body) {
-		int count = load(gun);
-		Vec3 way = point.subtract(from);
-		double wide = way.length() * PELLETS / gun.accuracy() * PELLETS_WIDE;
-		Vec3 right = way.cross(new Vec3(0, 1, 0)).normalize();
-		Vec3 up = right.cross(way).normalize();
-		ThreadLocalRandom random = ThreadLocalRandom.current();
-		int hits = 0;
-		for (int i = 0; i < count; i++) {
-			double angle = random.nextDouble() * 2 * Math.PI;
-			double far = i == 0 ? 0 : wide * (0.2 + 0.8 * random.nextDouble());
-			Vec3 shift = right.scale(Math.cos(angle) * far).add(up.scale(Math.sin(angle) * far));
-			Vec3 end = from.add(way.scale(1.5)).add(shift.scale(1.5));
-			if (Ballistics.body(body, from, end, 0) != null) {
-				hits++;
-			}
-		}
-		return hits;
 	}
 
 	/** The own player has hit somebody; damage is raw. */
@@ -814,7 +919,9 @@ public final class Combat {
 				Transform place = vehicle.placement.transform;
 				end = Ballistics.minecraft(Ballistics.world(place, offset, turned));
 				hit = Kind.VEHICLE;
-				strike(vehicle, person, end, gun);
+				if (!pierced(shooter, person, gun, vehicle, from, end.add(end.subtract(from)))) {
+					strike(vehicle, person, end, gun);
+				}
 			}
 		}
 		if (end == null) {
@@ -832,19 +939,33 @@ public final class Combat {
 	/** The shot of another player flies through the point of the own body that the shooter has hit. */
 	private void hitOwn(int shooter, People.Person person, Guns.Gun gun, Vec3 from, Vec3 end) {
 		LocalPlayer own = client.player;
-		if (!active || gun.id() != Guns.SNIPER && end.distanceTo(muzzle(person.body, false)) > gun.range()) {
+		if (!active || gun.id() != Guns.SNIPER && flat(from, end) > gun.range() * reach(traffic.ridden())) {
 			return;
 		}
 		Vec3 beyond = end.add(end.subtract(from));
-		float spread = Guns.pellets(gun.id()) ? PELLETS / gun.accuracy() : 0;
-		double[] met = Ballistics.body(own, from, beyond, spread);
+		double[] met = Ballistics.body(own, from, beyond, spread(gun));
 		if (met == null || ballistics.wall(from, beyond) < met[0]) {
 			return;
 		}
-		int pellets = Guns.pellets(gun.id()) ? pellets(gun, from, end, own) : 1;
+		wound(shooter, person, gun, from, end, (int) met[1]);
+	}
+
+	private void wound(int shooter, People.Person person, Guns.Gun gun, Vec3 from, Vec3 end, int part) {
+		int pellets = !Guns.pellets(gun.id()) ? 1
+				: count(ballistics.pellets(load(gun), spread(gun), from, new Hit(Kind.PLAYER, ownId, end, part, null, null)));
 		if (pellets > 0) {
-			suffer(shooter, person, gun.damage() * pellets, gun.id(), (int) met[1]);
+			suffer(shooter, person, gun.damage() * pellets, gun.id(), part);
 		}
+	}
+
+	/** Whether the shot into the vehicle finds the head of the own player in it. */
+	private boolean pierced(int shooter, People.Person person, Guns.Gun gun, Traffic.Vehicle vehicle, Vec3 from, Vec3 to) {
+		Vec3 point = !active || vehicle != traffic.ridden() ? null : Ballistics.head(client.player, from, to);
+		if (point == null) {
+			return false;
+		}
+		wound(shooter, person, gun, from, point, HEAD);
+		return true;
 	}
 
 	/** A bullet of another player meets a vehicle; the own team spares the own one when the server says so. */
@@ -879,9 +1000,9 @@ public final class Combat {
 			}
 			fighter.next += SIDE_PERIOD;
 			Vec3 from = person.body == null ? client.player.position().add(0, 1, 0) : person.body.position().add(0, 1, 0);
-			Vec3 way = out.add(random.nextGaussian() * SIDE_SPREAD, random.nextGaussian() * SIDE_SPREAD, random.nextGaussian() * SIDE_SPREAD);
 			from = from.add(out.scale(0.8));
-			Vec3 to = from.add(way.scale(gun.range()));
+			Vec3 to = nearest(person, vehicle, from, from.add(out.scale(gun.range())).add(random.nextDouble(-SIDE_SPREAD, SIDE_SPREAD),
+					random.nextDouble(-SIDE_SPREAD, SIDE_SPREAD), random.nextDouble(-SIDE_SPREAD, SIDE_SPREAD)));
 			if (person != people.own) {
 				guess(id, person, gun, from, to, vehicle);
 				continue;
@@ -895,6 +1016,36 @@ public final class Combat {
 				harm(hit.kind(), hit.id(), hit.person(), gun.damage(), weapon, hit.part(), client.player.position());
 			}
 		}
+	}
+
+	/** The original turns the shot of a driver to somebody close to its line: the answer is the end of the turned line. */
+	private Vec3 nearest(People.Person shooter, Traffic.Vehicle vehicle, Vec3 from, Vec3 to) {
+		double length = from.distanceTo(to);
+		Vec3 way = to.subtract(from).normalize();
+		Vec3 driver = (shooter.body == null ? client.player : shooter.body).position();
+		double closest = SIDE_AIM;
+		Vec3 best = null;
+		List<Vec3> all = new ArrayList<>();
+		for (People.Person person : people.byId().values()) {
+			if (person != shooter && person.body != null && !person.body.isDeadOrDying() && person.vehicle != vehicle.id) {
+				all.add(person.body.position());
+			}
+		}
+		people.actorsById().values().stream().filter(person -> person.body != null && !person.body.isDeadOrDying())
+				.forEach(person -> all.add(person.body.position()));
+		if (shooter != people.own && active && traffic.ridden() != vehicle) {
+			all.add(client.player.position());
+		}
+		for (Vec3 feet : all) {
+			Vec3 rest = feet.add(0, 1, 0).subtract(from);
+			double along = rest.dot(way);
+			double score = rest.subtract(way.scale(Math.clamp(along, 0, length))).length() + SIDE_FAR * feet.distanceTo(driver);
+			if (along > 0 && rest.length() < length && score < closest) {
+				closest = score;
+				best = rest;
+			}
+		}
+		return best == null ? to : from.add(best.normalize().scale(length));
 	}
 
 	/** Poses and blows of another player by the keys of the movement packets. */
@@ -923,27 +1074,25 @@ public final class Combat {
 		if (compensation == 0) {
 			spray(id, person, fighter, gun, fire && Guns.bullets(weapon), now);
 		}
-		if (Guns.thrown(weapon) || weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET) {
+		seek(fighter, weapon == Guns.HEAT_ROCKET && aims, person, body.getEyePosition(), body.getViewVector(1), now);
+		if (Guns.thrown(weapon)) {
+			toss(id, person, fighter, weapon, fire, now);
+		} else if (weapon == Guns.ROCKET || weapon == Guns.HEAT_ROCKET) {
 			launch(id, person, fighter, weapon, fire, now);
 		} else {
 			fight(fighter, person, body, weapon, fire && !riding && !Guns.aimed(weapon), now);
 		}
 	}
 
-	/** Nothing is sent about throws: every client makes them up from the pressed key. */
+	/** The rockets of the others are made up from the pressed key as well. */
 	private void launch(int id, People.Person person, Fighter fighter, int weapon, boolean fire, long now) {
 		if (fighter.pending && now >= fighter.next) {
 			fighter.pending = false;
-			Vec3 from = muzzle(person.body, false);
-			Vec3 way = person.body.getViewVector(1);
-			projectiles.launch(weapon, id, from, way, prey(weapon, from, way, person.vehicle < 0 ? null : traffic.vehicle(person.vehicle)));
+			projectiles.launch(weapon, id, person, false, muzzle(person.body, false), person.body.getViewVector(1), locked(fighter, weapon, now));
 		} else if (fire && !fighter.pending && now >= fighter.chainAt) {
 			fighter.pending = true;
 			fighter.next = now + guns.get(weapon, Guns.MASTER).standing().fire();
 			fighter.chainAt = now + THROW_TIME;
-			if (Guns.thrown(weapon)) {
-				stance(person).toss();
-			}
 		}
 	}
 
@@ -968,7 +1117,9 @@ public final class Combat {
 
 	/** A shot of another player that no packet tells about. */
 	private void guess(int id, People.Person person, Guns.Gun gun, Vec3 from, Vec3 to, Traffic.@Nullable Vehicle around) {
-		double[] met = Ballistics.body(client.player, from, to, 0);
+		Traffic.Vehicle ridden = traffic.ridden();
+		// The walls of a vehicle hide the own player.
+		double[] met = ridden != null && !ridden.type.kind.twoWheeled() ? null : Ballistics.body(client.player, from, to, 0);
 		Hit hit = ballistics.cast(from, to, person, around, 0);
 		stance(person).shot();
 		if (met != null && (hit == null || from.distanceTo(hit.point()) > met[0] * from.distanceTo(to))) {
@@ -977,9 +1128,9 @@ public final class Combat {
 			hitOwn(id, person, gun, from, end);
 		} else {
 			effects.shot(gun.id(), from, hit == null ? to : hit.point(), hit == null ? null : hit.kind(), false);
-			if (hit != null && hit.kind() == Kind.VEHICLE) {
+			if (hit != null && hit.kind() == Kind.VEHICLE && !pierced(id, person, gun, traffic.vehicle(hit.id()), from, to)) {
 				strike(traffic.vehicle(hit.id()), person, hit.point(), gun);
-			} else if (hit != null && hit.person() == null) {
+			} else if (hit != null && hit.kind() != Kind.VEHICLE && hit.person() == null) {
 				props.shot(from, hit.point(), load(gun));
 			}
 		}
@@ -1103,7 +1254,8 @@ public final class Combat {
 		}
 		double radius = kind >= 0 && kind < BLAST_RADII.length ? BLAST_RADII[kind] : BLAST_RADII[0];
 		props.blast(at, radius);
-		float own = blast(at, radius, client.player);
+		// Those in vehicles are hurt only by the end of the vehicle.
+		float own = traffic.ridden() != null ? 0 : blast(at, radius, client.player);
 		if (own > 0) {
 			suffer(owner, people.byId().get(owner), own, Guns.EXPLOSION, TORSO);
 		}
@@ -1118,7 +1270,7 @@ public final class Combat {
 		}
 		for (Kind target : new Kind[] {Kind.PLAYER, Kind.ACTOR}) {
 			(target == Kind.PLAYER ? people.byId() : people.actorsById()).forEach((id, person) -> {
-				float damage = person.body == null || person.body.isDeadOrDying() ? 0 : blast(at, radius, person.body);
+				float damage = person.body == null || person.body.isDeadOrDying() || person.vehicle >= 0 ? 0 : blast(at, radius, person.body);
 				if (damage > 0) {
 					harm(target, id, person, damage, Guns.EXPLOSION, TORSO, at);
 				}
@@ -1126,10 +1278,10 @@ public final class Combat {
 		}
 	}
 
-	private float blast(Vec3 at, double radius, AbstractClientPlayer body) {
-		Vec3 middle = body.position().add(0, 1, 0);
-		double distance = middle.distanceTo(at);
-		return distance >= radius || ballistics.wall(at.add(0, 0.3, 0), middle) < 1 ? 0 : (float) (BLAST * Math.min(1, 2 * (radius - distance) / radius));
+	/** Walls do not help, 0x567750. */
+	private static float blast(Vec3 at, double radius, AbstractClientPlayer body) {
+		double distance = body.position().add(0, 1, 0).distanceTo(at);
+		return distance >= radius ? 0 : (float) (BLAST * Math.min(1, 2 * (radius - distance) / radius));
 	}
 
 	// ---------- frame ----------

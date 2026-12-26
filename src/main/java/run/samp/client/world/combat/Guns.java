@@ -32,6 +32,7 @@ public final class Guns {
 	/** The best skill, which every player of SA-MP starts with. */
 	public static final int MASTER = 999;
 
+	private static final int CAN_AIM = 1;
 	private static final int ONE_ARM = 0x2;
 	private static final int MOVE_AIM = 0x10;
 	private static final int MOVE_FIRE = 0x20;
@@ -62,6 +63,16 @@ public final class Guns {
 			float accuracy, float speed, Cycle standing, Cycle crouching, int flags) {
 		boolean aimsWalking() {
 			return (flags & MOVE_AIM) != 0;
+		}
+
+		/** Of a hundred: the player is a little less steady with weapons that can be aimed at somebody, 0x685A39. */
+		int steadiness() {
+			return (flags & CAN_AIM) != 0 ? 95 : 100;
+		}
+
+		/** Changes the clip with a movement of its own; the others go on with the clip of firing and shoot at its next turn. */
+		boolean reloads() {
+			return (flags & RELOAD) != 0;
 		}
 
 		boolean firesWalking() {
@@ -125,7 +136,7 @@ public final class Guns {
 		}
 	}
 
-	private static List<String> lines(Path file) throws IOException {
+	static List<String> lines(Path file) throws IOException {
 		return Files.readAllLines(file, StandardCharsets.ISO_8859_1).stream().map(line -> line.strip().toLowerCase(Locale.ROOT))
 				.filter(line -> !line.isEmpty() && line.charAt(0) != '#').toList();
 	}

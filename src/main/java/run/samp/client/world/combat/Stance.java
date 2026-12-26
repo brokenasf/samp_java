@@ -127,9 +127,11 @@ public final class Stance {
 		striking = true;
 	}
 
-	void toss() {
-		play("grenade", "weapon_throw", Float.MAX_VALUE);
+	/** Plays a clip of throwing and returns its length in milliseconds. */
+	long toss(String clip) {
+		play("grenade", clip, Float.MAX_VALUE);
 		striking = true;
+		return (long) onceTime;
 	}
 
 	/** Reacts to a hit into a part of the body numbered as in the protocol. */

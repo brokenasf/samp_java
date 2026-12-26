@@ -678,19 +678,21 @@ public final class VehicleTest implements FabricClientGameTest {
 
 	/** Servers put vehicles into the road; they have to come out of it, standing or driven off at once. */
 	private void sunk() {
+		// The place in the constant is for the feet of a player, a metre over the asphalt.
+		float road = RUNWAY - 1;
 		for (int model : new int[] {515, 411, 522}) {
 			for (float deep : new float[] {0.3f, 0.6f, 1.2f}) {
 				float ride = context.computeOnClient(client -> Samp.session().map().vehicle(Samp.session().map().models.get(model)).ride);
-				take(79, model, 1930, -2494, RUNWAY + ride - deep, 0);
+				take(79, model, 1930, -2494, road + ride - deep, 0);
 				String what = model + " put " + deep + " too low is at ";
 				for (int i = 0; i < 2; i++) {
-					double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - RUNWAY - ride;
+					double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - road - ride;
 					check(Math.abs(height) < 0.3, what + height);
 					// Placed again under the driver, as a server may do at any time.
-					server.push(159, FakeServer.vector(new Bits().u16(79), 1930, -2494, RUNWAY + ride - deep));
+					server.push(159, FakeServer.vector(new Bits().u16(79), 1930, -2494, road + ride - deep));
 					context.getInput().holdKeyFor(options -> options.keyUp, 20);
 				}
-				double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - RUNWAY - ride;
+				double height = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).centre(1).y) - road - ride;
 				double speed = context.computeOnClient(client -> Samp.session().traffic().vehicle(79).velocity().length() * 20);
 				check(Math.abs(height) < 0.3 && speed > 3, what + height + " and goes " + speed);
 				server.push(165, new Bits().u16(79));

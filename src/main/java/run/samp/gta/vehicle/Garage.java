@@ -36,12 +36,19 @@ public final class Garage {
 	private final int[] palette;
 	/** Friction group of every surface: its place in the list below. */
 	private final int[] ground;
+	/** Change of the grip of every surface in the rain. */
+	private final float[] wet;
 	private static final List<String> GROUPS = List.of("rubber", "hard", "road", "loose", "sand", "wet");
 
 	public Garage(Path root) throws IOException {
 		palette = palette();
 		ground = GtaMap.lines(root.resolve("data/surfinfo.dat")).stream()
 				.mapToInt(line -> Math.max(0, GROUPS.indexOf(line.split("\\s+")[1]))).toArray();
+		List<String> surfaces = GtaMap.lines(root.resolve("data/surfinfo.dat"));
+		wet = new float[surfaces.size()];
+		for (int i = 0; i < wet.length; i++) {
+			wet[i] = Float.parseFloat(surfaces.get(i).split("\\s+")[3]);
+		}
 		String section = "";
 		for (String line : GtaMap.lines(root.resolve("data/carcols.dat"))) {
 			String[] f = line.split("[\\s,.]+");
@@ -132,6 +139,10 @@ public final class Garage {
 	/** Friction group of a surface of the collision. */
 	int ground(int surface) {
 		return surface >= 0 && surface < ground.length ? ground[surface] : Chassis.ROAD;
+	}
+
+	float wet(int surface) {
+		return surface >= 0 && surface < wet.length ? wet[surface] : 0;
 	}
 
 	public int colour(int index) {

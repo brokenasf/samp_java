@@ -60,6 +60,9 @@ public final class Chassis extends Body {
 	private final double[] free = new double[4];
 	private final double[] pressed = {1, 1, 1, 1};
 	private final double[] contact = new double[4];
+	/** Road under every line over the plane under the body. */
+	private final double[] rise = new double[4];
+	private double rain = 1;
 	private final int[] state = new int[4];
 	private final Vector3d[] points = new Vector3d[4];
 	private final Vector3d[] speeds = new Vector3d[4];
@@ -164,6 +167,7 @@ public final class Chassis extends Body {
 		nose.set(0, Math.cos(restPitch), Math.sin(restPitch));
 		over.set(0, -Math.sin(restPitch), Math.cos(restPitch));
 		height = rest;
+		java.util.Arrays.fill(rise, 0);
 		press();
 		gear = ahead > 0.05 ? 1 : 0;
 		double begin = top / h.gears() * (1 - 0.6667);
@@ -296,12 +300,28 @@ public final class Chassis extends Body {
 		return pressed[0] < 1 || pressed[1] < 1 || pressed[2] < 1 || pressed[3] < 1;
 	}
 
-	/** Ends of the lines on the flat road. */
+	/** Place of the wheel of a line in the axes of {@link #align}, across and ahead. */
+	public double[] foot(int line) {
+		Vector3d at = whole(lower[line]);
+		return new double[] {at.x, at.y};
+	}
+
+	/** Part of the grip that the rain leaves, 0x55E600. */
+	public void wet(double left) {
+		rain = left;
+	}
+
+	/** Height of the road under a line over the plane under the body. */
+	public void road(int line, double height) {
+		rise[line] = height;
+	}
+
+	/** Ends of the lines on the road. */
 	private void press() {
 		for (int i = 0; i < 4; i++) {
 			Vector3d from = whole(upper[i]);
 			Vector3d to = whole(lower[i]);
-			double share = (from.z + height) / (from.z - to.z);
+			double share = (from.z + height - rise[i]) / (from.z - to.z);
 			pressed[i] = from.z > to.z && share < 1 ? Math.max(0, share) : 1;
 			points[i] = from.lerp(to, pressed[i]);
 		}
@@ -440,7 +460,7 @@ public final class Chassis extends Body {
 					continue;
 				}
 				double load = Math.min(2, (1 - pressed[i]) * 4 * h.spring() * 2 * (front ? h.bias() : 1 - h.bias()));
-				double adhesion = GROUND[ground] * grip * load * 2 * (front ? h.traction() : 1 - h.traction()) * time;
+				double adhesion = rain * GROUND[ground] * grip * load * 2 * (front ? h.traction() : 1 - h.traction()) * time;
 				adhesion *= ground <= ROAD ? 1 : (h.flags() & OFF_ROAD_BEST) != 0 ? 1.4 : (h.flags() & OFF_ROAD) != 0 ? 1.15 : 1;
 				boolean flat = (burst >> (i == 0 ? 3 : i == 1 ? 2 : i == 2 ? 1 : 0) & 1) != 0;
 				roll(i, angle, touching, pulls ? thrust : 0, brakes, free ? 0 : flat ? adhesion * FLAT : adhesion, flat);
@@ -575,7 +595,7 @@ public final class Chassis extends Body {
 			double end = upper[source].z - pressed[line] * (h.upper() - h.lower()) - radius[front ? 0 : 1];
 			points[line] = whole(new Vector3d(0, upper[source].y, end));
 			speeds[line] = speed(points[line]);
-			double adhesion = GROUND[ground] * grip * 2 * (front ? h.traction() : 1 - h.traction()) * time;
+			double adhesion = rain * GROUND[ground] * grip * 2 * (front ? h.traction() : 1 - h.traction()) * time;
 			if ((burst >> (front ? 1 : 0) & 1) != 0) {
 				adhesion *= 0.4;
 			}

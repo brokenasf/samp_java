@@ -36,6 +36,8 @@ public final class Physics {
 	/** Doors that a vehicle has pressed as wide as they go and gates that have shut on it: they stop nothing until it is gone. */
 	private final Set<Placement> pressed = new HashSet<>();
 	private int area;
+	/** How wet the roads are, from 0 to 1. */
+	public float wet;
 
 	/** Triangles around the current move, nine numbers each. */
 	private double[] near = new double[9 * 256];

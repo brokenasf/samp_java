@@ -522,6 +522,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			course = traffic.ridden().yaw();
 			player.setYRot(course);
 		}
+		physics.wet = sky.wet();
 		traffic.tick();
 		ambience.tick();
 		if (controllable) {

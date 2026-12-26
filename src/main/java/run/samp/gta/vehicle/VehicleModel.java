@@ -171,6 +171,11 @@ public final class VehicleModel {
 		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel, collision == null ? new float[0] : collision.triangles);
 	}
 
+	/** Change of the grip on a surface of the collision when it is wet. */
+	public float wet(int surface) {
+		return garage.wet(surface);
+	}
+
 	/** Friction group of a surface of the collision, for {@link Chassis#step}. */
 	public int ground(int surface) {
 		return garage.ground(surface);

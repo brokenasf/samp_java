@@ -91,6 +91,9 @@ public final class Motion {
 	private @Nullable Chassis chassis;
 	private @Nullable Hull hull;
 	private float tilt;
+	/** Height of the plane through the corners at the origin. */
+	private float plane;
+	private static final float BUMP = 0.4f;
 	private float steer;
 	private float steerBefore;
 	private float rolled;
@@ -253,6 +256,7 @@ public final class Motion {
 		if (ground == null) {
 			Vector3f nose = turn.transform(new Vector3f(0, 1, 0));
 			heading = (float) Math.atan2(-nose.x, nose.y);
+			plane = at.z - type.ride;
 			ground = new float[type.kind.twoWheeled() ? 2 : 4];
 			for (int i = 0; i < ground.length; i++) {
 				Vector3f corner = turn.transform(new Vector3f(side(i), along(i), -type.ride)).add(at);
@@ -343,7 +347,18 @@ public final class Motion {
 		float next = heading;
 		if (grounded) {
 			body.push(across() / WIRE, along() / WIRE);
-			int under = type.ground(physics.surface(at.x, -at.y, at.z - type.ride));
+			int surface = physics.surface(at.x, -at.y, at.z - type.ride);
+			int under = type.ground(surface);
+			body.wet(1 + type.wet(surface) * physics.wet);
+			// Every wheel feels the road of its own place; the plane through the corners is only what the body is counted from.
+			for (int i = 0; i < 4; i++) {
+				double[] foot = body.foot(i);
+				double x = at.x + Math.cos(heading) * foot[0] - Math.sin(heading) * foot[1];
+				double y = at.y + Math.sin(heading) * foot[0] + Math.cos(heading) * foot[1];
+				double flat = plane + Math.tan(pitch) * foot[1] - Math.tan(tilt) * foot[0];
+				double road = physics.floor(x, -y, flat + BUMP, flat - 2 * BUMP);
+				body.road(i, Double.isNaN(road) ? -2 * BUMP : road - flat);
+			}
 			for (int i = 0; i < STEPS; i++) {
 				body.step(SPAN, controls.throttle, controls.both, controls.steering, controls.handbrake, engine, burst, under, -Math.sin(pitch), Math.sin(tilt));
 			}
@@ -636,6 +651,7 @@ public final class Motion {
 		pitch = slope;
 		tilt = roll;
 		float middle = sum / n - (float) Math.tan(slope) * (along(0) + along(n - 1)) / 2;
+		plane = middle;
 		float height = middle + type.ride;
 		at.z = grounded && was ? at.z + (height - at.z) * 0.6f : height;
 		boolean sprung = chassis != null && grounded;

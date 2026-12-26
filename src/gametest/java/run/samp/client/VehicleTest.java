@@ -1001,7 +1001,7 @@ public final class VehicleTest implements FabricClientGameTest {
 				server.packet(remote(6, 70, 1850 + i * 1.0f, LANE, 20, 900, true, 0));
 			}
 			context.waitTick();
-			double x = context.computeOnClient(client -> Samp.session().view(1).position().x);
+			double x = context.computeOnClient(client -> Samp.session().traffic().vehicle(70).centre(1).x);
 			double off = context.computeOnClient(client -> loose(Samp.session().traffic(), Samp.session().traffic().vehicle(70), 0,
 					Samp.session().people().player(6).body));
 			check(i < 10 || off < 0.05, "another driver shakes in the seat: " + off);

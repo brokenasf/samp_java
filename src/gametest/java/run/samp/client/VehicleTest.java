@@ -650,6 +650,9 @@ public final class VehicleTest implements FabricClientGameTest {
 	private void curves() {
 		context.runOnClient(client -> {
 			run.samp.gta.vehicle.Chassis.slipped();
+			run.samp.gta.vehicle.Around road = run.samp.gta.vehicle.Around.flat(run.samp.gta.vehicle.Chassis.ROAD);
+			run.samp.gta.vehicle.Around sea = Samp.session().map().vehicle(Samp.session().map().models.get(411)).around();
+			sea.water = 0;
 			try (java.io.InputStream in = VehicleTest.class.getResourceAsStream("/vehicle_speeds.txt")) {
 				for (String line : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).lines().filter(l -> l.charAt(0) != '#').toList()) {
 					String[] f = line.split(" ");
@@ -661,9 +664,9 @@ public final class VehicleTest implements FabricClientGameTest {
 					for (int half = 1; half < f.length; half++) {
 						for (int i = 0; i < 30; i++) {
 							if (wheels != null) {
-								wheels.step(2.5 / 3, 1, false, 0, false, true, 0, run.samp.gta.vehicle.Chassis.ROAD, 0, 0);
+								wheels.step(2.5 / 3, new run.samp.gta.vehicle.Chassis.Sticks(1, false, 0, 0, 0, false), true, 0, road);
 							} else {
-								hull.step(2.5 / 3, 1, 0, false, true);
+								hull.step(2.5 / 3, 1, 0, false, true, sea);
 							}
 						}
 						speed = (wheels != null ? wheels : hull).velocity.length() * 180;

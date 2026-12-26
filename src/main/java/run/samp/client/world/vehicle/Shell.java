@@ -174,6 +174,11 @@ public final class Shell {
 		arm = Math.clamp(arm - direction * ARM_STEP, ARM_UP, ARM_DOWN);
 	}
 
+	/** How far the arm is down, from 0 to 1. */
+	public float lowered() {
+		return (arm - ARM_UP) / (ARM_DOWN - ARM_UP);
+	}
+
 	/** Where the hook of the arm is, from the model's places of the arm and of the hook. */
 	public float[] hook(float[] joint, float[] end) {
 		float sin = (float) Math.sin(arm);

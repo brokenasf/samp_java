@@ -11,6 +11,9 @@ public final class Collision {
 	private static final int[] BOX = {0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3};
 
 	public final float[] triangles;
+	/** Middle and radius of every sphere. The triangles begin with the boxes made of them, {@link #SPHERE} for each. */
+	public final float[] spheres;
+	public static final int SPHERE = BOX.length / 3;
 	/** Number in data/surfinfo.dat for every triangle. */
 	public final byte[] surfaces;
 	public final float radius;
@@ -23,6 +26,7 @@ public final class Collision {
 		}
 		triangles = shape.values;
 		surfaces = shape.surfaces;
+		spheres = shape.spheres;
 		float far = 0;
 		for (int i = 0; i < triangles.length; i += 3) {
 			far = Math.max(far, triangles[i] * triangles[i] + triangles[i + 1] * triangles[i + 1] + triangles[i + 2] * triangles[i + 2]);
@@ -104,11 +108,13 @@ public final class Collision {
 	private static final class Builder {
 		final float[] values;
 		final byte[] surfaces;
+		final float[] spheres;
 		private int next;
 
 		Builder(int spheres, int boxes, int faces) {
 			values = new float[(spheres + boxes) * BOX.length * 3 + faces * 9];
 			surfaces = new byte[values.length / 9];
+			this.spheres = new float[spheres * 4];
 		}
 
 		/** Of the triangle whose point comes next. */
@@ -135,6 +141,11 @@ public final class Collision {
 			float x = in.getFloat(at);
 			float y = in.getFloat(at + 4);
 			float z = in.getFloat(at + 8);
+			int ball = next / (BOX.length * 3) * 4;
+			spheres[ball] = x;
+			spheres[ball + 1] = y;
+			spheres[ball + 2] = z;
+			spheres[ball + 3] = radius;
 			box(new float[] {x - r, y - r, z - r, x + r, y + r, z + r});
 		}
 

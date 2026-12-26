@@ -23,12 +23,13 @@ public record Handling(float mass, float submerged, float traction, float topSpe
 
 	/**
 	 * Line of handling.cfg that starts with "!". lean: sine of the steepest one; answer: how fast it is taken; wheelie and stoppie:
-	 * sines of the slopes at which one wheel can be held up, and how strongly it is held there.
+	 * sines of the slopes at which one wheel can be held up, and how strongly it is held there. ahead and back: how far the rider moves the
+	 * centre of mass and how strongly the bike turns with it.
 	 */
-	record Bike(double lean, double answer, double steer, double slip, double wheelie, double stoppie, double turn, double wheelieHold,
+	record Bike(double aheadCentre, double aheadForce, double backCentre, double backForce, double lean, double answer, double steer, double slip, double wheelie, double stoppie, double turn, double wheelieHold,
 			double stoppieHold) {
 		static Bike parse(String[] f) {
-			return new Bike(sine(f[6]), number(f[8]), number(f[9]), number(f[10]), sine(f[12]), sine(f[13]), number(f[14]),
+			return new Bike(number(f[2]), number(f[3]), number(f[4]), number(f[5]), sine(f[6]), number(f[8]), number(f[9]), number(f[10]), sine(f[12]), sine(f[13]), number(f[14]),
 					number(f[15]), number(f[16]));
 		}
 	}
@@ -38,6 +39,20 @@ public record Handling(float mass, float submerged, float traction, float topSpe
 		static Boat parse(String[] f) {
 			return new Boat(number(f[2]), number(f[3]), number(f[4]), number(f[5]), number(f[6]), number(f[7]),
 					new double[] {number(f[9]), number(f[10]), number(f[11])}, new double[] {number(f[12]), number(f[13]), number(f[14])});
+		}
+	}
+
+	/** Line of handling.cfg that starts with "$", in its order from the third word on, see {@link Wings}. */
+	record Flight(double thrust, double fall, double yaw, double yawHold, double slip, double roll, double rollHold, double pitch, double pitchHold,
+			double lift, double attack, double gearUp, double gearDown, double wind, double keep, double[] turn, double[] speed) {
+		static Flight parse(String[] f) {
+			double[] n = new double[21];
+			for (int i = 0; i < n.length; i++) {
+				// The line of the RC Raider has a letter behind a number.
+				n[i] = number(f[i + 2].replaceAll("[a-z]+$", ""));
+			}
+			return new Flight(n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9], n[10], n[11], n[12], n[13], n[14],
+					new double[] {n[15], n[16], n[17]}, new double[] {n[18], n[19], n[20]});
 		}
 	}
 

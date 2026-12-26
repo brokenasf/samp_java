@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.joml.Quaterniond;
+import org.joml.Vector3d;
 import org.jspecify.annotations.Nullable;
 
 import run.samp.gta.io.Rw;
@@ -44,6 +46,9 @@ public final class VehicleModel {
 	/** Part of a look that is a wheel from the tuning shop; its model number follows. */
 	public static final String TUNED = "wheel:";
 	public static final int TOWTRUCK = 525;
+	public static final int TRACTOR = 531;
+	/** Trailers on four wheels, which need no legs. */
+	private static final Set<Integer> BAGGAGE = Set.of(606, 607);
 	/** Half a head, and the height under which only the seat itself is. */
 	private static final float HEAD = 0.15f;
 	private static final float BACKREST = 0.35f;
@@ -134,7 +139,7 @@ public final class VehicleModel {
 			}
 		}
 		boolean aircraft = kind == Kind.HELI || kind == Kind.PLANE;
-		Chassis springs = aircraft || kind == Kind.CAR && bottom > 0 ? springs() : null;
+		Chassis springs = aircraft || kind == Kind.TRAILER || kind == Kind.CAR && bottom > 0 ? springs() : null;
 		// The seaplane has no wheels in the data to stand on.
 		if (springs != null && Math.abs(springs.restPitch()) < 0.5) {
 			ride = (float) springs.rest();
@@ -160,12 +165,17 @@ public final class VehicleModel {
 			return null;
 		}
 		float[] box = collision.box;
-		return new Hull(handling, boat, model.id(), new float[] {box[0], box[1], box[2]}, new float[] {box[3], box[4], box[5]});
+		return new Hull(handling, boat, model.id(), collision.spheres, new float[] {box[0], box[1], box[2]}, new float[] {box[3], box[4], box[5]});
 	}
 
 	/** The body on its springs for driving on wheels; null for what has none. */
 	public @Nullable Chassis chassis() {
 		return kind == Kind.CAR || kind.twoWheeled() ? springs() : null;
+	}
+
+	/** The body that moves through the world by itself; null for trains and for what has no data. */
+	public @Nullable Body body() {
+		return kind == Kind.TRAIN ? null : kind == Kind.BOAT ? hull() : springs();
 	}
 
 	/** Aircraft stand on the same springs as cars, also when their wheels are never drawn. */
@@ -188,18 +198,75 @@ public final class VehicleModel {
 				return null;
 			}
 		}
-		return new Chassis(handling, bike ? garage.bike(garage.type(model.id())) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel,
-				collision == null ? new float[0] : collision.triangles);
+		Garage.Type type = garage.type(model.id());
+		boolean rotor = kind == Kind.HELI;
+		Wings wings = (rotor || kind == Kind.PLANE) && garage.flight(type) != null
+				? new Wings(model.id(), rotor, handling, garage.flight(type), garage.hover()) : null;
+		return new Chassis(handling, bike ? garage.bike(type) : null, kind == Kind.BICYCLE, wheels, frontWheel, rearWheel,
+				collision == null ? new float[0] : collision.spheres, collision == null ? new float[6] : collision.box,
+				kind == Kind.TRAILER && !BAGGAGE.contains(model.id()), kind == Kind.TRAILER && BAGGAGE.contains(model.id()), wings);
 	}
 
-	/** Change of the grip on a surface of the collision when it is wet. */
-	public float wet(int surface) {
-		return garage.wet(surface);
+	/** This vehicle as something that others run into; the speeds are for a step. Null without the data for it. */
+	public Around.@Nullable Other other(Vector3d at, Quaterniond turn, Vector3d velocity, Vector3d spin) {
+		if (handling.wheels() == null) {
+			return null;
+		}
+		double[] centre = handling.wheels().centre();
+		return new Around.Other(handling.mass(), handling.wheels().turn(), turn.transform(new Vector3d(centre)).add(at), velocity, spin);
 	}
 
-	/** Friction group of a surface of the collision, for {@link Chassis#step}. */
-	public int ground(int surface) {
-		return garage.ground(surface);
+	public int id() {
+		return model.id();
+	}
+
+	/** Metres from the origin to the farthest corner. */
+	public float reach() {
+		return (float) Math.sqrt(Math.max(square(low), square(high)));
+	}
+
+	private static float square(float[] v) {
+		return v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+	}
+
+	/** How strongly a blow damages it, 0x6F5080. */
+	public float damage() {
+		return handling.damage() * 2000 / handling.mass();
+	}
+
+	private static final Set<Integer> HOOKED = Set.of(403, 514, 515, 591);
+	private static final Set<Integer> CARTS = Set.of(485, 583, 606, 607);
+	private static final Set<Integer> CART_TRAILERS = Set.of(606, 607, 608);
+
+	/** Where something is hitched behind, 0x6AF250 and 0x6CFD60. lowered: how far the arm of a tow truck or a tractor is down. */
+	public float[] bar(int behind, float lowered) {
+		int id = model.id();
+		if (id == TOWTRUCK || id == TRACTOR) {
+			return new float[] {0, box(1) - (id == TOWTRUCK ? 1.05f : 0.6f), 0.5f + 0.5f * (1 - lowered) - ride};
+		}
+		boolean cart = CARTS.contains(id) && CART_TRAILERS.contains(behind);
+		if (kind != Kind.TRAILER && (HOOKED.contains(id) || cart || id == 552 && behind == 611)) {
+			float[] hook = point("misc_a");
+			if (hook != null) {
+				return hook;
+			}
+		}
+		return new float[] {0, box(1) + (kind == Kind.TRAILER ? 0.05f : -0.5f), 0.5f - ride};
+	}
+
+	/** Where it is hitched itself, 0x6AF1D0 and 0x6CEEA0. */
+	public float[] hitch() {
+		float[] hook = kind == Kind.TRAILER ? point("hookup") : null;
+		return hook != null ? hook : new float[] {0, box(4) - 0.5f, 0.5f - ride};
+	}
+
+	private float box(int side) {
+		return collision == null ? side < 3 ? low[side] : high[side - 3] : collision.box[side];
+	}
+
+	/** An empty place for a body to move in. */
+	public Around around() {
+		return garage.around();
 	}
 
 	private static Collision collision(List<Rw.Section> parts) {

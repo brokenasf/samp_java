@@ -8,7 +8,8 @@ import net.minecraft.client.Options;
 
 /**
  * Controls while playing on a server: Shift sprints, Alt walks, C or Ctrl crouches; in a vehicle H is the horn, Ctrl and Alt are the
- * two fire buttons, Q and E look aside, 2 works the landing gear, Num 2 and Num 8 lift and lower the arm of a tow truck. Y, N and H answer the server everywhere. The settings of Minecraft stay as they are.
+ * two fire buttons, Q and E look aside and turn aircraft, 2 works the landing
+ * gear, Num 2 and Num 8 lift and lower the arm of a tow truck and turn the nozzles of the Hydra, the arrows lean back and ahead. Y, N and H answer the server everywhere. The settings of Minecraft stay as they are.
  */
 final class Keys {
 	private static final int ACTION = 1;
@@ -38,6 +39,16 @@ final class Keys {
 	/** The landing gear of aircraft. */
 	static boolean gear() {
 		return down(InputConstants.KEY_2) || down(InputConstants.KEY_ADD);
+	}
+
+	/** Q and E turn the rudder of an aircraft: 1 to the right, -1 to the left. */
+	static int look() {
+		return (down(InputConstants.KEY_E) ? 1 : 0) - (down(InputConstants.KEY_Q) ? 1 : 0);
+	}
+
+	/** The arrows bend the rider of a bike and turn a car in the air: 1 back, -1 ahead. */
+	static int lean() {
+		return (down(InputConstants.KEY_DOWN) ? 1 : 0) - (down(InputConstants.KEY_UP) ? 1 : 0);
 	}
 
 	/** The arm of a tow truck: 1 up, -1 down. */

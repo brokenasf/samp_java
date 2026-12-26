@@ -6,8 +6,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiPredicate;
 
 import net.minecraft.client.Minecraft;
@@ -30,15 +32,19 @@ import run.samp.client.Samp;
 import run.samp.client.render.Atmosphere;
 import run.samp.client.world.vehicle.Motion.Controls;
 import run.samp.client.world.vehicle.Motion.Impact;
+import run.samp.client.world.vehicle.Motion.Towed;
 import run.samp.client.world.vehicle.Motion;
 import run.samp.client.world.vehicle.Shell;
 import run.samp.gta.anim.Animations;
+import run.samp.gta.map.Collision;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
+import run.samp.gta.vehicle.Around;
 import run.samp.gta.vehicle.Rails;
 import run.samp.gta.vehicle.Seating;
 import run.samp.gta.vehicle.VehicleModel.Kind;
 import run.samp.gta.vehicle.VehicleModel;
+import run.samp.gta.vehicle.Wings;
 import run.samp.net.raknet.Bits;
 import run.samp.net.raknet.Link;
 
@@ -54,6 +60,8 @@ public final class Traffic {
 	private static final int NOBODY = 0xFFFF;
 
 	private static final long TICK_NANOS = 50_000_000;
+	/** Steps of the original in a tick. */
+	private static final double TICK_STEPS = 2.5;
 	/** A clock farther off than this is set anew, otherwise it comes nearer by one part in so many each tick. */
 	private static final long CLOCK_LIMIT = 250_000_000;
 	private static final int CLOCK_SHARE = 10;
@@ -90,8 +98,14 @@ public final class Traffic {
 	private static final int BURN_TICKS = 100;
 	private static final int SUNK_TICKS = 60;
 	private static final double WATERLINE = 1;
-	private static final float HARMLESS = 6;
-	private static final float HARM = 12;
+	/** Part of the force of a blow that a car of this player loses, 0x6A8067 and 0x6A82D5, a bike, 0x6B9172, and what breaks a part of it, 0x6C24FA. */
+	private static final float CAR_HARM = 0.6f * 0.5f;
+	private static final float BIKE_HARM = 0.5f;
+	private static final float BREAKS = 150 / (4 * 2.5f);
+	/** Metres per second from which a blow is heard and throws sparks. */
+	private static final float KNOCK = 0.5f;
+	private static final float SPARK = 3;
+	private static final int HYDRA = 520;
 
 	private static final float SYNC_RANGE = 90;
 	private static final int SYNC_TICKS = 2;
@@ -127,8 +141,11 @@ public final class Traffic {
 	private static final Map<Integer, Integer> TRAINS = Map.of(537, 569, 538, 570);
 	private static final int CARRIAGES = 3;
 
-	/** A blow for the ear: metres per second lost, the side it came from in the axes of the vehicle, and the vehicle that was hit. */
-	public record Blow(float speed, Vector3f side, @Nullable Vehicle other) {
+	/**
+	 * A blow for the ear: metres per second lost, the side it came from in the axes of the vehicle, the vehicle that was hit, and the line of
+	 * data/surfinfo.dat of anything else, -1 when it is not known.
+	 */
+	public record Blow(float speed, Vector3f side, @Nullable Vehicle other, int surface) {
 	}
 
 	public static final class Vehicle {
@@ -165,8 +182,11 @@ public final class Traffic {
 		private boolean solid;
 		/** Ticks during which bodies pass through. */
 		private int passable;
-		/** The car of this player has come to rest partly inside; solid again it would throw that car to and fro in every tick. */
-		private boolean wedged;
+		/** How far the arm of a tow truck is down, from 0 to 1. */
+		private float lowered() {
+			return type.id() == VehicleModel.TOWTRUCK ? shell.lowered() : 0;
+		}
+
 		private int burning;
 		private int sinking;
 		private boolean driven;
@@ -324,7 +344,7 @@ public final class Traffic {
 
 		/** Where the hook is, in the axes of the vehicle. */
 		public float[] coupling() {
-			return Traffic.hook(this);
+			return type.id() == VehicleModel.TOWTRUCK ? shell.hook(type.point("misc_a"), type.point("misc_b")) : type.bar(trailer == null ? 0 : trailer.model.id(), 0);
 		}
 
 		public boolean railed() {
@@ -357,6 +377,12 @@ public final class Traffic {
 	private final Rails rails;
 	private boolean gearKey;
 	private final Map<Integer, Vehicle> vehicles = new HashMap<>();
+
+	/** Another vehicle within reach of the one that is moved now. */
+	private record Met(Vehicle vehicle, Around.Other body) {
+	}
+
+	private final List<Met> met = new ArrayList<>();
 	private BiPredicate<Vehicle, Integer> occupants = (vehicle, seat) -> false;
 	private @Nullable Vehicle ridden;
 	private int seat;
@@ -656,9 +682,7 @@ public final class Traffic {
 		int weapon = in.u8() & 63;
 		boolean siren = in.bit();
 		boolean gearUp = in.bit();
-		if (in.bit()) {
-			in.u32();
-		}
+		int extra = in.bit() ? in.u32() : 0;
 		int trailer = in.bit() ? in.u16() : 0;
 		Vehicle vehicle = vehicles.get(id);
 		if (vehicle != null && vehicle == ridden && seat == 0) {
@@ -671,6 +695,9 @@ public final class Traffic {
 		// The quaternion of the protocol is inverted.
 		vehicle.motion.report(position, new Quaternionf(-q[1], -q[2], -q[3], q[0]), velocity, arrived, clock);
 		vehicle.loose = false;
+		if (vehicle.type.kind.twoWheeled()) {
+			vehicle.motion.leaning(Math.clamp(-Float.intBitsToFloat(extra), -1, 1));
+		}
 		vehicle.keys = keys;
 		vehicle.weapon = weapon;
 		vehicle.steering = Math.clamp(leftRight / (float) STICK, -1, 1);
@@ -874,7 +901,7 @@ public final class Traffic {
 				vehicle.loose = true;
 			}
 			if (vehicle.loose && !driver) {
-				vehicle.motion.move(Controls.NONE, false, vehicle.shell.tyres);
+				move(vehicle, Controls.NONE, false, List.of());
 				soak(vehicle);
 				vehicle.loose = !vehicle.motion.still();
 			} else {
@@ -891,30 +918,12 @@ public final class Traffic {
 			boolean towed = vehicle.tractor != null && (vehicle.tractor == ridden || vehicle.motion.distance() > 0);
 			boolean blocks = vehicle.passable == 0 && vehicle != ridden && !vehicle.loose && !towed && vehicle.interior == area
 					&& !(ghosts && ridden != null && vehicle.driven);
-			vehicle.wedged = blocks && !vehicle.solid && ridden != null && seat == 0 && (inside(ridden, vehicle) || inside(vehicle, ridden));
-			blocks &= !vehicle.wedged;
 			if (vehicle.solid && vehicle.motion.distance() > 0) {
 				vehicle.settle();
 				physics.changed(vehicle.body);
 			}
 			solid(vehicle, blocks);
 		}
-	}
-
-	/** Whether a corner or the middle of a side of one vehicle is within the other. */
-	private static boolean inside(Vehicle one, Vehicle other) {
-		float[] low = one.type.low;
-		float[] high = one.type.high;
-		for (int i = 0; i < 9; i++) {
-			float x = low[0] + (high[0] - low[0]) * (i % 3) / 2;
-			float y = low[1] + (high[1] - low[1]) * (i / 3) / 2;
-			Vector3f p = other.motion.turn.transformInverse(one.local(new float[] {x, y, 0}).sub(other.motion.at));
-			if (p.x > other.type.low[0] && p.x < other.type.high[0] && p.y > other.type.low[1] && p.y < other.type.high[1]
-					&& p.z > other.type.low[2] - 0.8f && p.z < other.type.high[2] + 0.8f) {
-				return true;
-			}
-		}
-		return false;
 	}
 
 	/** Whether an empty vehicle was put over the ground: it falls on its wheels as any other thing. */
@@ -989,32 +998,131 @@ public final class Traffic {
 
 	/**
 	 * Moves the ridden vehicle by the driver's keys: -1, 0 or 1. up brakes with the hand or lifts an aircraft, down is the horn or lets
-	 * an aircraft sink. A driver who is leaving stops the vehicle first.
+	 * an aircraft sink, look turns an aircraft to the right, lean is back or ahead on a bike and in the air. A driver who is leaving stops
+	 * the vehicle first.
 	 */
-	public void drive(int throttle, boolean both, int steering, boolean up, boolean down, boolean leaving) {
+	public void drive(int throttle, boolean both, int steering, boolean up, boolean down, int look, int lean, boolean leaving) {
 		Vehicle v = ridden;
 		if (v == null || seat != 0) {
 			return;
 		}
 		boolean flying = v.type.kind == Kind.HELI || v.type.kind == Kind.PLANE;
 		if (leaving) {
-			controls = new Controls(0, false, 0, flying ? -1 : 0, !flying);
+			controls = new Controls(0, false, 0, v.type.kind == Kind.HELI ? -1 : 0, !flying, 0, 0);
 		} else {
-			controls = new Controls(throttle, both, steering, flying ? (up ? 1 : 0) - (down ? 1 : 0) : 0, !flying && up);
+			controls = new Controls(throttle, both, steering, flying ? (up ? 1 : 0) - (down ? 1 : 0) : 0, !flying && up, flying ? look : 0, flying ? 0 : lean);
 		}
 		horn(down);
-		push(v);
-		Impact impact = v.motion.move(controls, running(v), v.shell.tyres);
+		List<Towed> behind = new ArrayList<>();
+		for (Vehicle ahead = v; ahead.trailer != null; ahead = ahead.trailer) {
+			boolean fresh = !ahead.trailer.aligned;
+			ahead.trailer.aligned = true;
+			solid(ahead.trailer, false);
+			if (fresh && v.type.kind != Kind.TRAIN && !ahead.motion.near(ahead.trailer.motion, HITCH_REACH, 0)) {
+				ahead.motion.hitch(ahead.trailer.motion);
+			}
+			behind.add(new Towed(ahead.trailer.motion, ahead.lowered()));
+		}
+		Wings wings = v.motion.wings();
+		if (wings != null) {
+			wings.gear(v.shell.gearUp, TICK_STEPS);
+		}
+		Impact impact = move(v, controls, running(v), behind);
 		if (impact != null) {
 			crash(v, impact);
 		}
 		soak(v);
+		if (v.type.kind == Kind.TRAIN) {
+			for (Vehicle ahead = v; ahead.trailer != null && ahead.motion.pull(ahead.trailer.motion); ahead = ahead.trailer) {
+				continue;
+			}
+		}
+		for (Vehicle ahead = v; ahead.trailer != null; ahead = ahead.trailer) {
+			if (ahead.trailer.motion == v.motion.broken()) {
+				ahead.trailer.loose = true;
+				unhitch(ahead);
+				break;
+			}
+		}
 		if (v.trailer == null && v.freed > UNHITCHED && TRACTORS.contains(v.model.id())) {
 			couple(v, HITCH_REACH, true);
 		}
-		if (v.trailer != null) {
-			tow(v);
+	}
+
+	private @Nullable Impact move(Vehicle v, Controls wanted, boolean engine, List<Towed> behind) {
+		met.clear();
+		Impact impact = v.motion.move(wanted, engine, v.shell.tyres, this::surround, behind);
+		Vehicle hit = null;
+		for (Met other : met) {
+			if (!other.body.struck) {
+				continue;
+			}
+			hit = other.vehicle;
+			// A vehicle of another player goes where that player reports it.
+			if (!hit.driven || hit == ridden && seat == 0) {
+				hit.motion.struck(other.body);
+				hit.loose = !hit.driven && hit.tractor == null;
+			}
 		}
+		if (impact != null && impact.speed() > KNOCK && (v.blow == null || v.blow.speed < impact.speed())) {
+			// The ear tells only the ground from the walls.
+			Vector3f side = new Vector3f(impact.side());
+			boolean flat = Math.abs(side.z) > 0.7f;
+			side.set(flat ? 0 : side.x, flat ? 0 : side.y, flat ? side.z : 0).normalize();
+			v.blow = new Blow(impact.speed(), side, impact.vehicle() ? hit : null, impact.surface());
+		}
+		return impact;
+	}
+
+	/** Everything within a box that a vehicle can touch. */
+	private void surround(Around around, Motion self, Vector3f low, Vector3f high) {
+		Set<GtaMap.Placement> bodies = new HashSet<>();
+		Vehicle own = null;
+		for (Vehicle vehicle : vehicles.values()) {
+			bodies.add(vehicle.body);
+			own = vehicle.motion == self ? vehicle : own;
+		}
+		physics.fill(around, low, high, placement -> !bodies.contains(placement));
+		for (Vehicle other : vehicles.values()) {
+			Vector3f at = other.motion.at;
+			float reach = other.type.reach();
+			if (other.type.collision == null || at.x + reach < low.x || at.x - reach > high.x || at.y + reach < low.y || at.y - reach > high.y
+					|| at.z + reach < low.z || at.z - reach > high.z || !touches(own, other)) {
+				continue;
+			}
+			Around.Other body = other.motion.other();
+			around.add(body);
+			if (body != null) {
+				met.add(new Met(other, body));
+			}
+			Collision collision = other.type.collision;
+			Transform t = other.transform();
+			float[] v = collision.triangles;
+			for (int i = collision.spheres.length / 4 * Collision.SPHERE * 9; i < v.length; i += 9) {
+				around.triangle(t.worldX(v[i], v[i + 1], v[i + 2]), t.worldY(v[i], v[i + 1], v[i + 2]), t.worldZ(v[i], v[i + 1], v[i + 2]),
+						t.worldX(v[i + 3], v[i + 4], v[i + 5]), t.worldY(v[i + 3], v[i + 4], v[i + 5]), t.worldZ(v[i + 3], v[i + 4], v[i + 5]),
+						t.worldX(v[i + 6], v[i + 7], v[i + 8]), t.worldY(v[i + 6], v[i + 7], v[i + 8]), t.worldZ(v[i + 6], v[i + 7], v[i + 8]),
+						collision.surfaces[i / 9] & 255);
+			}
+			float[] balls = collision.spheres;
+			for (int i = 0; i < balls.length; i += 4) {
+				around.ball(t.worldX(balls[i], balls[i + 1], balls[i + 2]), t.worldY(balls[i], balls[i + 1], balls[i + 2]),
+						t.worldZ(balls[i], balls[i + 1], balls[i + 2]), balls[i + 3]);
+			}
+		}
+	}
+
+	private boolean touches(Vehicle own, Vehicle other) {
+		if (other == own || own == null || other.interior != own.interior || other.trailer == own || other.tractor == own
+				|| ghosts && own.driven && other.driven) {
+			return false;
+		}
+		if (TRACTORS.contains(own.model.id()) && other.type.kind == Kind.TRAILER && own.motion.near(other.motion, HITCH_ROOM, 0)) {
+			// The coupling is under the nose of the trailer.
+			return false;
+		}
+		// Created one inside another they would throw each other away.
+		return other.motion.turn.transformInverse(new Vector3f(own.motion.at).sub(other.motion.at)).length() >= other.type.high[0];
 	}
 
 	/** Whether the own vehicle leaves the ground. */
@@ -1042,9 +1150,12 @@ public final class Traffic {
 		gearKey = pressed;
 	}
 
-	/** The keys of the arm of a tow truck: 1 lifts it, -1 lets it down. */
+	/** The keys of the arm of a tow truck, which also turn the nozzles of the Hydra: 1 lifts it, -1 lets it down. */
 	public void arm(int direction) {
 		if (ridden != null && seat == 0) {
+			if (ridden.model.id() == HYDRA && ridden.motion.wings() != null) {
+				ridden.motion.wings().nozzles(direction, TICK_STEPS);
+			}
 			ridden.lifting = direction != 0;
 			ridden.shell.lift(direction);
 		}
@@ -1082,86 +1193,33 @@ public final class Traffic {
 		}
 	}
 
-	/** A vehicle without a driver gives way to the one that hits it. */
-	private void push(Vehicle v) {
-		float speed = v.motion.velocity.length();
-		if (speed < 0.5f) {
-			return;
-		}
-		VehicleModel type = v.type;
-		float ahead = Math.signum(v.motion.forward()) * 0.3f + v.motion.forward() * Motion.TICK;
-		float y = v.motion.forward() > 0 ? type.high[1] : type.low[1];
-		for (Vehicle other : vehicles.values()) {
-			if (other == v || other.tractor != null || !other.solid && !other.loose && !other.wedged || other.driven || other.type.kind == Kind.TRAIN
-					|| other.motion.at.distanceSquared(v.motion.at) > 400) {
-				continue;
-			}
-			if (TRACTORS.contains(v.model.id()) && other.type.kind == Kind.TRAILER
-					&& other.local(drawbar(other)).distance(v.local(hook(v))) < HITCH_ROOM) {
-				// The coupling is under the nose of the trailer.
-				other.passable = SYNC_LIMIT;
-				solid(other, false);
-				continue;
-			}
-			if (other.motion.turn.transformInverse(new Vector3f(v.motion.at).sub(other.motion.at)).length() < type.high[0]) {
-				// Created one inside another; both would stay locked.
-				other.passable = SYNC_LIMIT;
-				solid(other, false);
-				continue;
-			}
-			for (float x : new float[] {type.low[0], 0, type.high[0]}) {
-				Vector3f p = v.local(new float[] {x, y + ahead, 0}).sub(other.motion.at);
-				other.motion.turn.transformInverse(p);
-				float[] low = other.type.low;
-				float[] high = other.type.high;
-				if (p.x > low[0] && p.x < high[0] && p.y > low[1] && p.y < high[1] && p.z > low[2] - 0.8f && p.z < high[2] + 0.8f) {
-					float share = type.handling.mass() / (type.handling.mass() + other.type.handling.mass());
-					Vector3f common = new Vector3f(v.motion.velocity).mul(share);
-					if (other.motion.velocity.dot(common) < common.lengthSquared()) {
-						crash(v, new Impact(speed * (1 - share), new Vector3f(0, Math.signum(v.motion.forward()), 0)));
-						v.blow = new Blow(speed * (1 - share), new Vector3f(0, Math.signum(v.motion.forward()), 0), other);
-						other.motion.velocity.x = common.x;
-						other.motion.velocity.y = common.y;
-						v.motion.velocity.x = common.x;
-						v.motion.velocity.y = common.y;
-					}
-					other.loose = true;
-					other.passable = SYNC_LIMIT;
-					solid(other, false);
-					break;
-				}
-			}
-		}
-	}
-
+	/** What a blow does to the vehicle of this player: CAutomobile::VehicleDamage, 0x6A7650, and CBike::VehicleDamage, 0x6B8EC0. */
 	private void crash(Vehicle v, Impact impact) {
-		if (v.blow == null || v.blow.speed < impact.speed()) {
-			v.blow = new Blow(impact.speed(), impact.side(), null);
-		}
-		float force = impact.speed() - HARMLESS;
-		if (force <= 0) {
-			return;
-		}
-		health(v, Math.max(0, v.health - force * HARM * v.type.handling.damage()));
-		if (v.type.kind != Kind.CAR) {
-			return;
+		float force = impact.hurt() * v.type.damage();
+		if (force > 0) {
+			health(v, Math.max(0, v.health - force * (v.type.kind.twoWheeled() ? BIKE_HARM : CAR_HARM)));
 		}
 		Vector3f side = impact.side();
-		sparks(v, side, force);
-		boolean hard = force > 9;
+		if (v.type.kind != Kind.CAR || impact.speed() < SPARK) {
+			return;
+		}
+		sparks(v, side, impact.speed());
+		if (force < BREAKS) {
+			return;
+		}
 		if (side.y > 0.6f) {
-			panel(v, 5, hard);
-			lid(v, BONNET, hard);
-			if (hard) {
+			panel(v, 5);
+			lid(v, BONNET);
+			if (force > 2 * BREAKS) {
 				v.shell.lights |= side.x < 0 ? 1 : 4;
-				panel(v, 4, false);
+				panel(v, 4);
 			}
 		} else if (side.y < -0.6f) {
-			panel(v, 6, hard);
-			lid(v, BOOT, hard);
+			panel(v, 6);
+			lid(v, BOOT);
 		} else if (Math.abs(side.x) > 0.6f) {
-			panel(v, side.x < 0 ? 0 : 1, hard);
-			lid(v, side.x < 0 ? 2 : 3, hard);
+			panel(v, side.x < 0 ? 0 : 1);
+			lid(v, side.x < 0 ? 2 : 3);
 		}
 	}
 
@@ -1187,16 +1245,14 @@ public final class Traffic {
 	}
 
 	/** Panels go from whole over dented and loose to lost. */
-	private static void panel(Vehicle v, int number, boolean hard) {
-		int state = v.shell.panels >>> number * 4 & 15;
-		int next = Math.min(3, Math.max(state, 1) + (state > 0 && hard ? 1 : 0));
+	private static void panel(Vehicle v, int number) {
+		int next = Math.min(3, (v.shell.panels >>> number * 4 & 15) + 1);
 		v.shell.panels = v.shell.panels & ~(15 << number * 4) | next << number * 4;
 	}
 
 	/** Doors go from closed to dented, then they do not close, then they are lost. */
-	private static void lid(Vehicle v, int number, boolean hard) {
-		int state = v.shell.doors >>> number * 8 & 255;
-		int next = !hard ? Math.max(state, 2) : Math.min(4, Math.max(state + 1, 2));
+	private static void lid(Vehicle v, int number) {
+		int next = Math.min(4, Math.max((v.shell.doors >>> number * 8 & 255) + 1, 2));
 		v.shell.doors = v.shell.doors & ~(255 << number * 8) | next << number * 8;
 	}
 
@@ -1322,42 +1378,23 @@ public final class Traffic {
 		}
 	}
 
-	private static float[] hook(Vehicle tractor) {
-		if (tractor.model.id() == VehicleModel.TOWTRUCK) {
-			return tractor.shell.hook(tractor.type.point("misc_a"), tractor.type.point("misc_b"));
-		}
-		for (String name : new String[] {"misc_b", "misc_a"}) {
-			float[] point = tractor.type.point(name);
-			if (point != null && point[1] < 0 && TRACTORS.contains(tractor.model.id())) {
-				return point;
-			}
-		}
-		return new float[] {0, tractor.type.low[1], 0};
-	}
-
-	private static float[] drawbar(Vehicle trailer) {
-		float[] point = trailer.type.point("hookup");
-		return point != null ? point : new float[] {0, trailer.type.high[1], 0};
-	}
-
 	/** Fastens the nearest vehicle that stands right behind. */
 	private void couple(Vehicle tractor, float reach, boolean trailers) {
-		Vector3f hook = tractor.local(hook(tractor));
 		for (Vehicle other : vehicles.values()) {
 			if (other != tractor && other.tractor == null && !other.driven && other.type.kind != Kind.TRAIN
-					&& (!trailers || other.type.kind == Kind.TRAILER) && other.local(drawbar(other)).distance(hook) < reach) {
+					&& (!trailers || other.type.kind == Kind.TRAILER) && tractor.motion.near(other.motion, reach, trailers ? 0 : tractor.lowered())) {
 				hitch(tractor, other);
 				return;
 			}
 		}
 	}
 
-	/** The front of a trailer hangs on the hook, its wheels follow over the road. */
+	/** For a driver whose trailer is not reported: its front hangs on the hook, its wheels follow over the road. */
 	private void tow(Vehicle tractor) {
 		Vehicle trailer = tractor.trailer;
 		if (tractor.motion.distance() == 0 && !tractor.lifting && trailer.aligned) {
 			trailer.motion.rest();
-		} else if (!reported(trailer) || tractor == ridden) {
+		} else if (!reported(trailer)) {
 			trailer.aligned = true;
 			solid(trailer, false);
 			if (trailer.type.kind == Kind.TRAIN && tractor.motion.pull(trailer.motion)) {
@@ -1366,8 +1403,8 @@ public final class Traffic {
 				}
 				return;
 			}
-			Vector3f hook = tractor.local(hook(tractor));
-			float[] bar = drawbar(trailer);
+			Vector3f hook = tractor.local(tractor.type.bar(trailer.model.id(), 0));
+			float[] bar = trailer.type.hitch();
 			// A car on the hook of a tow truck rolls on its rear wheels.
 			float axles = trailer.type.axles - (trailer.type.kind == Kind.TRAILER || trailer.type.kind == Kind.TRAIN ? 0 : trailer.type.wheelbase / 2);
 			Vector3f wheels = trailer.local(new float[] {0, axles, 0});
@@ -1398,12 +1435,13 @@ public final class Traffic {
 		int pressed = keys & ~(HORN | ACCELERATE | BRAKE | HANDBRAKE) | (horn ? HORN : 0) | (controls.handbrake() ? HANDBRAKE : 0);
 		int forward = kind == Kind.HELI ? controls.lift() : controls.throttle();
 		pressed |= controls.both() ? ACCELERATE | BRAKE : forward > 0 ? ACCELERATE : forward < 0 ? BRAKE : 0;
-		int stick = kind == Kind.HELI ? -controls.throttle() * STICK : kind == Kind.PLANE ? controls.lift() * STICK : upDown;
+		int stick = kind == Kind.HELI ? -controls.throttle() * STICK : kind == Kind.PLANE ? controls.lift() * STICK : upDown + controls.lean() * STICK;
 		Vector3f speed = v.motion.reported();
 		Quaternionf q = v.motion.turn;
 		Vector3f at = v.motion.at;
 		int extra = kind.twoWheeled() ? Float.floatToRawIntBits(Math.clamp(-v.motion.lean(), -1, 1))
-				: kind == Kind.TRAIN ? Float.floatToRawIntBits(v.motion.forward() / Motion.WIRE) : 0;
+				: kind == Kind.TRAIN ? Float.floatToRawIntBits(v.motion.forward() / Motion.WIRE)
+				: v.model.id() == HYDRA && v.motion.wings() != null ? v.motion.wings().nozzles() * 0x10001 : 0;
 		return new Bits().u8(200).u16(v.id).u16(leftRight).u16(stick).u16(pressed)
 				.f32(q.w).f32(-q.x).f32(-q.y).f32(-q.z).f32(at.x).f32(at.y).f32(at.z).f32(speed.x).f32(speed.y).f32(speed.z)
 				.f32(v.health).u8(health).u8(armour).u8(weapon).u8(v.siren ? 1 : 0).u8(v.shell.gearUp ? 1 : 0)

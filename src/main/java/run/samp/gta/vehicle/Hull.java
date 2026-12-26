@@ -1,8 +1,9 @@
 package run.samp.gta.vehicle;
 
+import org.joml.Quaterniond;
 import org.joml.Vector3d;
 
-/** A boat on flat water, after CVehicle::ProcessBoatControl, 0x6DBCE0, and cBuoyancy::ProcessBuoyancy, 0x6C3030, of the original game. */
+/** A boat, on flat water or thrown out of it, after CVehicle::ProcessBoatControl, 0x6DBCE0, and cBuoyancy::ProcessBuoyancy, 0x6C3030, of the original game. */
 public final class Hull extends Body {
 	private static final double SCREW = 40;
 	/** How full the hull is at nine points: rows from the stern to the bow; tables at 0x8D32CC, 0x8D3314, 0x8D3338 and 0x8D335C. */
@@ -12,24 +13,22 @@ public final class Hull extends Body {
 	private final Handling.Wheels h;
 	private final Handling.Boat boat;
 	private final double engine;
-	private final double carries;
-	private final double[] shape;
+	private final Buoyancy water;
 	/** Lowest corner of the collision, where the screw is measured from. */
 	private final float[] corner;
-	private final double[] low;
-	private final double[] high;
 	private double brake;
 
+	/** Of the origin over the water. */
+	private double height;
 	private double lift;
 	private double sunk;
-	private final Vector3d middle = new Vector3d();
+	private Vector3d middle = new Vector3d();
 
-	Hull(Handling handling, Handling.Boat boat, int model, float[] low, float[] high) {
-		super(handling, handling.wheels().centre()[2]);
+	Hull(Handling handling, Handling.Boat boat, int model, float[] shape, float[] low, float[] high) {
+		super(handling, handling.wheels().centre()[2], shape);
 		h = handling.wheels();
 		this.boat = boat;
 		engine = h.engine() * PASSED * ENGINE * (h.drive() == '4' ? 0.25 : 0.5);
-		carries = handling.mass() * 0.8 / (handling.submerged() * 100);
 		corner = low;
 		// 0x6C2B90: the box that swims is not quite the box that collides.
 		double[] change = switch (model) {
@@ -44,28 +43,22 @@ public final class Hull extends Body {
 			case 595 -> new double[] {1.25, 0.8, 0.1, 3};
 			default -> new double[] {1.05, 0.9, 0, 0};
 		};
-		this.high = new double[] {high[0], high[1] * change[0], high[2]};
-		this.low = new double[] {low[0], low[1] * change[1], low[2] - change[2]};
-		shape = SHAPES[(int) change[3]];
+		water = new Buoyancy(handling, new double[] {low[0], low[1] * change[1], low[2] - change[2]},
+				new double[] {high[0], high[1] * change[0], high[2]}, SHAPES[(int) change[3]]);
+		Around sea = new Around(new int[0], new float[0]);
+		sea.water = 0;
 		for (int i = 0; i < 400; i++) {
-			step(1, 0, 0, false, false);
+			step(1, 0, 0, false, false, sea);
 			velocity.x = 0;
 			velocity.y = 0;
 		}
-		start(0, 0);
+		start(new Vector3d(place), turn(), new Vector3d(), new Vector3d());
 	}
 
 	@Override
-	public void start(double across, double ahead) {
-		velocity.set(across, ahead, 0);
-		spin.zero();
-		wheel = 0;
+	public void start(Vector3d at, Quaterniond turn, Vector3d speed, Vector3d turning) {
+		super.start(at, turn, speed, turning);
 		brake = 0;
-	}
-
-	/** Height of the origin over the water. */
-	public double height() {
-		return height;
 	}
 
 	/** Nose up, in radians. */
@@ -73,7 +66,21 @@ public final class Hull extends Body {
 		return Math.asin(Math.clamp(nose.z, -1, 1));
 	}
 
-	public void step(double time, double pedal, double stick, boolean handbrake, boolean running) {
+	/** Friction on the ground, 0x54CB5B. */
+	@Override
+	double friction(Around.Touch touch, Around around, int places, double force) {
+		int group = around.group(touch.surface());
+		return touch.normal().z <= 0.6 ? 0 : RUB[group] / places * (group == LOOSE || group == SAND ? 3 : 1);
+	}
+
+	public void step(double time, double pedal, double stick, boolean handbrake, boolean running, Around around) {
+		control(time, pedal, stick, handbrake, running, around);
+		advance(time, around);
+	}
+
+	/** Everything that changes the speeds. */
+	public void control(double time, double pedal, double stick, boolean handbrake, boolean running, Around around) {
+		height = place.z - around.water;
 		// 0x6F0A10: there is no brake, only the screw turning back with less than a third of the force.
 		brake += (Math.max(0, -pedal) - brake) * 0.1;
 		if (brake < 0.05) {
@@ -86,8 +93,15 @@ public final class Hull extends Body {
 			gas = 0;
 		}
 		steer(stick, h.lock(), time);
-		fall(time, 0, 0);
-		swim(time);
+		fall(time);
+		if (Double.isNaN(around.water)) {
+			lift = 0;
+		} else {
+			water.act(this, height, time);
+			lift = water.lift;
+			sunk = water.sunk;
+			middle = water.middle;
+		}
 		if (lift > 0) {
 			velocity.z += lift / mass;
 			boolean wet = lift > mass * 0.0008 * time;
@@ -101,44 +115,6 @@ public final class Hull extends Body {
 			}
 			swing(time);
 		}
-		move(time);
-	}
-
-	/** 0x6C3030: the water carries the hull at nine points. */
-	private void swim(double time) {
-		lift = 0;
-		sunk = 0;
-		middle.zero();
-		double halfX = (high[0] - low[0]) / 2;
-		double halfY = (high[1] - low[1]) / 2;
-		double tall = high[2] - low[2];
-		double most = Math.max(tall / 2, Math.max(halfX, halfY));
-		int wet = 0;
-		for (int column = 0; column < 3; column++) {
-			for (int row = 0; row < 3; row++) {
-				double x = low[0] + column * halfX;
-				double y = low[1] + row * halfY;
-				double level = -height - right.z * x - nose.z * y;
-				if (level < low[2]) {
-					continue;
-				}
-				level = Math.min(level, high[2]);
-				double full = shape[row * 3 + column];
-				double deep = Math.abs(level - low[2]) - (1 - full);
-				if (deep < 0) {
-					continue;
-				}
-				deep = deep * full * deep * full;
-				sunk += deep;
-				wet++;
-				middle.mul(1 - 1.0 / wet).add(new Vector3d(halfX / most * x, halfY / most * y, tall / 2 / most * (level + low[2]) / 2).mul(deep / wet));
-				Vector3d point = whole(new Vector3d(x, y, 0));
-				double force = deep / (9 * tall) * carries * time * Math.max(0, 1 - speed(point).z * h.damping());
-				lift += force;
-				turn(new Vector3d(0, 0, force), point);
-			}
-		}
-		sunk /= 9 * tall;
 	}
 
 	/** The screw lifts a fast hull out of the water. */
@@ -211,10 +187,10 @@ public final class Hull extends Body {
 	/** 0x6D2740. */
 	private void resist(double time) {
 		double ahead = velocity.dot(nose);
-		double water = 1 / Math.abs(1 + (ahead * ahead + 0.05) * 0.001 * mass * h.spring() * sunk * sunk);
-		double x = Math.pow(water * boat.move()[0], time / 2);
-		double y = Math.pow(water * boat.move()[1], time / 2);
-		double z = Math.pow(water * boat.move()[2], time / 2);
+		double held = 1 / Math.abs(1 + (ahead * ahead + 0.05) * 0.001 * mass * h.spring() * sunk * sunk);
+		double x = Math.pow(held * boat.move()[0], time / 2);
+		double y = Math.pow(held * boat.move()[1], time / 2);
+		double z = Math.pow(held * boat.move()[2], time / 2);
 		double kept = ahead * y;
 		velocity.set(whole(new Vector3d(velocity.dot(right) * x, kept, velocity.dot(over) * z)));
 		turn(new Vector3d(nose).mul((y - 1) * kept * mass), new Vector3d(over).negate());

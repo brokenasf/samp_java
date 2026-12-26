@@ -6,6 +6,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.ObjIntConsumer;
+import java.util.function.Predicate;
 
 import net.minecraft.world.phys.Vec3;
 
@@ -16,6 +18,7 @@ import run.samp.gta.map.Collision;
 import run.samp.gta.map.GtaMap.Placement;
 import run.samp.gta.map.GtaMap;
 import run.samp.gta.map.Transform;
+import run.samp.gta.vehicle.Around;
 
 /** Walking on the collision triangles of the game. Works in Minecraft axes: x, height, -y. */
 public final class Physics {
@@ -124,6 +127,12 @@ public final class Physics {
 	}
 
 	private void gather(double x0, double y0, double z0, double x1, double y1, double z1) {
+		gather(x0, y0, z0, x1, y1, z1, (placement, from) -> {
+		});
+	}
+
+	/** each: hears of every placement and of the number of triangles before its own. */
+	private void gather(double x0, double y0, double z0, double x1, double y1, double z1, ObjIntConsumer<Placement> each) {
 		count = 0;
 		if (triangles.size() > 4000) {
 			triangles.clear();
@@ -133,13 +142,17 @@ public final class Physics {
 			for (int z = cell(z0); z <= cell(z1); z++) {
 				for (Placement placement : cells.getOrDefault(key(x, z), List.of())) {
 					if (done.add(placement) && !placement.removed && placement.inside(area)) {
+						int from = count;
 						gather(placement, x0, y0, z0, x1, y1, z1);
+						each.accept(placement, from);
 					}
 				}
 			}
 		}
 		for (Placement object : objects) {
+			int from = count;
 			gather(object, x0, y0, z0, x1, y1, z1);
+			each.accept(object, from);
 		}
 	}
 
@@ -170,6 +183,25 @@ public final class Physics {
 			}
 			count++;
 		}
+	}
+
+	/** Everything within a box of the game that does not move, for the body of a vehicle. keep: which of the objects take part. */
+	public void fill(Around around, Vector3f low, Vector3f high, Predicate<Placement> keep) {
+		gather(low.x, low.z, -high.y, high.x, high.z, -low.y, (placement, from) -> {
+			if (from == count || !keep.test(placement)) {
+				count = from;
+				return;
+			}
+			around.add(null);
+			for (int i = from; i < count; i++) {
+				int o = i * 9;
+				around.triangle(near[o], -near[o + 2], near[o + 1], near[o + 3], -near[o + 5], near[o + 4], near[o + 6], -near[o + 8], near[o + 7],
+						grounds[i] & 255);
+			}
+			count = from;
+		});
+		around.rain = wet;
+		around.water = water((low.x + high.x) / 2, -(low.y + high.y) / 2);
 	}
 
 	/** Whether an object goes through a box that is smaller than the given one on every side. */

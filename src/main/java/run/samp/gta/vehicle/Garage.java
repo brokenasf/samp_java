@@ -31,6 +31,7 @@ public final class Garage {
 	private final Map<String, Integer> shapes = new HashMap<>();
 	private final Map<String, Handling.Bike> bikes = new HashMap<>();
 	private final Map<String, Handling.Boat> boats = new HashMap<>();
+	private final Map<String, Handling.Flight> flights = new HashMap<>();
 	private final Map<String, List<int[]>> colours = new HashMap<>();
 	private final Map<String, String> links = new HashMap<>();
 	private final int[] palette;
@@ -75,6 +76,8 @@ public final class Garage {
 				bikes.put(f[1], Handling.Bike.parse(f));
 			} else if (f[0].equals("%")) {
 				boats.put(f[1], Handling.Boat.parse(f));
+			} else if (f[0].equals("$")) {
+				flights.put(f[1], Handling.Flight.parse(f));
 			}
 		}
 		for (String line : GtaMap.lines(root.resolve("data/carmods.dat"))) {
@@ -136,13 +139,19 @@ public final class Garage {
 		return boats.get(type.handling);
 	}
 
-	/** Friction group of a surface of the collision. */
-	int ground(int surface) {
-		return surface >= 0 && surface < ground.length ? ground[surface] : Chassis.ROAD;
+	/** Null for an aircraft without a line of its own. */
+	Handling.Flight flight(Type type) {
+		return flights.get(type.handling);
 	}
 
-	float wet(int surface) {
-		return surface >= 0 && surface < wet.length ? wet[surface] : 0;
+	/** The line by which the Hydra hovers. */
+	Handling.Flight hover() {
+		return flights.get("seaplane");
+	}
+
+	/** An empty place that knows the surfaces of the game. */
+	Around around() {
+		return new Around(ground, wet);
 	}
 
 	public int colour(int index) {

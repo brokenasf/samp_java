@@ -33,6 +33,14 @@ public record Handling(float mass, float submerged, float traction, float topSpe
 		}
 	}
 
+	/** Line of handling.cfg that starts with "%": place of the screw, rising on fast water, and what is left of the speeds after a step. */
+	record Boat(double screwY, double screwZ, double screwUp, double plane, double planeLimit, double planeAt, double[] move, double[] turn) {
+		static Boat parse(String[] f) {
+			return new Boat(number(f[2]), number(f[3]), number(f[4]), number(f[5]), number(f[6]), number(f[7]),
+					new double[] {number(f[9]), number(f[10]), number(f[11])}, new double[] {number(f[12]), number(f[13]), number(f[14])});
+		}
+	}
+
 	static Handling parse(String[] f) {
 		Wheels wheels = new Wheels(number(f[2]), number(f[3]), new double[] {number(f[4]), number(f[5]), number(f[6])}, number(f[8]), number(f[9]),
 				number(f[10]), (int) number(f[11]), number(f[13]), number(f[14]), Character.toUpperCase(f[15].charAt(0)), number(f[17]), number(f[18]),

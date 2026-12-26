@@ -48,6 +48,7 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON));
 			context.runOnClient(client -> client.gui.hud.getChat().clearMessages(true));
 			objects();
+			curves();
 			camera();
 			speeds();
 			smooth();
@@ -527,7 +528,7 @@ public final class VehicleTest implements FabricClientGameTest {
 		last.raw(25);
 		float[] at = last.vector();
 		Samp.LOG.info("boat {} m/s at {}", speed, at);
-		check(speed > 8 && Math.abs(at[2]) < 2, "does not float: " + at[2]);
+		check(Math.abs(speed / 47.2 - 1) < 0.05 && Math.abs(at[2]) < 2, "does not float: " + at[2] + " at " + speed);
 	}
 
 	private void bike() {
@@ -641,6 +642,37 @@ public final class VehicleTest implements FabricClientGameTest {
 	}
 
 	// ---------- speeds ----------
+
+	/** The model of the wheels and of the hull against the machine code of the original, from a standstill with the pedal down. */
+	private void curves() {
+		context.runOnClient(client -> {
+			try (java.io.InputStream in = VehicleTest.class.getResourceAsStream("/vehicle_speeds.txt")) {
+				for (String line : new String(in.readAllBytes(), java.nio.charset.StandardCharsets.US_ASCII).lines().filter(l -> l.charAt(0) != '#').toList()) {
+					String[] f = line.split(" ");
+					run.samp.gta.vehicle.VehicleModel type = Samp.session().map().vehicle(Samp.session().map().models.get(Integer.parseInt(f[0])));
+					run.samp.gta.vehicle.Chassis wheels = type.chassis();
+					run.samp.gta.vehicle.Hull hull = type.hull();
+					double worst = 0;
+					double speed = 0;
+					for (int half = 1; half < f.length; half++) {
+						for (int i = 0; i < 30; i++) {
+							if (wheels != null) {
+								wheels.step(2.5 / 3, 1, 0, false, true, 0, run.samp.gta.vehicle.Chassis.ROAD, 0, 0);
+							} else {
+								hull.step(2.5 / 3, 1, 0, false, true);
+							}
+						}
+						speed = (wheels != null ? wheels : hull).velocity.length() * 180;
+						worst = Math.max(worst, Math.abs(speed - Double.parseDouble(f[half])) / Math.max(20, speed));
+					}
+					Samp.LOG.info("model {}: {} km/h after thirty seconds, at most {} % off the original", f[0], speed, worst * 100);
+					check(worst < 0.03, "the speeds of " + f[0] + " are off by " + worst);
+				}
+			} catch (IOException error) {
+				throw new IllegalStateException(error);
+			}
+		});
+	}
 
 	/** Speeds that the code of gta_sa.exe gives on a flat road: ten seconds ahead, five back; see docs/vehicles.md. */
 	private void speeds() {
@@ -764,8 +796,8 @@ public final class VehicleTest implements FabricClientGameTest {
 			context.getInput().holdKeyFor(options -> way < 0 ? options.keyUp : options.keyDown, 12);
 			watcher = traffic -> {
 			};
-			// The motor and the brakes of this car change the step by up to 0.03 m in every tick.
-			jitter.check("own " + (way < 0 ? "backwards" : "forwards"), 0.05);
+			// The reverse gear changes the step by 0.053 m in a tick, and a fast car slides aside when it is steered backwards.
+			jitter.check("own " + (way < 0 ? "backwards" : "forwards"), way < 0 ? 0.09 : 0.05);
 			server.push(165, new Bits().u16(73));
 			context.waitTicks(5);
 		}

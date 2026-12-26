@@ -26,6 +26,7 @@ public final class Garage {
 	private final Map<Integer, Type> types = new HashMap<>();
 	private final Map<String, Handling> handlings = new HashMap<>();
 	private final Map<String, Handling.Bike> bikes = new HashMap<>();
+	private final Map<String, Handling.Boat> boats = new HashMap<>();
 	private final Map<String, List<int[]>> colours = new HashMap<>();
 	private final Map<String, String> links = new HashMap<>();
 	private final int[] palette;
@@ -60,6 +61,8 @@ public final class Garage {
 				handlings.put(f[0], Handling.parse(f));
 			} else if (f[0].equals("!")) {
 				bikes.put(f[1], Handling.Bike.parse(f));
+			} else if (f[0].equals("%")) {
+				boats.put(f[1], Handling.Boat.parse(f));
 			}
 		}
 		for (String line : GtaMap.lines(root.resolve("data/carmods.dat"))) {
@@ -109,6 +112,10 @@ public final class Garage {
 
 	Handling.Bike bike(Type type) {
 		return bikes.get(type.handling);
+	}
+
+	Handling.Boat boat(Type type) {
+		return boats.get(type.handling);
 	}
 
 	/** Friction group of a surface of the collision. */

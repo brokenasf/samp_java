@@ -10,6 +10,7 @@ import org.jspecify.annotations.Nullable;
 import run.samp.client.world.Physics;
 import run.samp.gta.vehicle.Chassis;
 import run.samp.gta.vehicle.Handling;
+import run.samp.gta.vehicle.Hull;
 import run.samp.gta.vehicle.Rails;
 import run.samp.gta.vehicle.VehicleModel;
 
@@ -50,7 +51,6 @@ public final class Motion {
 	private static final float SPIN_UP = 0.012f;
 	private static final float ROTOR = 0.9f;
 	private static final float CLIMB = 11;
-	private static final float DRAUGHT = 0.35f;
 	private static final float STILL = 0.15f;
 	private static final float DROP = 1;
 
@@ -89,6 +89,7 @@ public final class Motion {
 	private boolean grounded = true;
 	/** Null for what does not drive on wheels, and until it moves by itself. */
 	private @Nullable Chassis chassis;
+	private @Nullable Hull hull;
 	private float tilt;
 	private float steer;
 	private float steerBefore;
@@ -280,6 +281,10 @@ public final class Motion {
 		corners();
 		if (taken) {
 			chassis = chassis == null ? type.chassis() : chassis;
+			hull = hull == null ? type.hull() : hull;
+			if (hull != null) {
+				hull.start(across() / WIRE, along() / WIRE);
+			}
 			if (chassis != null) {
 				chassis.start(across() / WIRE, along() / WIRE);
 			}
@@ -309,10 +314,8 @@ public final class Motion {
 			return approach(speed, 0, (0.8f + speed * speed * 0.0012f) * TICK);
 		}
 		float limit = throttle > 0 ? top : back;
-		boolean wheels = type.kind != VehicleModel.Kind.BOAT && type.kind != VehicleModel.Kind.PLANE;
+		boolean wheels = type.kind != VehicleModel.Kind.PLANE;
 		float pull = Math.min(h.acceleration(), wheels ? Math.min(h.traction(), 0.85f) * HOLD : HOLD) * (throttle > 0 ? 1 : 0.6f) * Math.max(0.03f, 1 - speed * speed / (limit * limit));
-		// Marine engines are numbered lower in the file: the screw has no gearbox.
-		pull *= type.kind == VehicleModel.Kind.BOAT ? 4 : 1;
 		return Math.abs(speed) > limit ? approach(speed, throttle * limit, 3 * TICK) : approach(speed, throttle * limit, pull * TICK);
 	}
 
@@ -442,15 +445,20 @@ public final class Motion {
 	/** Boats float at the height of the water and stop at the shore. */
 	private @Nullable Impact sail(Controls controls, boolean engine) {
 		double level = physics.water(at.x, -at.y);
-		if (Double.isNaN(level) || level > at.z + 3) {
+		if (hull == null || Double.isNaN(level) || level > at.z + 3) {
 			return roll(new Controls(0, 0, 0, false), false, 0);
 		}
-		float speed = accelerate(forward(), controls, engine, type.handling.topSpeed() * 0.6f, REVERSE / 2);
-		steer(controls, speed);
-		float next = heading - controls.steering * Math.clamp(speed / 6, -1, 1) * 0.9f * TICK;
-		velocity.x = -(float) Math.sin(next) * speed;
-		velocity.y = (float) Math.cos(next) * speed;
-		float height = (float) level - type.low[2] - (type.high[2] - type.low[2]) * DRAUGHT * 0.5f;
+		hull.push(across() / WIRE, along() / WIRE);
+		for (int i = 0; i < STEPS; i++) {
+			hull.step(SPAN, controls.throttle, controls.steering, controls.handbrake, engine);
+		}
+		steer = (float) hull.steer();
+		float next = heading + (float) hull.align();
+		float speed = (float) hull.velocity.y * WIRE;
+		float side = (float) hull.velocity.x * WIRE;
+		velocity.x = -(float) Math.sin(next) * speed + (float) Math.cos(next) * side;
+		velocity.y = (float) Math.cos(next) * speed + (float) Math.sin(next) * side;
+		float height = (float) (level + hull.height());
 		velocity.z = Math.clamp((height - at.z) * 4, -6, 6);
 		for (int i = 0; i < 4; i++) {
 			double x = at.x + velocity.x * TICK - Math.sin(next) * along(i) + Math.cos(next) * side(i);
@@ -463,7 +471,7 @@ public final class Motion {
 					velocity.x *= -0.2f;
 					velocity.y *= -0.2f;
 					heading = next;
-					settle(height, Math.min(0.1f, Math.abs(speed) * 0.004f), 0);
+					settle(height, (float) hull.pitch(), (float) hull.roll());
 					return impact;
 				}
 			}
@@ -471,7 +479,7 @@ public final class Motion {
 		at.z += velocity.z * TICK;
 		flat(at.z);
 		Impact impact = sweep(next, false);
-		settle(at.z, Math.min(0.1f, Math.abs(speed) * 0.004f), controls.steering * Math.min(0.15f, Math.abs(speed) * 0.01f));
+		settle(at.z, (float) hull.pitch(), (float) hull.roll());
 		return impact;
 	}
 

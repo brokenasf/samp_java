@@ -130,6 +130,12 @@ public final class VehicleModel {
 		axles = front >= rear ? (front + rear) / 2 : 0;
 	}
 
+	/** The body for swimming; null for what is no boat. */
+	public @Nullable Hull hull() {
+		Handling.Boat boat = kind == Kind.BOAT ? garage.boat(garage.type(model.id())) : null;
+		return boat == null || handling.wheels() == null ? null : new Hull(handling, boat, model.id(), low, high);
+	}
+
 	/** The body on its springs for driving on wheels; null for what has none. */
 	public @Nullable Chassis chassis() {
 		boolean bike = kind.twoWheeled();

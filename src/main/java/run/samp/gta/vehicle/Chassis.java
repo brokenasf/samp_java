@@ -8,12 +8,7 @@ import org.jspecify.annotations.Nullable;
  * 0x6B9250, of the original game: engine, brakes, tyres, springs, air. Distances are in metres, time is in steps of a fiftieth of a second.
  * The axes are those of the road under the vehicle, turned with its nose: x to the right, y ahead, z up.
  */
-public final class Chassis {
-	public static final double STEP = 0.02;
-	private static final double GRAVITY = 0.008;
-	private static final double ENGINE = 1 / 2500.0;
-	/** Taken off the acceleration while the file is read, 0x5BE2B2, and once more by the gearbox, 0x6D078E. */
-	private static final double PASSED = 0.4;
+public final class Chassis extends Body {
 	private static final double GRIP = 0.004;
 	private static final double ROLLING = 0.9;
 	private static final double LOCKED = 20000;
@@ -36,10 +31,8 @@ public final class Chassis {
 	private static final int BLOCKED = 3;
 
 	private final Handling.Wheels h;
-	private final double mass;
 	private final Handling.@Nullable Bike bike;
 	private final boolean bicycle;
-	private final Vector3d centre;
 
 	// ---------- gearbox ----------
 
@@ -66,27 +59,17 @@ public final class Chassis {
 	private final Vector3d[] speeds = new Vector3d[4];
 	private final double[] radius;
 
-	private final Vector3d right = new Vector3d(1, 0, 0);
-	private final Vector3d nose = new Vector3d(0, 1, 0);
-	private final Vector3d over = new Vector3d(0, 0, 1);
-	private double height;
 	private final double rest;
 	private final double restPitch;
-	public final Vector3d velocity = new Vector3d();
-	private final Vector3d spin = new Vector3d();
-	private double wheel;
-	private double steer;
-	private double gas;
 	private double brake;
 	private double lean;
 
 	/** wheels: place of the front left, rear left, front right and rear right one, or of the front and rear one of a bike. sizes: diameters. */
 	Chassis(Handling handling, Handling.@Nullable Bike bike, boolean bicycle, float[][] wheels, float frontWheel, float rearWheel) {
+		super(handling, bike == null ? handling.wheels().centre()[2] : 0.1);
 		h = handling.wheels();
-		mass = handling.mass();
 		this.bike = bike;
 		this.bicycle = bicycle;
-		centre = new Vector3d(h.centre()[0], h.centre()[1], bike == null ? h.centre()[2] : 0.1);
 
 		double pull = h.engine() * PASSED * ENGINE;
 		double file = handling.limit();
@@ -165,29 +148,6 @@ public final class Chassis {
 		java.util.Arrays.fill(state, ROLLS);
 	}
 
-	/** Pushes from outside: the walls and other vehicles have changed the speed along the road. */
-	public void push(double across, double ahead) {
-		velocity.x = across;
-		velocity.y = ahead;
-	}
-
-	/** Turns the axes back to the nose; the result is how far it has turned to the left since. */
-	public double align() {
-		double angle = Math.atan2(-nose.x, nose.y);
-		for (Vector3d v : new Vector3d[] {right, nose, over, velocity, spin}) {
-			v.rotateZ(-angle);
-		}
-		return angle;
-	}
-
-	public double steer() {
-		return steer;
-	}
-
-	public double turning() {
-		return spin.z;
-	}
-
 	/** Lean of a bike to the right, in radians. */
 	public double lean() {
 		return lean;
@@ -202,39 +162,13 @@ public final class Chassis {
 		return Math.asin(Math.clamp(nose.z, -1, 1)) - restPitch;
 	}
 
-	public double roll() {
-		return Math.asin(Math.clamp(-right.z, -1, 1));
-	}
-
-	private void push(Vector3d force, Vector3d point) {
-		velocity.fma(1 / mass, force);
-		turn(force, point);
-	}
-
-	private void turn(Vector3d force, Vector3d point) {
-		spin.fma(1 / h.turn(), arm(point).cross(force));
-	}
-
-	private Vector3d arm(Vector3d point) {
-		return new Vector3d(point).sub(whole(centre));
-	}
-
-	private Vector3d whole(Vector3d local) {
-		return new Vector3d().fma(local.x, right).fma(local.y, nose).fma(local.z, over);
-	}
-
-	private Vector3d speed(Vector3d point) {
-		return new Vector3d(spin).cross(arm(point)).add(velocity);
-	}
-
 	/**
 	 * One step. pedal: from -1, back, to 1, ahead; stick: from -1, left, to 1; burst: bits of the tyres in the order of the damage status:
 	 * rear right, front right, rear left, front left; slope: pull of the earth along the road and across it, 1 for the whole of it.
 	 */
 	public void step(double time, double pedal, double stick, boolean handbrake, boolean running, int burst, int ground, double ahead, double across) {
 		pedals(running || pedal * velocity.dot(nose) < 0 ? pedal : 0);
-		wheel = Math.clamp(wheel + (-stick - wheel) * 0.2 * time, -1, 1);
-		steer = h.lock() * wheel * Math.abs(wheel);
+		steer(stick, h.lock(), time);
 
 		if (bike != null) {
 			balance(time);
@@ -242,12 +176,7 @@ public final class Chassis {
 		if (ground == SAND && touches()) {
 			sink(time);
 		}
-		velocity.x += GRAVITY * across * time;
-		velocity.y += GRAVITY * ahead * time;
-		velocity.z -= GRAVITY * Math.sqrt(Math.max(0, 1 - ahead * ahead - across * across)) * time;
-		double air = h.drag() >= 0.01 ? h.drag() / 1000 * 0.5 : h.drag();
-		velocity.mul(Math.pow(1 - velocity.length() * air, time));
-		spin.mul(0.99);
+		fall(time, ahead, across);
 
 		for (int i = 0; i < 4; i++) {
 			pressed[i] = (pressed[i] - free[i]) / (1 - free[i]);
@@ -274,16 +203,7 @@ public final class Chassis {
 			upright(time);
 		}
 
-		height += velocity.z * time;
-		Vector3d axis = new Vector3d(spin).mul(time);
-		Vector3d middle = whole(centre).negate();
-		for (Vector3d v : new Vector3d[] {right, nose, over}) {
-			v.add(new Vector3d(axis).cross(v));
-		}
-		height += new Vector3d(axis).cross(middle).z;
-		nose.cross(over, right).normalize();
-		nose.normalize();
-		right.cross(nose, over);
+		move(time);
 		press();
 	}
 
@@ -441,6 +361,9 @@ public final class Chassis {
 				adhesion *= ground <= ROAD ? 1 : (h.flags() & OFF_ROAD_BEST) != 0 ? 1.4 : (h.flags() & OFF_ROAD) != 0 ? 1.15 : 1;
 				boolean flat = (burst >> (i == 0 ? 3 : i == 1 ? 2 : i == 2 ? 1 : 0) & 1) != 0;
 				roll(i, angle, touching, pulls ? thrust : 0, brakes, flat ? adhesion * FLAT : adhesion, flat);
+				if (pulls && gas < 0 && state[i] == SPINS) {
+					state[i] = ROLLS;
+				}
 			}
 		}
 	}

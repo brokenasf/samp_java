@@ -205,6 +205,10 @@ public final class Traffic {
 			return Math.round(motion.distance() / Motion.TICK * 3.6f);
 		}
 
+		public Motion motion() {
+			return motion;
+		}
+
 		public Shell shell() {
 			return shell;
 		}
@@ -904,6 +908,16 @@ public final class Traffic {
 	/** Trailers of other drivers are reported apart; the freshest report wins over the hitch. */
 	private static boolean reported(Vehicle trailer) {
 		return trailer.freed < SUNK_TICKS / 3;
+	}
+
+	/** The engine is heard: somebody drives, or the server has switched it on. */
+	public boolean sounds(Vehicle vehicle) {
+		return vehicle.interior == area && running(vehicle) && (vehicle.driven || vehicle.engine == 1);
+	}
+
+	/** What the own driver does. */
+	public Controls controls() {
+		return controls;
 	}
 
 	private boolean running(Vehicle vehicle) {

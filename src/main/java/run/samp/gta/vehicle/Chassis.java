@@ -184,6 +184,40 @@ public final class Chassis extends Body {
 		return over.z < 0.3 && velocity.length() < 0.02;
 	}
 
+	/** Highest speed of the gearbox, in metres per step. */
+	public double top() {
+		return top;
+	}
+
+	/** Speed at which the first gear ends. */
+	public double shifts() {
+		return up[1];
+	}
+
+	public int gears() {
+		return h.gears();
+	}
+
+	public int gear() {
+		return gear;
+	}
+
+	/** Place of a speed in the present gear, from 0 to 1. */
+	public double within(double speed) {
+		return gear == 0 ? 0 : Math.clamp((speed - down[gear]) / (ends[gear] - down[gear]), 0, 1);
+	}
+
+	/** How freely the driven wheels turn: ten for each without the ground under gas, one for each that slips, 0x6B2CD8. */
+	public double spin() {
+		double sum = 0;
+		for (int i = 0; i < 4; i++) {
+			if (h.drive() == '4' || h.drive() == 'F' == front(i)) {
+				sum += contact[i] <= 0 && Math.abs(gas) > 0.5 ? 10 : state[i] == SPINS ? 1 : 0;
+			}
+		}
+		return sum * (h.drive() == '4' ? 0.25 : 0.5);
+	}
+
 	/** Lean of a bike to the right, in radians. */
 	public double lean() {
 		return lean;
@@ -306,7 +340,7 @@ public final class Chassis extends Body {
 		height += deepest;
 	}
 
-	private boolean touches() {
+	public boolean touches() {
 		return pressed[0] < 1 || pressed[1] < 1 || pressed[2] < 1 || pressed[3] < 1;
 	}
 

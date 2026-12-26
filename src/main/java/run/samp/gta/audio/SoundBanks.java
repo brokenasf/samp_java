@@ -14,8 +14,11 @@ import org.jspecify.annotations.Nullable;
 
 /** Reads the samples of audio/SFX and the music of audio/streams. Safe from any thread. */
 public final class SoundBanks {
-	/** One sample: signed 16-bit mono. */
-	public record Sample(short[] points, int rate) {
+	/**
+	 * One sample: signed 16-bit mono. loop: the point from which it goes round, -1 when it ends; headroom: decibels by which it is louder
+	 * in the file than it should be.
+	 */
+	public record Sample(short[] points, int rate, int loop, float headroom) {
 	}
 
 	private static final int LOOKUP_ENTRY = 12;
@@ -50,7 +53,7 @@ public final class SoundBanks {
 			int to = index + 1 < count ? header.getInt(entry + LOOKUP_ENTRY) : size;
 			short[] points = new short[(to - from) / 2];
 			read(file, start + BANK_HEADER + from, points.length * 2).asShortBuffer().get(points);
-			return new Sample(points, Short.toUnsignedInt(header.getShort(entry + 8)));
+			return new Sample(points, Short.toUnsignedInt(header.getShort(entry + 8)), header.getInt(entry + 4), header.getShort(entry + 10) / 100f);
 		}
 	}
 

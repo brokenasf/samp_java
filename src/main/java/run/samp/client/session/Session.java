@@ -38,6 +38,7 @@ import run.samp.client.render.Atmosphere;
 import run.samp.client.render.MapRenderer;
 import run.samp.client.render.Weather;
 import run.samp.client.sound.Sounds;
+import run.samp.client.sound.VehicleSounds;
 import run.samp.client.ui.LoadingArt;
 import run.samp.client.ui.Overlay;
 import run.samp.client.ui.Text;
@@ -126,6 +127,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 	private final Boarding boarding;
 	private final Combat combat;
 	private final Sounds sounds;
+	private final VehicleSounds engines;
 	private final Tuning tuning;
 	private final Doors doors;
 	private final Sprays sprays;
@@ -194,6 +196,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 			sprites = new Sprites(map);
 			Animations animations = new Animations(map.root);
 			sounds = new Sounds(map.root, line -> show(Component.literal(line)));
+			engines = new VehicleSounds(map.root, traffic);
 			people = new People(map, animations, new Walks(map.root, animations), traffic, objects, physics, nick);
 			combat = new Combat(map, animations, physics, objects, people, traffic, this);
 			body = new OwnPlayer(people, traffic, objects, physics);
@@ -394,6 +397,11 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 
 	public Sounds sounds() {
 		return sounds;
+	}
+
+	/** Test hook. */
+	public VehicleSounds engines() {
+		return engines;
 	}
 
 	public Doors doors() {
@@ -675,6 +683,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		works.tick(player, area);
 		doors.tick(spectating ? null : player);
 		combat.tick(player);
+		engines.tick();
 		overlay.tick();
 		if (spectating && stage != Stage.JOINING) {
 			reports.spectating(player);
@@ -1202,6 +1211,7 @@ public final class Session implements Link.Listener, Combat.Host, AutoCloseable 
 		boarding.cancel();
 		combat.clear();
 		sounds.clear();
+		engines.clear();
 		if (overlay != null) {
 			overlay.clear();
 		}

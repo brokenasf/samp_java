@@ -703,6 +703,11 @@ public final class Motion {
 		return spot != null;
 	}
 
+	/** Null for what does not drive on wheels, and until this player has driven it. */
+	public @Nullable Chassis chassis() {
+		return chassis;
+	}
+
 	/** Speed along the vehicle. */
 	public float forward() {
 		return turn.transform(new Vector3f(0, 1, 0)).dot(velocity);
